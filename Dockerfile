@@ -9,8 +9,9 @@ COPY frontend/package.json frontend/
 COPY shared/package.json shared/
 RUN npm ci --no-audit --no-fund
 COPY tsconfig.base.json ./
-COPY packages packages
-COPY apps apps
+COPY shared shared
+COPY backend backend
+COPY frontend frontend
 RUN npm run build
 
 FROM node:26-alpine AS packages

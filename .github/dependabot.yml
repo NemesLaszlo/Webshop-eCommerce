@@ -19,6 +19,22 @@ updates:
       # The types follow the version of Node.js that runs, which is the LTS.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # Only the LTS versions of Node.js, which are the even ones.
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # A new major version of MongoDB needs a step of its own for existing data.
+      - dependency-name: mongo
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

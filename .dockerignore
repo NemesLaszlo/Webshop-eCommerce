@@ -3,8 +3,9 @@
 !package.json
 !package-lock.json
 !tsconfig.base.json
-!apps
-!packages
+!backend
+!frontend
+!shared
 **/node_modules
 **/dist
 **/tests

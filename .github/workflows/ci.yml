@@ -78,3 +78,22 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Made-up keys: nothing here asks Stripe.
+      - run: printf '%s\n' STRIPE_SECRET_KEY=sk_test_ci STRIPE_PUBLISHABLE_KEY=pk_test_ci STRIPE_WEBHOOK_SECRET=whsec_ci > .env
+      - run: docker compose --profile mailbox up --detach --build --wait
+      - run: docker compose exec -T shop node backend/dist/cli.js seed
+      - name: The shop answers
+        run: |
+          curl --fail --silent --show-error http://localhost:8080/ | grep --quiet '<div id="root">'
+          curl --fail --silent --show-error http://localhost:8080/api/products | grep --quiet '"totalCount":13'
+      - if: failure()
+        run: docker compose logs
