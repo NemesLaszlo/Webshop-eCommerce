@@ -1,8 +1,9 @@
+import { api } from '@webshop/shared'
 import type { Collection, Document, Filter } from 'mongodb'
 import { ObjectId } from 'mongodb'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { HAS_OPEN_DISPUTE, HAS_OWED_REFUND } from '../src/orders/order.store.ts'
-import { TestShop } from './support/shop.ts'
+import { ADDRESS, TestShop } from './support/shop.ts'
 
 let shop: TestShop
 beforeAll(async () => {
@@ -10,9 +11,11 @@ beforeAll(async () => {
 })
 afterAll(() => shop[Symbol.asyncDispose]())
 
-/** The names of the indexes that MongoDB would use. Without one it reads the whole collection. */
-const indexesFor = async <T extends Document>(collection: Collection<T>, filter: Filter<T>): Promise<string[]> =>
-  [...JSON.stringify((await collection.find(filter).explain()).queryPlanner).matchAll(/"indexName":"([^"]+)"/g)].map(([, name = '']) => name)
+/** The names of the indexes that MongoDB uses, not of those that it only considered. Without one it reads the whole collection. */
+const indexesFor = async <T extends Document>(collection: Collection<T>, filter: Filter<T>): Promise<string[]> => {
+  const { queryPlanner } = (await collection.find(filter).explain()) as { queryPlanner: { winningPlan: object } }
+  return [...JSON.stringify(queryPlanner.winningPlan).matchAll(/"indexName":"([^"]+)"/g)].map(([, name = '']) => name)
+}
 
 it('finds the orders that wait for something without reading all of them', async () => {
   const { orders } = shop.database
@@ -23,10 +26,19 @@ it('finds the orders that wait for something without reading all of them', async
 })
 
 it('can find the review of a customer with the index that allows only one', async () => {
-  expect(await indexesFor(shop.database.reviews, { productId: new ObjectId(), userId: new ObjectId() })).toContain('productId_1_userId_1')
+  expect(await indexesFor(shop.database.reviews, { productId: new ObjectId(), userId: new ObjectId() })).toEqual(['productId_1_userId_1'])
 })
 
 it('leaves out what is empty, so that many orders can have no payment and many reviews no author', async () => {
+  for (let i = 0; i < 2; i++) {
+    const items = [{ productId: (await shop.product()).id, quantity: 1 }]
+    const { status, data } = await (await shop.customer()).call(api.orders.create, {
+      body: { checkoutId: crypto.randomUUID(), items, shippingAddress: ADDRESS, expectedTotal: 3_490 },
+    })
+    expect([status, data.status]).toEqual([200, 'pendingPayment'])
+  }
+  expect(await shop.database.orders.countDocuments({ paymentIntentId: null })).toBe(2)
+
   const productId = new ObjectId()
   const review = () => ({ _id: new ObjectId(), productId, userId: null, author: 'Former customer', rating: 5, comment: '', updatedAt: new Date() })
   await shop.database.reviews.insertMany([review(), review()])

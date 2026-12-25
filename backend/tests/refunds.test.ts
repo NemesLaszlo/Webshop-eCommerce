@@ -1,6 +1,8 @@
 import { api } from '@webshop/shared'
 import { ObjectId } from 'mongodb'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { createLog } from '../src/log.ts'
+import { createServices } from '../src/services.ts'
 import { TestShop } from './support/shop.ts'
 
 let shop: TestShop
@@ -9,7 +11,7 @@ beforeAll(async () => {
 })
 afterAll(() => shop[Symbol.asyncDispose]())
 beforeEach(() => {
-  Object.assign(shop.stripe, { isDown: false, refundStatus: 'succeeded', refundRefusal: null, beforeAnswer: null })
+  Object.assign(shop.stripe, { isDown: false, downStatus: 500, refundStatus: 'succeeded', refundRefusal: null, beforeAnswer: null })
 })
 
 const statusOf = async (id: string) => (await shop.services.store.get(new ObjectId(id))).status
@@ -95,6 +97,32 @@ describe('refunds', () => {
     shop.stripe.isDown = false
     await shop.services.refunds.finishPending()
     expect(await statusOf(order.id)).toBe('refunded')
+  })
+
+  it('has failed, and is logged once, when Stripe does not know it any more', async () => {
+    const { admin, order } = await paidOrder()
+    shop.stripe.refundStatus = 'pending'
+    await admin.call(api.admin.refundOrder, { params: { id: order.id }, body: refund(1_000) })
+    const stored = () => shop.services.store.get(new ObjectId(order.id))
+    const stripeRefundId = (await stored()).refunds[0]?.stripeRefundId ?? ''
+    const lines: string[] = []
+    const { refunds } = createServices(shop.database, shop.config, createLog({ logLevel: 'info', isProduction: true }, { write: (line) => void lines.push(line) }))
+    const logged = () => lines.filter((line) => line.includes(order.id))
+
+    // Only a clear answer counts, not a wrong key or an outage.
+    for (const downStatus of [400, 401, 403, 500]) {
+      Object.assign(shop.stripe, { isDown: true, downStatus })
+      await refunds.finishPending()
+      expect(await stored()).toMatchObject({ refundedAmount: 1_000, owedAmount: 0, refunds: [{ status: 'pending' }] })
+    }
+    shop.stripe.isDown = false
+    lines.length = 0
+
+    shop.stripe.refunds.delete(stripeRefundId)
+    await refunds.finishPending()
+    await refunds.finishPending()
+    expect(await stored()).toMatchObject({ refundedAmount: 0, owedAmount: 1_000, refunds: [{ status: 'failed' }] })
+    expect(logged()).toHaveLength(1)
   })
 
   it('frees the amount again when Stripe refuses', async () => {

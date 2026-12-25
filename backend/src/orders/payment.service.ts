@@ -119,7 +119,7 @@ export class PaymentService {
       case 'refund.created':
       case 'refund.updated':
       case 'refund.failed':
-        await this.refunds.applyReport(await this.gateway.getRefund(event.data.object.id))
+        await this.refunds.applyReport(event.data.object.id)
         break
       case 'charge.dispute.created':
       case 'charge.dispute.closed':
