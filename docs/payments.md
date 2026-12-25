@@ -29,11 +29,13 @@ So it makes no difference when a webhook is lost, late, repeated or in the wrong
 | The customer closes the page | the order can be paid from "Orders" until its time is over |
 | Nobody pays for 30 minutes | the payment is cancelled at Stripe, then the goods go back into the stock |
 | The customer pays at the moment the order is cancelled | Stripe allows only one of the two; the order follows it |
-| A slow payment, such as a direct debit | the order waits, and the goods stay reserved |
+| A slow payment, such as a direct debit | the order waits, and the goods stay reserved. The shop never cancels it |
+| The total is below what Stripe takes, about 0.50 EUR | the order is cancelled and the customer is told |
+| Stripe does not know a payment, for example after the keys changed | the order is cancelled, and the log has a warning |
 | A payment arrives for a cancelled order | it is paid back, and the order stays cancelled |
 | The server stops after a refund was requested | the job finishes it, and looks at Stripe first so that nothing is paid back twice |
 | Somebody makes a refund in the Stripe Dashboard | the order takes it over |
-| The bank sends a refund back | the refund is marked as failed, and the order returns to its state before |
+| A refund fails | the order returns to its state before, and the overview of the admins shows it until the money is paid back |
 | A customer disputes a payment | the order is marked, and the admins see it on their overview. Answer it in the Stripe Dashboard |
 
 ## Setting up Stripe

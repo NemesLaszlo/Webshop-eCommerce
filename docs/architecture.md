@@ -5,7 +5,7 @@ storage for files. Several processes can run side by side, because everything th
 
 ![The browser, the server with its modules, and Stripe, the mail server and MongoDB around it](diagrams/architecture.png)
 
-## One contract
+## One description of the API
 
 `shared` describes every endpoint once: who may call it, what it takes, what it returns and which errors it can have.
 
@@ -17,7 +17,7 @@ cancel: defineEndpoint({
 ```
 
 - The server refuses requests that do not match, checks the access before anything else, and checks its own answers. A field that is not
-  in the contract, such as a password hash, never leaves the server.
+  described there, such as a password hash, never leaves the server.
 - The web client gets its types from it: `call(api.orders.cancel, { params: { id } })`. The forms use the same rules.
 - `/api/openapi.json` is written from it, for other clients.
 
@@ -84,7 +84,7 @@ Migrations run when the server starts. Each one runs once, and other servers wai
 
 ## Decisions
 
-- **MongoDB with transactions, no Mongoose.** The driver has types, and the contract already checks what comes in. A replica set with one
+- **MongoDB with transactions, no Mongoose.** The driver has types, and `shared` already checks what comes in. A replica set with one
   member is enough for transactions.
 - **Sessions on the server, no JWT.** A session can be ended at once, for example when an account is blocked.
 - **The payment form in the shop, no redirect to Stripe Checkout.** The customer stays in the shop. The price is the code in
