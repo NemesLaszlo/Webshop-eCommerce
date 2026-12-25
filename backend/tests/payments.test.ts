@@ -108,9 +108,11 @@ describe('paying', () => {
     const { order } = await shop.placeOrder(customer, [{ productId: (await shop.product()).id, quantity: 1 }])
     const params = { id: order.id }
     await shop.database.limits.updateMany({}, { $set: { count: 60 } })
+    const before = shop.stripe.requests.length
     for (const endpoint of [api.orders.startPayment, api.orders.refreshPayment, api.orders.cancel]) {
       expect((await customer.call(endpoint, { params })).error?.code).toBe('generic.too_many_requests')
     }
+    expect(shop.stripe.requests.slice(before)).toEqual([])
     expect((await (await shop.customer()).call(api.orders.refreshPayment, { params })).error?.code).toBe('order.not_found')
   })
 

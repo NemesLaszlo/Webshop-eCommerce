@@ -76,14 +76,8 @@ export class StripeGateway {
    * Null when Stripe says that it does not exist, as after the keys changed to those of another account. A key that is wrong or may not
    * read payments, and everything that can pass, is `payment.unavailable` instead.
    */
-  async getIntent(id: string): Promise<Stripe.PaymentIntent | null> {
-    try {
-      return await this.call(() => this.stripe.paymentIntents.retrieve(id))
-    } catch (error) {
-      if (!(error instanceof StripeRefusal)) throw error
-      if (error.code === 'resource_missing') return null
-      throw Errors.paymentUnavailable(error)
-    }
+  getIntent(id: string): Promise<Stripe.PaymentIntent | null> {
+    return this.find(() => this.stripe.paymentIntents.retrieve(id))
   }
 
   /**
@@ -116,8 +110,9 @@ export class StripeGateway {
     })
   }
 
-  getRefund(id: string): Promise<Stripe.Refund> {
-    return this.call(() => this.stripe.refunds.retrieve(id))
+  /** Null under the same conditions as with `getIntent`. */
+  getRefund(id: string): Promise<Stripe.Refund | null> {
+    return this.find(() => this.stripe.refunds.retrieve(id))
   }
 
   /** Reads an event of the webhook. Null when the signature is wrong or too old, so when it is not from Stripe. */
@@ -127,6 +122,16 @@ export class StripeGateway {
     } catch (error) {
       if (error instanceof Stripe.errors.StripeSignatureVerificationError) return null
       throw error
+    }
+  }
+
+  private async find<T>(request: () => Promise<T>): Promise<T | null> {
+    try {
+      return await this.call(request)
+    } catch (error) {
+      if (!(error instanceof StripeRefusal)) throw error
+      if (error.code === 'resource_missing') return null
+      throw Errors.paymentUnavailable(error)
     }
   }
 

@@ -23,9 +23,9 @@ export function addAccountEndpoints(router: ApiRouter, { accounts, sessions, use
 
   router.handle(api.account.updateProfile, ({ body }, { user }) => accounts.updateProfile(user, body))
 
-  router.handle(api.account.changePassword, async ({ body }, { user, req, res }) => {
+  router.handle(api.account.changePassword, async ({ body }, { user, ip, req, res }) => {
     // Every session ends, so this device gets a new one.
-    await sessions.signIn(await accounts.changePassword(user, body), req, res)
+    await sessions.signIn(await accounts.changePassword(user, body, ip), req, res)
   })
 
   router.handle(api.account.requestPasswordReset, ({ body }, { ip }) => accounts.requestPasswordReset(body, ip))

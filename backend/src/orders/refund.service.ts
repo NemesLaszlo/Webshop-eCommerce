@@ -64,7 +64,10 @@ export class RefundService {
   }
 
   /** What Stripe reports about a refund, also about one that somebody made in the Stripe Dashboard. */
-  async applyReport(refund: Stripe.Refund): Promise<void> {
+  async applyReport(stripeRefundId: string): Promise<void> {
+    const refund = await this.gateway.getRefund(stripeRefundId)
+    // As with a payment: the secret of the webhook and the key are from different accounts.
+    if (!refund) throw Errors.paymentUnavailable(`Stripe reported the refund ${stripeRefundId}, but does not know it`)
     const intentId = typeof refund.payment_intent === 'string' ? refund.payment_intent : refund.payment_intent?.id
     const order = intentId ? await this.database.orders.findOne({ paymentIntentId: intentId }) : null
     if (!order) return
@@ -77,13 +80,24 @@ export class RefundService {
     for (const order of orders) {
       for (const refund of order.refunds.filter(({ status }) => status === 'pending')) {
         try {
-          if (refund.stripeRefundId) await this.apply(order._id, refund.id, await this.gateway.getRefund(refund.stripeRefundId))
+          if (refund.stripeRefundId) await this.check(order._id, refund.id, refund.stripeRefundId)
           else await this.send(order, refund.id)
         } catch (error) {
           this.log.error({ err: error, orderId: order._id, refundId: refund.id }, 'A refund could not be finished and is tried again')
         }
       }
     }
+  }
+
+  private async check(orderId: ObjectId, refundId: string, stripeRefundId: string): Promise<void> {
+    const refund = await this.gateway.getRefund(stripeRefundId)
+    if (refund) {
+      await this.apply(orderId, refundId, refund)
+      return
+    }
+    // Asking again would never help. As a failed one it is logged once, and an admin sees that the money may still be owed.
+    this.log.error({ orderId, refundId, stripeRefundId }, 'Stripe does not know a refund. Do the keys belong to another account?')
+    await this.setStatus(orderId, refundId, 'failed', null, 'Stripe does not know the refund.')
   }
 
   private addRefund(order: OrderDocument, id: string, amount: number, reason: string, by: string | null): void {

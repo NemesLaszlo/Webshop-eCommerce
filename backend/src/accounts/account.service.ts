@@ -96,10 +96,10 @@ export class AccountService {
   }
 
   /** Signs out everywhere. The caller gets a new session from the controller. */
-  async changePassword(caller: SignedInUser, input: ChangePasswordDTO): Promise<UserDocument> {
+  async changePassword(caller: SignedInUser, input: ChangePasswordDTO, ip: string): Promise<UserDocument> {
     const { passwordHash } = await this.checkPassword(caller, input.currentPassword)
     // Only if the password that was checked is still the right one. A reset could have replaced it a moment ago.
-    const user = await this.renewSignIn({ _id: caller.id, passwordHash }, input.newPassword)
+    const user = await this.renewSignIn({ _id: caller.id, passwordHash }, input.newPassword, ip)
     if (!user) throw Errors.wrongPassword()
     return user
   }
@@ -126,11 +126,8 @@ export class AccountService {
     // Deleted in one step, so that a link works once even if it is sent twice at the same time.
     const reset = await this.database.passwordResets.findOneAndDelete({ _id: hashToken(input.token) })
     if (!reset || reset.expiresAt < new Date()) throw Errors.resetLinkInvalid()
-    const user = await this.renewSignIn({ _id: reset.userId }, input.newPassword)
+    const user = await this.renewSignIn({ _id: reset.userId }, input.newPassword, ip)
     if (!user) throw Errors.resetLinkInvalid()
-    // Neither somebody who tried to guess the old password nor their own tries with it keep the owner out.
-    await this.limiter.clear('loginAccount', user.email)
-    await this.limiter.clear('login', ip, user.email)
   }
 
   /** Removes the person. Orders stay with the name and the address, because the law asks shops to keep their books. */
@@ -150,9 +147,9 @@ export class AccountService {
   }
 
   /** Sets the password, ends all sessions and tells the owner. Returns the account, or null when `which` fits none any more. */
-  private async renewSignIn(which: Pick<UserDocument, '_id'> & Partial<UserDocument>, password: string): Promise<UserDocument | null> {
+  private async renewSignIn(which: Pick<UserDocument, '_id'> & Partial<UserDocument>, password: string, ip: string): Promise<UserDocument | null> {
     const passwordHash = await hashPassword(password)
-    return this.database.transaction(async (session) => {
+    const renewed = await this.database.transaction(async (session) => {
       const user = await this.database.users.findOneAndUpdate(which, { $set: { passwordHash } }, { session, returnDocument: 'after' })
       if (!user) return null
       await this.sessions.signOutEverywhere(user._id, session)
@@ -160,6 +157,11 @@ export class AccountService {
       await this.mails.queue(user.email, this.templates.accountChanged('The password is new.'), session)
       return user
     })
+    if (!renewed) return null
+    // Neither somebody who tried to guess the old password nor their own tries with it keep the owner out.
+    await this.limiter.clear('loginAccount', renewed.email)
+    await this.limiter.clear('login', ip, renewed.email)
+    return renewed
   }
 
   private async checkPassword(caller: SignedInUser, password: string): Promise<UserDocument> {

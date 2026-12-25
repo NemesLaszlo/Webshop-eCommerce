@@ -7,8 +7,12 @@ export const amountSchema = z.int().min(0).max(MAX_AMOUNT)
 /** Dates travel as ISO 8601 text in UTC. */
 export const dateSchema = z.iso.datetime()
 
-/** With a line break in it, a name could look like a paragraph of the shop in an email or on a parcel label. */
-const line = (max: number) => z.string().trim().max(max, `At most ${max} characters.`).regex(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u, 'Only one line, without control characters.')
+/**
+ * With a line break in it, a name could look like a paragraph of the shop in an email or on a parcel label. The other characters turn
+ * the direction of the text around, also of what stands behind it. The joiners and marks U+200C to U+200F may stay: some scripts need them.
+ */
+const ONE_LINE = /^[^\p{Cc}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069]*$/u
+const line = (max: number) => z.string().trim().max(max, `At most ${max} characters.`).regex(ONE_LINE, 'Only one line, without control characters.')
 
 /** A text field with one line: spaces around it are cut, and it must not be empty. */
 export const text = (max: number) => line(max).min(1, 'This field is needed.')

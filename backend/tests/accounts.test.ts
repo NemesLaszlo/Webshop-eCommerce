@@ -48,19 +48,28 @@ describe('signing in', () => {
     expect(response.headers.getSetCookie()[0]).toMatch(/HttpOnly; SameSite=Lax/)
   })
 
-  it('stops guessing from many addresses, until the owner sets a new password', async () => {
+  it.each(['a reset', 'a change'])('stops guessing from many addresses, until the owner sets a new password with %s', async (way) => {
     await using other = await TestShop.open({ TRUST_PROXY: '1' })
-    const { email } = await other.customer()
-    const signIn = (ip: string, password: string) => other.visitor().call(api.account.login, { body: { email, password } }, { 'x-forwarded-for': ip })
-    await signIn('192.0.2.1', 'guess')
+    const client = await other.customer()
+    const { email } = client
+    const newPassword = 'a completely new one'
+    const here = { 'x-forwarded-for': '192.0.2.2' }
+    const signIn = (password: string, headers = here) => other.visitor().call(api.account.login, { body: { email, password } }, headers)
+    await signIn('guess', { 'x-forwarded-for': '192.0.2.1' })
     await other.database.limits.updateMany({}, { $set: { count: 100 } })
-    expect((await signIn('192.0.2.2', PASSWORD)).error?.code).toBe('generic.too_many_requests')
+    expect((await signIn(PASSWORD)).error?.code).toBe('generic.too_many_requests')
+    // The owner has also used up the ten tries of this device.
+    await other.database.limits.updateMany({ count: 1 }, { $set: { count: 10 } })
 
-    await other.visitor().call(api.account.requestPasswordReset, { body: { email } })
-    const mail = await other.database.mails.findOne({ to: email })
-    const token = /reset-password#(\S+)/.exec(mail?.text ?? '')?.[1] ?? ''
-    await other.visitor().call(api.account.resetPassword, { body: { token, newPassword: 'a completely new one' } })
-    expect((await signIn('192.0.2.2', 'a completely new one')).status).toBe(200)
+    if (way === 'a reset') {
+      await other.visitor().call(api.account.requestPasswordReset, { body: { email } }, here)
+      const mail = await other.database.mails.findOne({ to: email })
+      const token = /reset-password#(\S+)/.exec(mail?.text ?? '')?.[1] ?? ''
+      await other.visitor().call(api.account.resetPassword, { body: { token, newPassword } }, here)
+    } else {
+      await client.call(api.account.changePassword, { body: { currentPassword: PASSWORD, newPassword } }, here)
+    }
+    expect((await signIn(newPassword)).status).toBe(200)
   })
 
   it('counts all addresses of one IPv6 network as one', async () => {
@@ -119,7 +128,7 @@ describe('signing in', () => {
 })
 
 describe('the account', () => {
-  it.each(['Anna\nYou won, see example.com', 'Anna\r\nBcc: x', 'Anna\u2028Kiss', 'Anna\u0000', 'Anna\u0085Kiss'])('has a name of one line, unlike %j', async (name) => {
+  it.each(['Anna\nYou won, see example.com', 'Anna\r\nBcc: x', 'Anna\u2028Kiss', 'Anna\u0000', 'Anna\u0085Kiss', 'Anna\u202EssiK', 'Anna\u2067Kiss'])('has a name of one line, unlike %j', async (name) => {
     const { error } = await shop.visitor().call(api.account.register, { body: { name, email: 'lines@example.com', password: PASSWORD } })
     expect(Object.keys(error?.fields ?? {})).toEqual(['name'])
   })
