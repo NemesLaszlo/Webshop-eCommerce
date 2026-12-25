@@ -1,0 +1,117 @@
+# Running the shop
+
+![A proxy with HTTPS in front of the shop, MongoDB behind it, Stripe and a mail server outside](diagrams/deployment.png)
+
+## On one server
+
+You need Docker, a domain, a Stripe account and a mail server.
+
+```bash
+git clone https://github.com/NemesLaszlo/Webshop-eCommerce.git && cd Webshop-eCommerce
+cp .env.example .env      # fill it in, see below
+docker compose up -d --build --wait
+```
+
+The shop listens on `127.0.0.1:8080`. Put a proxy with HTTPS in front of it. With [Caddy](https://caddyserver.com/), this is the whole
+configuration:
+
+```
+shop.example.com {
+  reverse_proxy 127.0.0.1:8080
+}
+```
+
+Then set in `.env`:
+
+```bash
+PUBLIC_URL=https://shop.example.com
+TRUST_PROXY=1
+```
+
+`TRUST_PROXY` is the number of proxies in front of the shop. With 0 behind a proxy, all visitors share one address and block each other when
+they sign in. With a number that is too high, somebody can invent addresses and get around the limits.
+
+Register in the shop, and make your account an admin:
+
+```bash
+docker compose exec shop node backend/dist/cli.js admin you@example.com
+```
+
+Last, add the [webhook](payments.md#the-webhook-online) in the Stripe Dashboard.
+
+### Only to try it out
+
+```bash
+docker compose --profile mailbox up -d --build --wait
+docker compose exec shop node backend/dist/cli.js seed
+```
+
+The shop is at <http://localhost:8080>, and all its emails are at <http://localhost:8026>. The demo accounts have a public password, so
+`seed` refuses to run for a shop with a real address.
+
+## Settings
+
+All settings are environment variables. The server checks them when it starts and says which one is wrong.
+
+| Name | Default | What |
+|---|---|---|
+| `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` | none, needed | see [Payments](payments.md#setting-up-stripe) |
+| `PUBLIC_URL` | `http://localhost:5173`, in Compose `http://localhost:8080` | the address that customers open, without a path. It must be `https` in production |
+| `PORT` | `5000`, in Docker `8080` | |
+| `TRUST_PROXY` | `0` | how many proxies stand in front |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` or `silent` |
+| `MONGODB_URI` | the database of the Compose file | it must be a replica set, because of the transactions |
+| `SMTP_URL` | `smtp://localhost:1025` | for example `smtps://user:password@mail.example.com` |
+| `MAIL_FROM` | `Webshop <shop@example.com>` | the sender of all emails |
+| `SHOP_NAME` | `Webshop` | |
+| `SHOP_CURRENCY` | `eur` | set it once. Prices are numbers without a currency, so a change would turn 10 EUR into 10 USD |
+| `SHOP_COUNTRIES` | eleven countries of the EU | where the shop ships to, as two-letter codes |
+| `SHOP_SHIPPING_FEE` | `9.90` | |
+| `SHOP_FREE_SHIPPING_FROM` | empty: never | the value of the goods from which shipping is free |
+| `SHOP_TAX_PERCENT` | `27` | the tax that all prices include |
+
+Orders keep the fee and the tax they were made with.
+
+## Updating
+
+```bash
+git pull
+docker compose up -d --build --wait
+```
+
+The new server brings the database up to date before it opens. The old one finishes its requests first. With a single server, the shop is
+closed for some seconds in between.
+
+## Backup
+
+Everything is in the database, the pictures too.
+
+```bash
+docker compose exec -T mongo mongodump --archive --gzip --db webshop > "webshop-$(date +%F).archive.gz"
+```
+
+Run it every day and keep the files on another machine. To go back, stop the shop, restore and start it again:
+
+```bash
+docker compose stop shop
+docker compose exec -T mongo mongorestore --archive --gzip --drop < webshop-2026-12-25.archive.gz
+docker compose start shop
+```
+
+Payments go on while the shop is stopped. After it starts again, it asks Stripe about all orders that were waiting. Orders that were made
+after the backup are missing, but their payments are in the Stripe Dashboard, with the number of the order.
+
+## Watching it
+
+- `/health/live` answers while the process runs. `/health/ready` also needs the database; use it for a load balancer.
+- The log is JSON, one line for each request and event. Every error answer has a `requestId`, which is `req.id` in the log.
+- Look for `"level":50`: a refund that Stripe refused, or an email that was given up.
+
+```bash
+docker compose logs shop --no-log-prefix | grep '"level":50'
+```
+
+## With more servers
+
+Run as many as you like against one MongoDB. Sessions, limits and jobs are shared through it. Use a replica set with three members, or a
+hosted one such as Atlas, and set `MONGODB_URI`.

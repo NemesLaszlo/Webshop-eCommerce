@@ -1,18 +1,65 @@
 # Webshop
 
-A web shop with Stripe payments, built with React, Express and MongoDB in TypeScript.
+A complete web shop for one seller: catalog, cart, payments with Stripe, orders, refunds and an admin area. Written in TypeScript with React,
+Express and MongoDB.
 
-The shop is being rebuilt. The server is ready; the web client and the documentation follow in the next pull requests.
+- **Payments that stay correct.** Only Stripe decides whether an order is paid. Lost, late and repeated messages, a closed browser and a
+  stopped server are all handled, and [tested](docs/payments.md#how-it-is-tested).
+- **Stock that stays correct.** An order takes its goods at once, holds them for 30 minutes and gives them back when nobody pays.
+- **Everything a shop needs around it.** Accounts, reviews, emails, partial refunds, parcel numbers, disputes, low stock.
+- **Easy to run.** One container and a database. Payments, stock and emails need no other service, and several servers can share the work.
+
+## Try it
+
+You need [Docker](https://docs.docker.com/get-docker/) and a free [Stripe](https://dashboard.stripe.com/register) account in test mode.
+
+```bash
+git clone https://github.com/NemesLaszlo/Webshop-eCommerce.git && cd Webshop-eCommerce
+cp .env.example .env      # put in the test keys, see docs/payments.md
+docker compose --profile mailbox up -d --build --wait
+docker compose exec shop node backend/dist/cli.js seed
+```
+
+Open <http://localhost:8080>. The last command prints the demo accounts. Pay with the card `4242 4242 4242 4242`, any future date and any
+CVC. The emails of the shop arrive at <http://localhost:8026>.
+
+## How it works
+
+![The browser, the server with its modules, and Stripe, the mail server and MongoDB around it](docs/diagrams/architecture.png)
+
+| Folder | What is in it |
+|---|---|
+| [`backend/`](backend) | The server: accounts, catalog, orders, payments, emails and jobs |
+| [`frontend/`](frontend) | The pages for customers and admins |
+| [`shared/`](shared) | What both use: the endpoints with their rules, the error codes, and how money is counted |
+| [`docs/`](docs) | The documentation, with its diagrams as draw.io files |
+
+## Documentation
+
+| Page | For |
+|---|---|
+| [Architecture](docs/architecture.md) | how the parts work together, where to change what, decisions and limits |
+| [Payments](docs/payments.md) | the way of a payment, what happens when something fails, setting up Stripe |
+| [Running the shop](docs/deployment.md) | a server of your own, all settings, updates, backup |
+| [Changelog](CHANGELOG.md) | what is new |
+
+The server describes its API at `/api/openapi.json`.
+
+## Development
+
+You need [Node.js](https://nodejs.org/) 26.15 or newer and Docker.
 
 You need Node.js 26.15 or newer, and Docker.
 
 ```bash
 npm ci
+cp .env.example .env                              # put in the test keys from Stripe
 docker compose -f compose.dev.yaml up -d --wait   # MongoDB, and a mailbox at http://localhost:8025
-cp .env.example .env                              # then fill in the test keys from Stripe
 npm run cli seed                                  # demo products and accounts
-npm run dev                                       # http://localhost:5000/api/products
+npm run dev                                       # http://localhost:5173
 ```
+
+`npm run typecheck`, `npm run lint` and `npm test` check a change. [CONTRIBUTING.md](CONTRIBUTING.md) has the rest.
 
 ## License
 
