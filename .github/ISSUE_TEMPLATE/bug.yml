@@ -1,0 +1,17 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you do, what happened, and what did you expect?
+      description: Add the "requestId" of the error answer and the lines of the log that belong to it, if there are any. Leave out keys and real customer data.
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device, or how you run the server
+    validations:
+      required: true

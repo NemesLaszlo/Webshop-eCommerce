@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Starts a MongoDB that stays on between test runs, which makes them start faster. Everything in it is in memory.
 #
-#   bash scripts/test-database.sh        start it, then: export TEST_MONGODB_URI='mongodb://127.0.0.1:27018/?directConnection=true'
+#   bash scripts/test-database.sh        start it, and print the line to set
 #   bash scripts/test-database.sh stop   remove it
 set -euo pipefail
 # Keeps Git Bash on Windows from changing /data/db.
@@ -23,4 +23,5 @@ until docker exec "$name" mongosh --quiet --eval 'db.version()' >/dev/null 2>&1;
   sleep 0.3
 done
 docker exec "$name" mongosh --quiet --eval \
-  "rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }] }); while (!db.hello().isWritablePrimary) sleep(50); print('ready')"
+  "rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }] }); while (!db.hello().isWritablePrimary) sleep(50)"
+echo "Ready. For the tests: export TEST_MONGODB_URI='mongodb://127.0.0.1:27018/?directConnection=true'"
