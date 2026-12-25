@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { api } from '@webshop/contracts'
 import express, { type Express } from 'express'
@@ -122,8 +122,10 @@ function addWebClient(app: Express, webRoot: string): void {
   // The names of these files contain a hash of their content, so they never change.
   app.use('/assets', express.static(join(webRoot, 'assets'), { immutable: true, maxAge: '1y', index: false, fallthrough: false }))
   app.use(express.static(webRoot, { index: false, maxAge: '1h' }))
+  // Read once: it is sent for every address, and it changes only with a new version of the server.
+  const startPage = readFileSync(join(webRoot, 'index.html'), 'utf8')
   app.get('/{*path}', (_req, res) => {
     res.setHeader('Cache-Control', 'no-cache')
-    res.sendFile('index.html', { root: webRoot })
+    res.type('html').send(startPage)
   })
 }
