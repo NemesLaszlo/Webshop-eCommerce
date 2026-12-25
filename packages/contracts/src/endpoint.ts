@@ -42,6 +42,6 @@ export interface HandlerInput<E extends Endpoint> {
 export type ResponseOf<E extends Endpoint> = [SchemaOf<E, 'response'>] extends [never] ? void : z.output<SchemaOf<E, 'response'>>
 
 type Part<K extends string, S extends z.ZodType> =
-  [S] extends [never] ? unknown : object extends z.input<S> ? { [key in K]?: z.input<S> } : { [key in K]: z.input<S> }
+  [S] extends [never] ? object : object extends z.input<S> ? { [key in K]?: z.input<S> } : { [key in K]: z.input<S> }
 /** What a client passes: only the parts that the endpoint has. */
 export type RequestOf<E extends Endpoint> = Part<'params', SchemaOf<E, 'params'>> & Part<'query', SchemaOf<E, 'query'>> & Part<'body', SchemaOf<E, 'body'>>

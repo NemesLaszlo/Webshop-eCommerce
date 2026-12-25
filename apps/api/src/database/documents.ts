@@ -11,6 +11,8 @@ export interface UserDocument {
   passwordHash: string
   role: UserRole
   isBlocked: boolean
+  /** Grows with every order and review of this person. See `UserService.lock`. */
+  lockCount: number
   createdAt: Date
 }
 
@@ -55,7 +57,8 @@ export interface ImageDocument {
   _id: ObjectId
   small: Binary
   large: Binary
-  createdAt: Date
+  /** When it was uploaded, or last saved with a product. */
+  usedAt: Date
 }
 
 export interface ReviewDocument {
@@ -127,7 +130,7 @@ export interface OrderDocument {
   updatedAt: Date
 }
 
-/** An email that waits. It is deleted when the mail server has taken it. */
+/** An email that waits. It is deleted when the mail server has taken it, or a month after the last try. */
 export interface MailDocument {
   _id: ObjectId
   to: string

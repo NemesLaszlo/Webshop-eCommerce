@@ -23,7 +23,7 @@ export async function seed(database: Database, services: Services, config: Confi
     throw new Error('The shop is not empty. Demo data is only for a new database.')
   }
   const passwordHash = await hashPassword(DEMO_PASSWORD)
-  const users = PEOPLE.map((person): UserDocument => ({ ...person, _id: new ObjectId(), passwordHash, isBlocked: false, createdAt: new Date() }))
+  const users = PEOPLE.map((person): UserDocument => ({ ...person, _id: new ObjectId(), passwordHash, isBlocked: false, lockCount: 0, createdAt: new Date() }))
   await database.users.insertMany(users)
   const anna = users[1]
   if (!anna) throw new Error('There is no demo customer')

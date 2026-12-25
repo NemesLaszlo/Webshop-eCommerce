@@ -40,7 +40,8 @@ jobs:
     timeout-minutes: 15
     services:
       stripe-mock:
-        image: stripe/stripe-mock:latest
+        # Nothing updates it by itself. Take the newest one together with a new version of the `stripe` package.
+        image: stripe/stripe-mock:v0.208.0@sha256:ecaee43a151c7313ada1c02db1ef299da6b0d1cee8f0b9414a8ac1df980c5dbf
         ports: ["12111:12111"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

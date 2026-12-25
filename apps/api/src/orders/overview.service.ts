@@ -16,6 +16,7 @@ export class OverviewService {
   async get(): Promise<OverviewDTO> {
     const today = new Date().setUTCHours(0, 0, 0, 0)
     const from = new Date(today - (DAYS - 1) * DAY)
+    // An order whose whole amount is on its way back is still paid, but it cannot be shipped.
     const [paid, toShipCount, lowStock] = await Promise.all([
       this.database.orders.aggregate<{ _id: string; revenue: number; orderCount: number }>([
         { $match: { paidAt: { $gte: from } } },
@@ -27,7 +28,7 @@ export class OverviewService {
           },
         },
       ]).toArray(),
-      this.database.orders.countDocuments({ status: 'paid' }),
+      this.database.orders.countDocuments({ status: 'paid', $expr: { $lt: ['$refundedAmount', '$totals.total'] } }),
       this.database.products.find({ isActive: true, stock: { $lte: LOW_STOCK } }).sort({ stock: 1, _id: 1 }).limit(10).toArray(),
     ])
     const byDay = new Map(paid.map((day) => [day._id, day]))

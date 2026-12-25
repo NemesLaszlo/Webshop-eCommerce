@@ -75,7 +75,7 @@ export function createApp({ database, config, services, log, webRoot }: Options)
   addOrderEndpoints(router, services)
   app.use(router.router)
 
-  const openApi = createOpenApi(name)
+  const openApi = createOpenApi(name, services.sessions.cookieName)
   app.get('/api/openapi.json', (_req, res) => void res.json(openApi))
   app.use('/api', () => {
     throw Errors.notFound()
@@ -120,7 +120,11 @@ function createSecurityHeaders(config: Config) {
 /** The files of the web client. Every other address gets the start page, and the router in the browser takes over. */
 function addWebClient(app: Express, webRoot: string): void {
   // The names of these files contain a hash of their content, so they never change.
-  app.use('/assets', express.static(join(webRoot, 'assets'), { immutable: true, maxAge: '1y', index: false, fallthrough: false }))
+  app.use('/assets', express.static(join(webRoot, 'assets'), { immutable: true, maxAge: '1y', index: false }))
+  // A script that is missing must not become the start page.
+  app.use('/assets', () => {
+    throw Errors.notFound()
+  })
   app.use(express.static(webRoot, { index: false, maxAge: '1h' }))
   // Read once: it is sent for every address, and it changes only with a new version of the server.
   const startPage = readFileSync(join(webRoot, 'index.html'), 'utf8')

@@ -1,7 +1,8 @@
-import { api, imageUrl } from '@webshop/contracts'
+import { api, imageUrl, MAX_IMAGE_BYTES } from '@webshop/contracts'
+import { ObjectId } from 'mongodb'
 import sharp from 'sharp'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { TestShop } from './support/shop.ts'
+import { PASSWORD, TestShop } from './support/shop.ts'
 
 let shop: TestShop
 beforeAll(async () => {
@@ -22,6 +23,7 @@ describe('the catalog', () => {
 
     expect(await names({ search: 'CIPO oszi' })).toEqual(['Őszi cipő'])
     expect(await names({ search: '.*' })).toEqual([])
+    expect(await names({ search: 's u m m e r s h o e x' })).toEqual([])
     expect(await names({ category: 'Shoes', order: 'priceAscending' })).toEqual(['Summer shoe', 'Őszi cipő'])
     expect(await names({ inStock: 'true', order: 'priceDescending' })).toEqual(['Red bag', 'Summer shoe'])
     expect(await names({ minPrice: 6_000, maxPrice: 8_000 })).toEqual(['Red bag'])
@@ -37,9 +39,11 @@ describe('the catalog', () => {
   })
 
   it('takes no query operators from the address', async () => {
-    const response = await shop.visitor().fetch('/api/products?category[$ne]=x')
+    const { category } = await shop.product()
     // Read as an unknown parameter with a strange name, not as a condition.
+    const response = await shop.visitor().fetch(`/api/products?category[$ne]=${category}`)
     expect(response.status).toBe(200)
+    expect(await response.json()).toEqual((await shop.visitor().call(api.catalog.products, {})).data)
     expect((await shop.visitor().fetch('/api/products?page=0')).status).toBe(400)
   })
 })
@@ -81,7 +85,7 @@ describe('pictures', () => {
     const { id } = (await (await upload(admin, new Uint8Array(file))).json()) as { id: string }
     const response = await shop.visitor().fetch(imageUrl(id, 'small'))
     expect(response.headers.get('content-type')).toBe('image/webp')
-    expect(response.headers.get('cache-control')).toContain('immutable')
+    expect(response.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
     const metadata = await sharp(await response.arrayBuffer()).metadata()
     expect(metadata).toMatchObject({ format: 'webp', width: 480, height: 240 })
     expect(metadata.exif).toBeUndefined()
@@ -96,6 +100,22 @@ describe('pictures', () => {
     expect([response.status, ((await response.json()) as { code: string }).code]).toEqual([400, 'image.not_readable'])
   })
 
+  it('are too large above 8 MB, and only pictures are called so', async () => {
+    const admin = await shop.admin()
+    const codeOf = async (response: Response) => [response.status, ((await response.json()) as { code: string }).code]
+    expect(await codeOf(await upload(admin, new Uint8Array(MAX_IMAGE_BYTES + 1)))).toEqual([413, 'image.too_large'])
+    const body = JSON.stringify({ name: 'x'.repeat(200_000) })
+    const response = await admin.fetch('/api/admin/products', { method: 'POST', headers: { 'content-type': 'application/json' }, body })
+    expect(await codeOf(response)).toEqual([400, 'generic.invalid_input'])
+  })
+
+  it('appear only once for a product', async () => {
+    const admin = await shop.admin()
+    const { id } = (await (await upload(admin, new Uint8Array(await picture(10, 10).png().toBuffer()))).json()) as { id: string }
+    const body = { name: 'Twins', slug: 'twins', brand: 'B', category: 'C', price: 100, imageIds: [id, id], isActive: true, stock: 1 }
+    expect(Object.keys((await admin.call(api.admin.createProduct, { body })).error?.fields ?? {})).toEqual(['imageIds'])
+  })
+
   it('come only from admins', async () => {
     const file = new Uint8Array(await picture(10, 10).png().toBuffer())
     expect((await shop.visitor().fetch('/api/admin/images', { method: 'POST', body: file })).status).toBe(401)
@@ -107,10 +127,18 @@ describe('pictures', () => {
     const file = new Uint8Array(await picture(10, 10).png().toBuffer())
     const [used, unused] = await Promise.all([1, 2].map(async () => ((await (await upload(admin, file)).json()) as { id: string }).id))
     await shop.product({ imageIds: [used ?? ''] })
-    await shop.database.images.updateMany({}, { $set: { createdAt: new Date(0) } })
+    await shop.database.images.updateMany({}, { $set: { usedAt: new Date(0) } })
     await shop.services.images.deleteUnused()
     expect((await shop.visitor().fetch(imageUrl(used ?? '', 'small'))).status).toBe(200)
     expect((await shop.visitor().fetch(imageUrl(unused ?? '', 'small'))).status).toBe(404)
+  })
+
+  it('are not deleted while a product is being saved with them', async () => {
+    const { id } = (await (await upload(await shop.admin(), new Uint8Array(await picture(10, 10).png().toBuffer()))).json()) as { id: string }
+    await shop.database.images.updateMany({}, { $set: { usedAt: new Date(0) } })
+    await shop.services.images.reserve([new ObjectId(id)])
+    await shop.services.images.deleteUnused()
+    expect((await shop.visitor().fetch(imageUrl(id, 'small'))).status).toBe(200)
   })
 })
 
@@ -135,5 +163,36 @@ describe('reviews', () => {
     const bad = data.items.find((review) => review.author === 'Anna')
     await (await shop.admin()).call(api.admin.deleteReview, { params: { id: bad?.id ?? '' } })
     expect((await shop.visitor().call(api.catalog.product, { params: { slug: product.slug } })).data).toMatchObject({ rating: 5, reviewCount: 1 })
+  })
+
+  const buyer = async () => {
+    const customer = await shop.customer()
+    const product = await shop.product()
+    await shop.pay((await shop.placeOrder(customer, [{ productId: product.id, quantity: 1 }])).intentId)
+    return { customer, product, params: { id: product.id } }
+  }
+
+  it('are counted once when the same customer sends the first one many times at once', async () => {
+    const { customer, product, params } = await buyer()
+    const answers = await Promise.all([1, 2, 3, 4, 5].map((rating) => customer.call(api.catalog.saveReview, { params, body: { rating } })))
+    expect(answers.map((answer) => answer.status)).toEqual([200, 200, 200, 200, 200])
+    const [review] = (await shop.visitor().call(api.catalog.reviews, { params })).data.items
+    expect((await shop.visitor().call(api.catalog.product, { params: { slug: product.slug } })).data).toMatchObject({ rating: review?.rating, reviewCount: 1 })
+  })
+
+  it('are hidden together with their product', async () => {
+    const { customer, params } = await buyer()
+    await customer.call(api.catalog.saveReview, { params, body: { rating: 5 } })
+    await shop.database.products.updateOne({ _id: new ObjectId(params.id) }, { $set: { isActive: false } })
+    expect((await shop.visitor().call(api.catalog.reviews, { params })).error?.code).toBe('product.not_found')
+    expect((await customer.call(api.catalog.ownReview, { params })).error?.code).toBe('product.not_found')
+  })
+
+  it('are not written for an account that was deleted in the meantime', async () => {
+    const { customer, params } = await buyer()
+    await customer.call(api.account.delete, { body: { password: PASSWORD } })
+    const caller = { id: new ObjectId(customer.id), name: 'Anna Kiss', email: customer.email, role: 'customer' as const }
+    await expect(shop.services.reviews.save(new ObjectId(params.id), caller, { rating: 5, comment: '' })).rejects.toMatchObject({ code: 'account.not_signed_in' })
+    expect((await shop.visitor().call(api.catalog.reviews, { params })).data.items).toEqual([])
   })
 })

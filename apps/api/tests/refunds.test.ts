@@ -24,6 +24,14 @@ describe('refunds', () => {
   }
   const refund = (amount: number, restock = false) => ({ refundId: crypto.randomUUID(), amount, reason: 'Broken', restock })
 
+  const refundsAtStripe = (intentId: string) => [...shop.stripe.refunds.values()].filter((entry) => entry.payment_intent === intentId)
+  /** As if somebody had made it in the Stripe Dashboard. */
+  const refundInDashboard = (id: string, amount: number, intentId: string) => {
+    const entry = { id, object: 'refund' as const, amount, payment_intent: intentId, status: 'succeeded', failure_reason: null, metadata: {} }
+    shop.stripe.refunds.set(id, entry)
+    return entry
+  }
+
   it('pays back a part, and then the rest', async () => {
     const { admin, order, product, customer } = await paidOrder()
     const first = await admin.call(api.admin.refundOrder, { params: { id: order.id }, body: refund(4_000) })
@@ -47,7 +55,22 @@ describe('refunds', () => {
     const { admin, order, intentId } = await paidOrder()
     const body = refund(1_000)
     await Promise.all([1, 2].map(() => admin.call(api.admin.refundOrder, { params: { id: order.id }, body })))
-    expect([...shop.stripe.refunds.values()].filter((entry) => entry.payment_intent === intentId)).toHaveLength(1)
+    expect(refundsAtStripe(intentId)).toHaveLength(1)
+    const stored = await shop.services.store.get(new ObjectId(order.id))
+    expect(stored).toMatchObject({ refundedAmount: 1_000, refunds: [{ id: body.refundId, amount: 1_000, status: 'succeeded' }] })
+    expect(stored.refunds).toHaveLength(1)
+  })
+
+  it('does not pay back again when Stripe has the refund but has forgotten its key', async () => {
+    const { admin, order, intentId } = await paidOrder()
+    await admin.call(api.admin.refundOrder, { params: { id: order.id }, body: refund(1_000) })
+    // As if the server had died before it saved the answer of Stripe, and came back days later.
+    await shop.database.orders.updateOne({ _id: new ObjectId(order.id) }, { $set: { 'refunds.0.status': 'pending', 'refunds.0.stripeRefundId': null } })
+    shop.stripe.forgetKeys()
+    await shop.services.refunds.finishPending()
+    const [entry, ...others] = refundsAtStripe(intentId)
+    expect(others).toEqual([])
+    expect((await shop.services.store.get(new ObjectId(order.id))).refunds).toMatchObject([{ status: 'succeeded', stripeRefundId: entry?.id }])
   })
 
   it('finishes a refund later when Stripe was down', async () => {
@@ -83,8 +106,7 @@ describe('refunds', () => {
 
   it('takes over a refund from the Stripe Dashboard once', async () => {
     const { admin, order, intentId } = await paidOrder()
-    const entry = { id: 're_dashboard', object: 'refund' as const, amount: 700, payment_intent: intentId, status: 'succeeded', failure_reason: null, metadata: {} }
-    shop.stripe.refunds.set(entry.id, entry)
+    const entry = refundInDashboard('re_dashboard', 700, intentId)
     await Promise.all(['refund.created', 'refund.updated'].map((type) => shop.stripe.sendEvent(shop.url, type, entry)))
     expect((await admin.call(api.admin.order, { params: { id: order.id } })).data).toMatchObject({ refundedAmount: 700, refunds: [{ amount: 700, status: 'succeeded' }] })
   })
@@ -96,6 +118,12 @@ describe('refunds', () => {
     expect(error?.code).toBe('order.wrong_status')
   })
 
+  it('refuses an order that was not paid at Stripe, such as one of the demo data', async () => {
+    const { admin, order } = await paidOrder()
+    await shop.database.orders.updateOne({ _id: new ObjectId(order.id) }, { $set: { paymentIntentId: null } })
+    expect((await admin.call(api.admin.refundOrder, { params: { id: order.id }, body: refund(100) })).error?.code).toBe('order.wrong_status')
+  })
+
   it('returns a payment that arrives for a cancelled order', async () => {
     const customer = await shop.customer()
     const { order, intentId } = await shop.placeOrder(customer, [{ productId: (await shop.product()).id, quantity: 1 }])
@@ -103,5 +131,16 @@ describe('refunds', () => {
     await shop.pay(intentId)
     const stored = await shop.services.store.get(new ObjectId(order.id))
     expect(stored).toMatchObject({ status: 'cancelled', refunds: [{ amount: order.totals.total, status: 'succeeded' }] })
+  })
+
+  it.each([['a part', 700], ['all', 3_490]])('returns only what is left of a late payment when %s went back already', async (_, amount) => {
+    const customer = await shop.customer()
+    const { order, intentId } = await shop.placeOrder(customer, [{ productId: (await shop.product()).id, quantity: 1 }])
+    await customer.call(api.orders.cancel, { params: { id: order.id } })
+    await shop.stripe.sendEvent(shop.url, 'refund.created', refundInDashboard(`re_early_${amount}`, amount, intentId))
+    expect(await shop.stripe.sendEvent(shop.url, 'payment_intent.succeeded', shop.stripe.setIntent(intentId, 'succeeded'))).toBe(200)
+    const stored = await shop.services.store.get(new ObjectId(order.id))
+    expect(stored.refundedAmount).toBe(order.totals.total)
+    expect(stored.refunds.map((entry) => entry.amount)).toEqual([amount, order.totals.total - amount].filter(Boolean))
   })
 })

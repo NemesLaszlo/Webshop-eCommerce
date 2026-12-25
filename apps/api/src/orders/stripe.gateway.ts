@@ -28,7 +28,10 @@ export class StripeGateway {
     })
   }
 
-  /** Calling it again for the same order returns the same payment. */
+  /**
+   * Calling it again for the same order returns the same payment. Stripe forgets the key after 24 hours at the earliest, and an order
+   * that has no payment yet can only get one for as long as its goods are held, which is much shorter.
+   */
   createIntent(order: OrderDocument): Promise<Stripe.PaymentIntent> {
     const { shippingAddress: address } = order
     return this.call(() => this.stripe.paymentIntents.create({
@@ -61,11 +64,21 @@ export class StripeGateway {
     }
   }
 
-  /** `refundId` is ours. Calling it again with the same one pays back once. */
+  /** `refundId` is ours. Calling it again with the same one pays back once, but only for 24 hours. Later, `findRefund` has to come first. */
   createRefund(paymentIntentId: string, refundId: string, amount: number): Promise<Stripe.Refund> {
     return this.call(() => this.stripe.refunds.create(
       { payment_intent: paymentIntentId, amount, metadata: { refundId } }, { idempotencyKey: `refund-${refundId}` },
     ))
+  }
+
+  /** The refund that was made with our `refundId`, or null when Stripe has none. */
+  findRefund(paymentIntentId: string, refundId: string): Promise<Stripe.Refund | null> {
+    return this.call(async () => {
+      for await (const refund of this.stripe.refunds.list({ payment_intent: paymentIntentId, limit: 100 })) {
+        if (refund.metadata?.refundId === refundId) return refund
+      }
+      return null
+    })
   }
 
   getRefund(id: string): Promise<Stripe.Refund> {

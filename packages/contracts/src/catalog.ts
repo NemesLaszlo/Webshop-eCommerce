@@ -62,7 +62,7 @@ export const saveProductDTO = z.object({
   category: text(60),
   description: optionalText(5_000),
   price: amountSchema.min(1, 'The price must be more than zero.'),
-  imageIds: z.array(idSchema).max(MAX_IMAGES_PER_PRODUCT),
+  imageIds: z.array(idSchema).max(MAX_IMAGES_PER_PRODUCT).refine((ids) => new Set(ids).size === ids.length, 'Every picture may appear only once.'),
   /** Only active products are shown and sold. */
   isActive: z.boolean(),
 }).meta({ id: 'SaveProductDTO' })

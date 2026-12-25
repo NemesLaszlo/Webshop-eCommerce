@@ -1,7 +1,9 @@
 import { z } from 'zod'
 
 export const idSchema = z.string().regex(/^[0-9a-f]{24}$/, 'This is not a valid id.')
-export const amountSchema = z.int().min(0).max(99_999_999)
+/** The most that Stripe takes in one payment, in every currency of the shop. */
+export const MAX_AMOUNT = 99_999_999
+export const amountSchema = z.int().min(0).max(MAX_AMOUNT)
 /** Dates travel as ISO 8601 text in UTC. */
 export const dateSchema = z.iso.datetime()
 

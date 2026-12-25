@@ -29,6 +29,7 @@ describe.skipIf(!mockUrl)('stripe-mock', () => {
     expect((await gateway.cancelIntent('pi_1')).object).toBe('payment_intent')
     expect((await gateway.createRefund('pi_1', crypto.randomUUID(), 100)).object).toBe('refund')
     expect((await gateway.getRefund('re_1')).object).toBe('refund')
+    expect(await gateway.findRefund('pi_1', crypto.randomUUID())).toBeNull()
   })
 })
 
@@ -52,6 +53,8 @@ describe.skipIf(!testKey)('a Stripe test account', { timeout: 60_000 }, () => {
     const refundId = crypto.randomUUID()
     const first = await gateway.createRefund(intent.id, refundId, 1_000)
     expect((await gateway.createRefund(intent.id, refundId, 1_000)).id).toBe(first.id)
+    expect((await gateway.findRefund(intent.id, refundId))?.id).toBe(first.id)
+    expect(await gateway.findRefund(intent.id, crypto.randomUUID())).toBeNull()
     expect(await gateway.getRefund(first.id)).toMatchObject({ amount: 1_000, status: 'succeeded', metadata: { refundId } })
     await expect(gateway.createRefund(intent.id, crypto.randomUUID(), 5_000)).rejects.toThrow(/greater than/)
   })

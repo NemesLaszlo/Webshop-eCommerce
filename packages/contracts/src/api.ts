@@ -60,7 +60,7 @@ export const api = {
     }),
     delete: defineEndpoint({
       method: 'post', path: '/api/account/delete', access: 'customer', summary: 'Deletes the account. Orders stay, as bookkeeping needs them',
-      body: deleteAccountDTO, errors: ['account.wrong_password', 'account.last_admin', 'generic.too_many_requests'],
+      body: deleteAccountDTO, errors: ['account.wrong_password', 'account.last_admin', 'payment.unavailable', 'generic.too_many_requests'],
     }),
   },
 
@@ -79,11 +79,11 @@ export const api = {
     }),
     reviews: defineEndpoint({
       method: 'get', path: '/api/products/:id/reviews', access: 'public', summary: 'The reviews of a product, the newest first',
-      params: idParams, query: z.object(pageQuery), response: pageOf(reviewDTO),
+      params: idParams, query: z.object(pageQuery), response: pageOf(reviewDTO), errors: ['product.not_found'],
     }),
     ownReview: defineEndpoint({
       method: 'get', path: '/api/products/:id/reviews/own', access: 'customer', summary: 'The review of the signed-in customer, and whether they may write one',
-      params: idParams, response: ownReviewDTO,
+      params: idParams, response: ownReviewDTO, errors: ['product.not_found'],
     }),
     saveReview: defineEndpoint({
       method: 'put', path: '/api/products/:id/reviews/own', access: 'customer', summary: 'Writes or changes the review of the signed-in customer',

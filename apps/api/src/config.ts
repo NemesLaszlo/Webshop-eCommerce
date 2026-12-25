@@ -1,4 +1,4 @@
-import { CURRENCIES, CURRENCY_DECIMALS, parseMoney, type Currency } from '@webshop/contracts'
+import { CURRENCIES, CURRENCY_DECIMALS, MAX_AMOUNT, parseMoney, toDecimalText, type Currency } from '@webshop/contracts'
 import { z } from 'zod'
 
 /** An empty value means "not set", because Docker Compose passes unset variables as empty text. */
@@ -54,6 +54,11 @@ export interface Config {
   }
 }
 
+const countryNames = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' })
+/** UK and YU have a name too, but they only stand for a code that is valid today. */
+const isCountry = (code: string): boolean =>
+  /^[A-Z]{2}$/.test(code) && countryNames.of(code) !== undefined && new Intl.Locale(`und-${code}`).region === code
+
 /** Reads and checks all settings at once, so that a wrong one stops the start and not the first order. */
 export function readConfig(env: NodeJS.ProcessEnv): Config {
   const result = environment.safeParse(env)
@@ -67,7 +72,7 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
   const isLocal = ['localhost', '127.0.0.1'].includes(publicUrl.hostname)
   const isLive = [values.STRIPE_SECRET_KEY, values.STRIPE_PUBLISHABLE_KEY].map((key) => key.includes('_live_'))
 
-  if (publicUrl.pathname !== '/') throw new Error('Wrong settings:\n  PUBLIC_URL: The shop needs a domain of its own, without a path.')
+  if (publicUrl.href !== `${publicUrl.origin}/`) throw new Error('Wrong settings:\n  PUBLIC_URL: The shop needs a domain of its own, without a path or a user name.')
   if (isProduction && publicUrl.protocol !== 'https:' && !isLocal) throw new Error('Wrong settings:\n  PUBLIC_URL: It must start with https:// in production.')
   if (isProduction && values.STRIPE_API_URL && !isLocal) throw new Error('Wrong settings:\n  STRIPE_API_URL: It is only for tests.')
   if (isLive[0] !== isLive[1]) throw new Error('Wrong settings:\n  STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY: One is a live key and the other a test key.')
@@ -77,11 +82,14 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
     if (value === null) {
       throw new Error(`Wrong settings:\n  ${name}: Write an amount with at most ${CURRENCY_DECIMALS[values.SHOP_CURRENCY]} decimals.`)
     }
+    if (value > MAX_AMOUNT) {
+      throw new Error(`Wrong settings:\n  ${name}: Write at most ${toDecimalText(MAX_AMOUNT, values.SHOP_CURRENCY)}. Stripe takes no payment above that.`)
+    }
     return value
   }
   const countries = values.SHOP_COUNTRIES.split(',').map((code) => code.trim().toUpperCase()).filter(Boolean)
-  if (countries.length === 0 || countries.some((code) => !/^[A-Z]{2}$/.test(code))) {
-    throw new Error('Wrong settings:\n  SHOP_COUNTRIES: Write codes with two letters and a comma between them, such as HU,AT.')
+  if (countries.length === 0 || !countries.every(isCountry)) {
+    throw new Error('Wrong settings:\n  SHOP_COUNTRIES: Write ISO codes with two letters and a comma between them, such as HU,AT. The United Kingdom is GB.')
   }
 
   return {

@@ -1,10 +1,10 @@
 import { z } from 'zod'
-import { amountSchema, dateSchema, idSchema, optionalText, pageQuery, searchQuery, text } from './common.ts'
+import { amountSchema, dateSchema, idSchema, MAX_AMOUNT, optionalText, pageQuery, searchQuery, text } from './common.ts'
 import { CURRENCIES } from './money.ts'
 
 /**
  * pendingPayment → paid → shipped → delivered. An order that is not paid in time becomes cancelled, and one whose whole amount went
- * back becomes refunded. Cancelled and refunded are final.
+ * back becomes refunded. Cancelled is final. Refunded is not: when the bank sends the money back, the order is again what it was.
  */
 export const ORDER_STATUSES = ['pendingPayment', 'paid', 'shipped', 'delivered', 'cancelled', 'refunded'] as const
 export type OrderStatus = (typeof ORDER_STATUSES)[number]
@@ -27,7 +27,9 @@ export type CartItemDTO = z.infer<typeof cartItemDTO>
 const cartItems = z.array(cartItemDTO).max(MAX_CART_LINES)
   .refine((items) => new Set(items.map((item) => item.productId)).size === items.length, 'Every product may appear only once.')
 
-export const totalsDTO = z.object({ items: amountSchema, shipping: amountSchema, tax: amountSchema, total: amountSchema }).meta({ id: 'TotalsDTO' })
+/** Without a maximum: the total of a cart can be more than one payment may be. */
+const sum = z.int().min(0)
+export const totalsDTO = z.object({ items: sum, shipping: sum, tax: sum, total: sum }).meta({ id: 'TotalsDTO' })
 export type TotalsDTO = z.infer<typeof totalsDTO>
 
 export const quoteCartDTO = z.object({ items: cartItems }).meta({ id: 'QuoteCartDTO' })
@@ -50,6 +52,7 @@ export const quoteDTO = z.object({
   /** Products from the cart that are no longer sold. */
   missingProductIds: z.array(idSchema),
   totals: totalsDTO,
+  /** False when a line cannot be ordered, a product is missing, or the total is more than `MAX_AMOUNT`. */
   canOrder: z.boolean(),
 }).meta({ id: 'QuoteDTO' })
 export type QuoteDTO = z.infer<typeof quoteDTO>
@@ -72,7 +75,7 @@ export const createOrderDTO = z.object({
   items: cartItems.min(1, 'The cart is empty.'),
   shippingAddress: addressDTO,
   /** The total that the customer saw. When a price has changed since, nothing is ordered. */
-  expectedTotal: amountSchema,
+  expectedTotal: sum.max(MAX_AMOUNT, 'This is more than one order can cost. Please order less at once.'),
 }).meta({ id: 'CreateOrderDTO' })
 export type CreateOrderDTO = z.infer<typeof createOrderDTO>
 

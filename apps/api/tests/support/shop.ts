@@ -42,7 +42,7 @@ export class TestClient {
     const response = await fetch(new URL(path, this.shop.url), {
       ...init, headers: { origin: this.shop.config.publicUrl.origin, ...(this.cookie && { cookie: this.cookie }), ...(init.headers as Record<string, string>) },
     })
-    const cookie = response.headers.getSetCookie().find((line) => line.startsWith('session='))
+    const cookie = response.headers.getSetCookie().find((line) => /^(__Host-)?session=/.test(line))
     if (cookie) this.cookie = cookie.split(';')[0] ?? ''
     return response
   }

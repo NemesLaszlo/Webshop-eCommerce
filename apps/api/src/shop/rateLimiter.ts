@@ -16,6 +16,8 @@ const RULES = {
   password: { limit: 10, minutes: 15 },
   register: { limit: 20, minutes: 60 },
   passwordReset: { limit: 5, minutes: 60 },
+  /** One address and all accounts: nobody can fill the mailboxes of all customers. */
+  passwordResetAddress: { limit: 20, minutes: 60 },
   resetToken: { limit: 20, minutes: 60 },
   order: { limit: 30, minutes: 60 },
 } satisfies Record<string, Rule>

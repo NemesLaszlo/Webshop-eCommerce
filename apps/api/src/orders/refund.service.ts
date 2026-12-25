@@ -38,6 +38,8 @@ export class RefundService {
       // The same request again, for example after the connection was lost.
       if (order.refunds.some((refund) => refund.id === input.refundId)) return false
       if (!REFUNDABLE.includes(order.status)) throw Errors.orderWrongStatus()
+      // As with the orders of the demo data. The refund could never be sent.
+      if (!order.paymentIntentId) throw Errors.orderWrongStatus('This order has no payment at Stripe.')
       if (input.amount > order.totals.total - order.refundedAmount) throw Errors.refundTooHigh()
       this.addRefund(order, input.refundId, input.amount, input.reason, by)
       if (input.restock && !order.isRestocked) {
@@ -48,12 +50,13 @@ export class RefundService {
     return this.send(order, input.refundId)
   }
 
-  /** The money for an order that was cancelled goes back completely. */
+  /** The money for an order that was cancelled goes back, except for what somebody already paid back in the Stripe Dashboard. */
   async refundLatePayment(orderId: ObjectId): Promise<OrderDocument> {
     const refundId = `late-${orderId.toHexString()}`
     const order = await this.store.change(orderId, (order) => {
-      if (order.refunds.some((refund) => refund.id === refundId)) return false
-      this.addRefund(order, refundId, order.totals.total, 'The payment arrived after the order was cancelled.', null)
+      const rest = order.totals.total - order.refundedAmount
+      if (rest === 0 || order.refunds.some((refund) => refund.id === refundId)) return false
+      this.addRefund(order, refundId, rest, 'The payment arrived after the order was cancelled.', null)
     })
     return this.send(order, refundId)
   }
@@ -91,7 +94,9 @@ export class RefundService {
     const refund = order.refunds.find(({ id }) => id === refundId)
     if (!refund || refund.status !== 'pending' || refund.stripeRefundId || !order.paymentIntentId) return order
     try {
-      return await this.apply(order._id, refundId, await this.gateway.createRefund(order.paymentIntentId, refundId, refund.amount))
+      // An earlier try may have reached Stripe without us hearing the answer, longer ago than the idempotency key lives.
+      const known = await this.gateway.findRefund(order.paymentIntentId, refundId)
+      return await this.apply(order._id, refundId, known ?? await this.gateway.createRefund(order.paymentIntentId, refundId, refund.amount))
     } catch (error) {
       if (error instanceof StripeRefusal) {
         this.log.error({ err: error, orderId: order._id, refundId }, 'Stripe refused a refund')

@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto'
 import {
-  calculateTotals, type AdminOrderSummaryDTO, type CartItemDTO, type CreateOrderDTO, type OrderSummaryDTO, type PageDTO, type QueryAdminOrdersDTO,
+  calculateTotals, MAX_AMOUNT, type AdminOrderSummaryDTO, type CartItemDTO, type CreateOrderDTO, type OrderSummaryDTO, type PageDTO, type QueryAdminOrdersDTO,
   type QueryOrdersDTO, type QuoteDTO, type ShipOrderDTO,
 } from '@webshop/contracts'
 import { ObjectId, type ClientSession, type Filter } from 'mongodb'
 import type { SignedInUser } from '../accounts/session.service.ts'
+import type { UserService } from '../accounts/user.service.ts'
 import type { Config } from '../config.ts'
-import { isDuplicateKey, type Database } from '../database/database.ts'
+import type { Database } from '../database/database.ts'
 import type { OrderDocument, OrderLine, ProductDocument } from '../database/documents.ts'
 import { findPage } from '../database/findPage.ts'
 import { containsText } from '../database/search.ts'
@@ -29,6 +30,7 @@ export class OrderService {
   private readonly config: Config
   private readonly store: OrderStore
   private readonly payments: PaymentService
+  private readonly users: UserService
   private readonly mails: MailService
   private readonly templates: MailTemplates
   private readonly limiter: RateLimiter
@@ -39,6 +41,7 @@ export class OrderService {
     config: Config
     store: OrderStore
     payments: PaymentService
+    users: UserService
     mails: MailService
     templates: MailTemplates
     limiter: RateLimiter
@@ -48,6 +51,7 @@ export class OrderService {
     this.config = services.config
     this.store = services.store
     this.payments = services.payments
+    this.users = services.users
     this.mails = services.mails
     this.templates = services.templates
     this.limiter = services.limiter
@@ -63,12 +67,9 @@ export class OrderService {
       return [{ ...toLine(product, item.quantity), productId: item.productId, imageId: product.imageIds[0]?.toHexString() ?? null, available: product.stock }]
     })
     const missingProductIds = items.map((item) => item.productId).filter((id) => !products.has(id))
-    return {
-      lines,
-      missingProductIds,
-      totals: calculateTotals(lines, this.config.shop),
-      canOrder: lines.length > 0 && missingProductIds.length === 0 && lines.every((line) => line.quantity <= line.available),
-    }
+    const totals = calculateTotals(lines, this.config.shop)
+    const hasEverything = lines.length > 0 && missingProductIds.length === 0 && lines.every((line) => line.quantity <= line.available)
+    return { lines, missingProductIds, totals, canOrder: hasEverything && totals.total <= MAX_AMOUNT }
   }
 
   /** Places an order and takes its goods from the stock, both or neither. */
@@ -77,21 +78,7 @@ export class OrderService {
     if (!this.config.shop.countries.includes(input.shippingAddress.country)) throw Errors.countryNotServed()
 
     const checkoutHash = hashCheckout(input)
-    const existing = await this.findCheckout(customer, input.checkoutId, checkoutHash)
-    if (existing) return existing
-    await this.closeOlderCheckouts(customer)
-
-    // A number is lost when the order fails. That is better than making all orders wait for each other.
-    const number = await this.nextNumber()
-    try {
-      return await this.database.transaction((session) => this.insert(customer, input, checkoutHash, number, session))
-    } catch (error) {
-      if (!isDuplicateKey(error)) throw error
-      // The same checkout was sent twice at the same moment, and the other request was faster.
-      const winner = await this.findCheckout(customer, input.checkoutId, checkoutHash)
-      if (!winner) throw error
-      return winner
-    }
+    return (await this.findCheckout(customer, input.checkoutId, checkoutHash)) ?? this.place(customer, input, checkoutHash)
   }
 
   queryOwn(customer: SignedInUser, input: QueryOrdersDTO): Promise<PageDTO<OrderSummaryDTO>> {
@@ -139,6 +126,28 @@ export class OrderService {
     })
   }
 
+  /**
+   * A customer has one unpaid order at a time. Otherwise the goods of a checkout that was given up would be missing from the next
+   * one, and one person could reserve the whole stock.
+   */
+  private async place(customer: SignedInUser, input: CreateOrderDTO, checkoutHash: string): Promise<OrderDocument> {
+    const stillOpen = await this.closeOlderCheckouts(customer, input.checkoutId)
+    // A number is lost when the order fails. That is better than making all orders wait for each other.
+    const number = await this.nextNumber()
+    const order = await this.database.transaction(async (session) => {
+      await this.users.lock(customer.id, session)
+      // The same checkout was sent twice at the same moment, and the other request was faster.
+      const winner = await this.findCheckout(customer, input.checkoutId, checkoutHash, session)
+      if (winner) return winner
+      const newer = await this.database.orders.countDocuments(
+        { 'customer.id': customer.id, status: 'pendingPayment', _id: { $nin: stillOpen } }, { limit: 1, session },
+      )
+      return newer > 0 ? null : this.insert(customer, input, checkoutHash, number, session)
+    })
+    // Another checkout of this customer was faster. It has to be closed first, which cannot happen inside the transaction.
+    return order ?? this.place(customer, input, checkoutHash)
+  }
+
   private async insert(customer: SignedInUser, input: CreateOrderDTO, checkoutHash: string, number: string, session: ClientSession): Promise<OrderDocument> {
     const products = await this.findProducts(input.items, session)
     const lines = input.items.map((item) => {
@@ -184,22 +193,28 @@ export class OrderService {
     return order
   }
 
-  /**
-   * A customer has one unpaid order at a time. Otherwise the goods of a checkout that was given up would be missing from the next
-   * one, and one person could reserve the whole stock.
-   */
-  private async closeOlderCheckouts(customer: SignedInUser): Promise<void> {
-    try {
-      await this.payments.closeUnpaidOrdersOf(customer.id, 'The customer started a new checkout.')
-    } catch (error) {
-      if (!(error instanceof AppError)) throw error
-      // Stripe does not answer. The old order ends when its time is over, which is no reason to refuse the new one.
-      this.log.warn({ err: error, customerId: customer.id }, 'An older checkout could not be closed')
+  /** Returns the orders that stay open although they are not paid. None of them is a reason to refuse a new one. */
+  private async closeOlderCheckouts(customer: SignedInUser, checkoutId: string): Promise<ObjectId[]> {
+    const filter = { 'customer.id': customer.id, status: 'pendingPayment', checkoutId: { $ne: checkoutId } } as const
+    const older = await this.database.orders.find(filter, { projection: { _id: 1 } }).toArray()
+    const stillOpen: ObjectId[] = []
+    for (const { _id } of older) {
+      try {
+        const { status } = await this.payments.closeUnpaid(_id, 'The customer started a new checkout.', null)
+        // The customer has paid, and the bank is working on it.
+        if (status === 'pendingPayment') stillOpen.push(_id)
+      } catch (error) {
+        if (!(error instanceof AppError)) throw error
+        // Stripe does not answer. The old order ends when its time is over.
+        this.log.warn({ err: error, orderId: _id }, 'An older checkout could not be closed')
+        stillOpen.push(_id)
+      }
     }
+    return stillOpen
   }
 
-  private async findCheckout(customer: SignedInUser, checkoutId: string, checkoutHash: string): Promise<OrderDocument | null> {
-    const order = await this.database.orders.findOne({ 'customer.id': customer.id, checkoutId })
+  private async findCheckout(customer: SignedInUser, checkoutId: string, checkoutHash: string, session?: ClientSession): Promise<OrderDocument | null> {
+    const order = await this.database.orders.findOne({ 'customer.id': customer.id, checkoutId }, session ? { session } : {})
     if (order && order.checkoutHash !== checkoutHash) throw Errors.checkoutReused()
     return order
   }

@@ -27,21 +27,22 @@ export function createServices(database: Database, config: Config, log: Logger) 
   const templates = new MailTemplates(config)
   const mails = new MailService(database, config, log)
 
+  const sessions = new SessionService(database, config)
+  const users = new UserService(database, sessions)
+
   const store = new OrderStore(database)
   const gateway = new StripeGateway(config)
   const refunds = new RefundService({ database, store, gateway, mails, templates, log })
   const payments = new PaymentService({ database, store, gateway, refunds, mails, templates, log })
-  const orders = new OrderService({ database, config, store, payments, mails, templates, limiter, log })
+  const orders = new OrderService({ database, config, store, payments, users, mails, templates, limiter, log })
   const overview = new OverviewService(database)
 
-  const sessions = new SessionService(database, config)
-  const users = new UserService(database, sessions)
   const accounts = new AccountService({ database, sessions, users, payments, mails, templates, limiter })
 
   const images = new ImageService(database)
   const products = new ProductService(database, images)
   const catalog = new CatalogService(database)
-  const reviews = new ReviewService(database)
+  const reviews = new ReviewService(database, users)
 
   return { accounts, catalog, gateway, images, mails, orders, overview, payments, products, refunds, reviews, sessions, store, users }
 }

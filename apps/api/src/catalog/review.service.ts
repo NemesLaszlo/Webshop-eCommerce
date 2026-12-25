@@ -1,6 +1,7 @@
 import type { OwnReviewDTO, PageDTO, ReviewDTO, SaveReviewDTO } from '@webshop/contracts'
 import { ObjectId, type ClientSession } from 'mongodb'
 import type { SignedInUser } from '../accounts/session.service.ts'
+import type { UserService } from '../accounts/user.service.ts'
 import type { Database } from '../database/database.ts'
 import { findPage } from '../database/findPage.ts'
 import { Errors } from '../errors.ts'
@@ -9,16 +10,20 @@ import { toReviewDTO } from './product.mapper.ts'
 /** Reviews of customers who bought the product, one for each customer and product. */
 export class ReviewService {
   private readonly database: Database
+  private readonly users: UserService
 
-  constructor(database: Database) {
+  constructor(database: Database, users: UserService) {
     this.database = database
+    this.users = users
   }
 
-  query(productId: ObjectId, input: { page: number; pageSize: number }): Promise<PageDTO<ReviewDTO>> {
+  async query(productId: ObjectId, input: { page: number; pageSize: number }): Promise<PageDTO<ReviewDTO>> {
+    await this.checkForSale(productId)
     return findPage(this.database.reviews, { productId }, { updatedAt: -1, _id: -1 }, input, toReviewDTO)
   }
 
   async getOwn(productId: ObjectId, caller: SignedInUser): Promise<OwnReviewDTO> {
+    await this.checkForSale(productId)
     const [canReview, review] = await Promise.all([
       this.hasBought(productId, caller), this.database.reviews.findOne({ productId, userId: caller.id }),
     ])
@@ -26,9 +31,10 @@ export class ReviewService {
   }
 
   async save(productId: ObjectId, caller: SignedInUser, input: SaveReviewDTO): Promise<ReviewDTO> {
-    if (!(await this.database.products.findOne({ _id: productId, isActive: true }, { projection: { _id: 1 } }))) throw Errors.productNotFound()
+    await this.checkForSale(productId)
     if (!(await this.hasBought(productId, caller))) throw Errors.purchaseNeeded()
     return this.database.transaction(async (session) => {
+      await this.users.lock(caller.id, session)
       const before = await this.database.reviews.findOne({ productId, userId: caller.id }, { session })
       const review = { _id: before?._id ?? new ObjectId(), productId, userId: caller.id, author: caller.name, ...input, updatedAt: new Date() }
       await this.database.reviews.replaceOne({ _id: review._id }, review, { upsert: true, session })
@@ -43,6 +49,11 @@ export class ReviewService {
       if (!review) throw Errors.reviewNotFound()
       await this.changeRating(review.productId, -1, -review.rating, session)
     })
+  }
+
+  /** The reviews of a product are hidden together with it. */
+  private async checkForSale(productId: ObjectId): Promise<void> {
+    if ((await this.database.products.countDocuments({ _id: productId, isActive: true }, { limit: 1 })) === 0) throw Errors.productNotFound()
   }
 
   /** Any order that was paid counts, also one that was sent back later. */

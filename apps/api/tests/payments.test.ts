@@ -83,6 +83,8 @@ describe('paying', () => {
       body: { checkoutId: crypto.randomUUID(), items: [{ productId: product.id, quantity: 1 }], shippingAddress: ADDRESS, expectedTotal: 3_490 },
     })
     const answers = await Promise.all([1, 2, 3].map(() => customer.call(api.orders.startPayment, { params: { id: order.id } })))
+    expect(answers.map((answer) => answer.status)).toEqual([200, 200, 200])
+    expect(answers[0]?.data.clientSecret).toMatch(/_secret_/)
     expect(new Set(answers.map((answer) => answer.data.clientSecret)).size).toBe(1)
   })
 

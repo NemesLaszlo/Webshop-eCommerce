@@ -1,10 +1,14 @@
 import { idSchema, IMAGE_SIZES, MAX_IMAGE_BYTES, type ImageSize } from '@webshop/contracts'
-import { Router, raw } from 'express'
+import { Router, raw, type ErrorRequestHandler } from 'express'
 import { ObjectId } from 'mongodb'
 import { Errors } from '../errors.ts'
 import type { Services } from '../services.ts'
 
 const isSize = (text: string): text is ImageSize => Object.hasOwn(IMAGE_SIZES, text)
+
+/** The body parser has the same error for every body that is too large. Here it is a picture. */
+const nameTooLarge: ErrorRequestHandler = (error: unknown, _req, _res, next) =>
+  next(error instanceof Error && 'type' in error && error.type === 'entity.too.large' ? Errors.imageTooLarge() : error)
 
 /** Pictures are not JSON, so they are not part of the endpoints in `@webshop/contracts`. */
 export function createImageRouter({ images }: Services): Router {
@@ -28,6 +32,7 @@ export function createImageRouter({ images }: Services): Router {
       res.json(await images.add(req.body))
     },
   )
+  router.use('/api/admin/images', nameTooLarge)
 
   return router
 }

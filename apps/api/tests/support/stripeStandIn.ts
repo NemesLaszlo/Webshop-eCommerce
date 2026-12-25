@@ -85,6 +85,11 @@ export class StripeStandIn {
     return response.status
   }
 
+  /** What the real Stripe does with its idempotency keys after a day. */
+  forgetKeys(): void {
+    this.answers.clear()
+  }
+
   private async answer(req: IncomingMessage, res: ServerResponse): Promise<void> {
     let text = ''
     for await (const chunk of req) text += String(chunk)
@@ -98,7 +103,7 @@ export class StripeStandIn {
     const key = req.headers['idempotency-key']
     const known = typeof key === 'string' && req.method === 'POST' ? this.answers.get(key) : undefined
     const [status, body] = known ? [200, known] : this.handle(req.method ?? '', req.url ?? '', new URLSearchParams(text))
-    if (typeof key === 'string' && status === 200) this.answers.set(key, body)
+    if (typeof key === 'string' && status === 200) this.answers.set(key, structuredClone(body))
     // As it is now, even if something changes while the answer is held back.
     const copy = structuredClone(body)
     await this.beforeAnswer?.(request)
@@ -108,7 +113,8 @@ export class StripeStandIn {
   private handle(method: string, url: string, input: URLSearchParams): [number, unknown] {
     const refuse = (message: string, status = 400): [number, unknown] => [status, { error: { type: 'invalid_request_error', message } }]
     const metadata = Object.fromEntries([...input].flatMap(([name, value]) => (name.startsWith('metadata[') ? [[name.slice(9, -1), value]] : [])))
-    const [, , resource, id = '', action] = url.split('/')
+    const { pathname, searchParams } = new URL(url, 'http://stripe')
+    const [, , resource, id = '', action] = pathname.split('/')
 
     if (resource === 'payment_intents') {
       if (method === 'POST' && !id) {
@@ -140,6 +146,10 @@ export class StripeStandIn {
         }
         this.refunds.set(refund.id, refund)
         return [200, refund]
+      }
+      if (!id) {
+        const data = [...this.refunds.values()].filter((refund) => refund.payment_intent === searchParams.get('payment_intent'))
+        return [200, { object: 'list', url: '/v1/refunds', has_more: false, data }]
       }
       const refund = this.refunds.get(id)
       return refund ? [200, refund] : refuse('No such refund', 404)

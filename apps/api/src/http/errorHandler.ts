@@ -16,10 +16,10 @@ export const createErrorHandler = (log: Logger): ErrorRequestHandler => (error: 
 
 function toAppError(error: unknown): AppError | null {
   if (error instanceof AppError) return error
-  // The body parsers of Express mark their errors with a type.
-  const type = error instanceof Error && 'type' in error ? error.type : null
-  if (type === 'entity.too.large') return Errors.imageTooLarge()
-  if (type === 'entity.parse.failed' || type === 'encoding.unsupported' || type === 'charset.unsupported') return Errors.invalidInput({ '': ['The body is not valid JSON.'] })
-  if (type === 'request.aborted' || error instanceof URIError) return Errors.invalidInput({})
-  return null
+  if (!(error instanceof Error)) return null
+  // Express and its body parsers mark what is wrong with a request with a status, and the parsers also with a type.
+  const { type, status } = error as { type?: unknown; status?: unknown }
+  if (type === 'entity.parse.failed') return Errors.invalidInput({ '': ['The body is not valid JSON.'] })
+  if (type === 'entity.too.large') return Errors.invalidInput({ '': ['The body is too large.'] })
+  return typeof status === 'number' && status < 500 ? Errors.invalidInput({}) : null
 }

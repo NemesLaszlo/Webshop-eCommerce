@@ -6,4 +6,4 @@ export const containsText = (text: string): RegExp => new RegExp(RegExp.escape(t
 
 /** Every word has to be there, in any order. */
 export const containsAllWords = (search: string): RegExp[] =>
-  normalizeText(search).split(/\s+/).filter(Boolean).slice(0, 10).map((word) => new RegExp(RegExp.escape(word)))
+  normalizeText(search).split(/\s+/).filter(Boolean).map((word) => new RegExp(RegExp.escape(word)))

@@ -6,7 +6,7 @@ const SHARED_ERRORS: Record<Endpoint['access'], ErrorCode[]> = {
 }
 
 /** The description of the API in OpenAPI 3.1, written from the same definitions that the server runs with. */
-export function createOpenApi(shopName: string): object {
+export function createOpenApi(shopName: string, cookieName: string): object {
   const options = { io: 'input', uri: (id: string) => `#/components/schemas/${id}` } as const
   const { schemas } = z.toJSONSchema(z.globalRegistry, options)
   const components = Object.fromEntries(Object.entries(schemas).map(([id, schema]) => [id, clean(schema)]))
@@ -23,12 +23,17 @@ export function createOpenApi(shopName: string): object {
     openapi: '3.1.0',
     info: { title: `${shopName} API`, version: '2', description: 'Amounts are whole numbers of the smallest unit of the currency, such as cents. Errors are told apart by their code.' },
     paths,
-    components: { schemas: components, securitySchemes: { session: { type: 'apiKey', in: 'cookie', name: '__Host-session' } } },
+    components: { schemas: components, securitySchemes: { session: { type: 'apiKey', in: 'cookie', name: cookieName } } },
   }
 }
 
 function describe(tag: string, name: string, endpoint: Endpoint): object {
-  const codes = [...SHARED_ERRORS[endpoint.access], ...(endpoint.params || endpoint.query || endpoint.body ? ['generic.invalid_input' as const] : []), ...(endpoint.errors ?? [])]
+  const codes: ErrorCode[] = [
+    ...SHARED_ERRORS[endpoint.access],
+    ...(endpoint.method === 'get' ? [] : ['generic.foreign_origin' as const]),
+    ...(endpoint.params || endpoint.query || endpoint.body ? ['generic.invalid_input' as const] : []),
+    ...(endpoint.errors ?? []),
+  ]
   const byStatus = Map.groupBy(codes, (code) => ERROR_STATUS[code])
   return {
     tags: [tag],

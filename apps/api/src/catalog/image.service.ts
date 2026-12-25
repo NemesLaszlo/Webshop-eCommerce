@@ -35,7 +35,7 @@ export class ImageService {
     try {
       const small = await convert(IMAGE_SIZES.small)
       const large = await convert(IMAGE_SIZES.large)
-      await this.database.images.insertOne({ _id, small, large, createdAt: new Date() })
+      await this.database.images.insertOne({ _id, small, large, usedAt: new Date() })
     } catch (error) {
       // Everything that sharp throws comes from the file.
       if (error instanceof Error && error.constructor === Error) throw Errors.imageNotReadable(error)
@@ -50,8 +50,10 @@ export class ImageService {
     return Buffer.from(image[size].buffer)
   }
 
-  async checkExist(ids: ObjectId[]): Promise<void> {
-    if (ids.length && (await this.database.images.countDocuments({ _id: { $in: ids } })) !== new Set(ids.map(String)).size) throw Errors.imageNotFound()
+  /** For a product that is about to be saved with them. Until then, `deleteUnused` leaves them alone. Throws when one does not exist. */
+  async reserve(ids: ObjectId[]): Promise<void> {
+    const { matchedCount } = await this.database.images.updateMany({ _id: { $in: ids } }, { $set: { usedAt: new Date() } })
+    if (matchedCount !== ids.length) throw Errors.imageNotFound()
   }
 
   /** Deletes pictures that neither a product nor an order shows. */
@@ -59,7 +61,7 @@ export class ImageService {
     const used: unknown[] = await this.database.products.distinct('imageIds')
     used.push(...(await this.database.orders.distinct('lines.imageId') as unknown[]))
     await this.database.images.deleteMany({
-      createdAt: { $lt: new Date(Date.now() - UNUSED_AFTER) }, _id: { $nin: used.filter((id) => id instanceof ObjectId) },
+      usedAt: { $lt: new Date(Date.now() - UNUSED_AFTER) }, _id: { $nin: used.filter((id) => id instanceof ObjectId) },
     })
   }
 }

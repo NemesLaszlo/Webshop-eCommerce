@@ -1,6 +1,7 @@
 import { api } from '@webshop/contracts'
+import { ObjectId } from 'mongodb'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { PASSWORD, TestShop } from './support/shop.ts'
+import { ADDRESS, PASSWORD, TestShop } from './support/shop.ts'
 
 let shop: TestShop
 beforeAll(async () => {
@@ -89,6 +90,16 @@ describe('the account', () => {
     expect(await shop.mailsTo(client.email)).toEqual(['Your account was changed – Webshop'])
   })
 
+  it('does not go back to an old address without the password', async () => {
+    const client = await shop.customer()
+    const caller = { id: new ObjectId(client.id), name: 'Anna Kiss', email: client.email, role: 'customer' as const }
+    await client.call(api.account.updateProfile, { body: { name: 'Anna Kiss', email: 'newer@example.com', password: PASSWORD } })
+    // This request was read before the address changed, so to it the old address is no change.
+    const profile = await shop.services.accounts.updateProfile(caller, { name: 'Anna Nagy', email: client.email })
+    expect(profile).toMatchObject({ name: 'Anna Nagy', email: 'newer@example.com' })
+    expect(await shop.database.users.findOne({ _id: caller.id })).toMatchObject({ name: 'Anna Nagy', email: 'newer@example.com' })
+  })
+
   it('signs out all other devices with a new password', async () => {
     const here = await shop.customer()
     const there = shop.visitor()
@@ -105,6 +116,24 @@ describe('the account', () => {
     expect((await client.call(api.account.delete, { body: { password: PASSWORD } })).status).toBe(204)
     expect(await shop.database.users.countDocuments({ email: client.email })).toBe(0)
     expect(await shop.database.orders.findOne({ number: order.number })).toMatchObject({ status: 'cancelled', customer: { email: client.email } })
+  })
+
+  it('keeps its unpaid order when it cannot be deleted', async () => {
+    await using other = await TestShop.open()
+    const admin = await other.admin()
+    const { order } = await other.placeOrder(admin, [{ productId: (await other.product()).id, quantity: 1 }])
+    expect((await admin.call(api.account.delete, { body: { password: PASSWORD } })).error?.code).toBe('account.last_admin')
+    expect((await admin.call(api.orders.get, { params: { id: order.id } })).data.status).toBe('pendingPayment')
+  })
+
+  it('can order nothing once it is deleted, even if the request was already on its way', async () => {
+    const client = await shop.customer()
+    const product = await shop.product()
+    const caller = { id: new ObjectId(client.id), name: 'Anna Kiss', email: client.email, role: 'customer' as const }
+    await client.call(api.account.delete, { body: { password: PASSWORD } })
+    const input = { checkoutId: crypto.randomUUID(), items: [{ productId: product.id, quantity: 1 }], shippingAddress: ADDRESS, expectedTotal: 3_490 }
+    await expect(shop.services.orders.create(caller, input)).rejects.toMatchObject({ code: 'account.not_signed_in' })
+    expect(await shop.stockOf(product.id)).toBe(10)
   })
 })
 
@@ -135,6 +164,13 @@ describe('a forgotten password', () => {
     const { status } = await shop.visitor().call(api.account.requestPasswordReset, { body: { email: 'nobody@example.com' } })
     expect(status).toBe(204)
     expect(await shop.mailsTo('nobody@example.com')).toEqual([])
+  })
+
+  it('cannot be used to send emails to everybody', async () => {
+    await shop.database.limits.deleteMany({})
+    const ask = (index: number) => shop.visitor().call(api.account.requestPasswordReset, { body: { email: `somebody${index}@example.com` } })
+    const answers = await Promise.all(Array.from({ length: 21 }, (_, index) => ask(index)))
+    expect(answers.filter((answer) => answer.error?.code === 'generic.too_many_requests')).toHaveLength(1)
   })
 })
 

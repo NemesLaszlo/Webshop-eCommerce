@@ -35,6 +35,15 @@ export class UserService {
     })
   }
 
+  /**
+   * Makes transactions of the same person wait for each other, and throws when the account is gone. Without it, two that start at the
+   * same moment would both see what was there before, and one could write for an account that is being deleted.
+   */
+  async lock(id: ObjectId, session: ClientSession): Promise<void> {
+    const { matchedCount } = await this.database.users.updateOne({ _id: id }, { $inc: { lockCount: 1 } }, { session })
+    if (matchedCount === 0) throw Errors.notSignedIn()
+  }
+
   /** Throws when `without` is the last admin who can sign in. */
   async keepAnAdmin(without: ObjectId, session: ClientSession): Promise<void> {
     // Two admins who remove each other at the same moment would both see the other one.

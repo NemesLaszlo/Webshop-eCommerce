@@ -4,6 +4,8 @@ A web shop with Stripe payments, built with React, Express and MongoDB in TypeSc
 
 The shop is being rebuilt. The server is ready; the web client and the documentation follow in the next pull requests.
 
+You need Node.js 26.15 or newer, and Docker.
+
 ```bash
 npm ci
 docker compose -f compose.dev.yaml up -d --wait   # MongoDB, and a mailbox at http://localhost:8025

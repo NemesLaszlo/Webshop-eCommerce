@@ -62,7 +62,7 @@ export class ProductService {
 
   private async toFields(input: SaveProductDTO) {
     const imageIds = input.imageIds.map((id) => new ObjectId(id))
-    await this.images.checkExist(imageIds)
+    await this.images.reserve(imageIds)
     return { ...input, imageIds, searchText: normalizeText(`${input.name} ${input.brand} ${input.category}`) }
   }
 

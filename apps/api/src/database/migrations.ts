@@ -11,6 +11,7 @@ interface Migration {
 
 /** The document disappears at the time in the field. */
 const EXPIRES = { expireAfterSeconds: 0 }
+const MONTH = 30 * 24 * 60 * 60
 
 /** Runs from the first to the last. A new one goes to the end. */
 const MIGRATIONS: Migration[] = [
@@ -55,7 +56,8 @@ const MIGRATIONS: Migration[] = [
         // Only the few orders that wait for something are in these two.
         database.orders.createIndex({ reservedUntil: 1 }, { partialFilterExpression: { reservedUntil: { $type: 'date' } } }),
         database.orders.createIndex({ 'refunds.status': 1 }, { partialFilterExpression: { 'refunds.status': 'pending' } }),
-        database.mails.createIndex({ nextAttemptAt: 1 }),
+        // An email that was given up holds an address and does not stay for good.
+        database.mails.createIndex({ nextAttemptAt: 1 }, { expireAfterSeconds: MONTH }),
       ])
     },
   },

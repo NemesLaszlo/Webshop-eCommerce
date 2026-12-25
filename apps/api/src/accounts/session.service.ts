@@ -29,8 +29,8 @@ const LIFETIME = 30 * DAY
  * on every device.
  */
 export class SessionService {
+  readonly cookieName: string
   private readonly database: Database
-  private readonly cookieName: string
   private readonly cookie: CookieOptions
 
   constructor(database: Database, config: Config) {

@@ -49,7 +49,7 @@ export class AccountService {
     await this.limiter.check('register', ip)
     const user: UserDocument = {
       _id: new ObjectId(), name: input.name, email: input.email, passwordHash: await hashPassword(input.password), role: 'customer', isBlocked: false,
-      createdAt: new Date(),
+      lockCount: 0, createdAt: new Date(),
     }
     try {
       await this.database.users.insertOne(user)
@@ -74,17 +74,21 @@ export class AccountService {
     const changesEmail = input.email !== caller.email
     if (changesEmail) await this.checkPassword(caller, input.password ?? '')
     try {
-      await this.database.transaction(async (session) => {
-        await this.database.users.updateOne({ _id: caller.id }, { $set: { name: input.name, email: input.email } }, { session })
-        if (!changesEmail) return
+      return await this.database.transaction(async (session) => {
+        // The address is only written when the password was checked. `caller` can be older than another change of the address.
+        const user = await this.database.users.findOneAndUpdate(
+          { _id: caller.id }, { $set: { name: input.name, ...(changesEmail && { email: input.email }) } }, { session, returnDocument: 'after' },
+        )
+        if (!user) throw Errors.notSignedIn()
+        if (!changesEmail) return toProfileDTO(user)
         // A link that was sent to the old address must not open the account any more.
         await this.database.passwordResets.deleteMany({ userId: caller.id }, { session })
         await this.mails.queue(caller.email, this.templates.accountChanged(caller.name, `The email address is now ${input.email}.`), session)
+        return toProfileDTO(user)
       })
     } catch (error) {
       throw isDuplicateKey(error) ? Errors.emailTaken() : error
     }
-    return toProfileDTO({ _id: caller.id, name: input.name, email: input.email, role: caller.role })
   }
 
   /** Signs out everywhere. The caller gets a new session from the controller. */
@@ -95,6 +99,7 @@ export class AccountService {
 
   /** Never tells whether the address has an account. */
   async requestPasswordReset(input: RequestPasswordResetDTO, ip: string): Promise<void> {
+    await this.limiter.check('passwordResetAddress', ip)
     await this.limiter.check('passwordReset', ip, input.email)
     const user = await this.database.users.findOne({ email: input.email, isBlocked: false })
     if (!user) return
@@ -120,6 +125,8 @@ export class AccountService {
   /** Removes the person. Orders stay with the name and the address, because the law asks shops to keep their books. */
   async delete(caller: SignedInUser, input: DeleteAccountDTO): Promise<void> {
     await this.checkPassword(caller, input.password)
+    // Before an order is cancelled, and again below, because another admin can leave in between.
+    await this.database.transaction((session) => this.users.keepAnAdmin(caller.id, session))
     await this.payments.closeUnpaidOrdersOf(caller.id, 'The account was deleted.')
     await this.database.transaction(async (session) => {
       await this.users.keepAnAdmin(caller.id, session)

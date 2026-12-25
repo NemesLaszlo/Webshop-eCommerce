@@ -10,10 +10,11 @@ const derive = (password: string, salt: Buffer, options: ScryptOptions): Promise
     scrypt(password.normalize('NFKC'), salt, KEY_LENGTH, { ...options, maxmem: 128 * 1024 * 1024 }, (error, key) => (error ? reject(error) : resolve(key)))
   })
 
+const format = (salt: Buffer, key: Buffer): string => ['scrypt', COST.N, COST.r, COST.p, salt.toString('base64'), key.toString('base64')].join('$')
+
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16)
-  const key = await derive(password, salt, COST)
-  return ['scrypt', COST.N, COST.r, COST.p, salt.toString('base64'), key.toString('base64')].join('$')
+  return format(salt, await derive(password, salt, COST))
 }
 
 export async function verifyPassword(password: string, hash: string): Promise<boolean> {
@@ -23,11 +24,11 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
   return timingSafeEqual(actual, Buffer.from(key, 'base64'))
 }
 
-let unknownUserHash: Promise<string> | undefined
+/** Its key is random and was not made from a password. */
+const UNKNOWN_USER_HASH = format(randomBytes(16), randomBytes(KEY_LENGTH))
 
 /** Takes as long as a real check. Otherwise the time of the answer would tell which email addresses have an account. */
 export async function verifyForUnknownUser(password: string): Promise<false> {
-  unknownUserHash ??= hashPassword(randomBytes(16).toString('hex'))
-  await verifyPassword(password, await unknownUserHash)
+  await verifyPassword(password, UNKNOWN_USER_HASH)
   return false
 }

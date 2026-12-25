@@ -1,6 +1,6 @@
-import { api, type CreateOrderDTO } from '@webshop/contracts'
+import { api, MAX_AMOUNT, type CreateOrderDTO } from '@webshop/contracts'
 import { ObjectId } from 'mongodb'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ADDRESS, TestShop } from './support/shop.ts'
 
 let shop: TestShop
@@ -26,6 +26,16 @@ describe('the cart', () => {
       totals: { items: 12_000, shipping: 0, total: 12_000 },
       canOrder: false,
     })
+  })
+
+  it('can cost more than one payment may be, but then it cannot be ordered', async () => {
+    const customer = await shop.customer()
+    const product = await shop.product({ price: MAX_AMOUNT })
+    const { data } = await customer.call(api.orders.quote, { body: { items: [{ productId: product.id, quantity: 2 }] } })
+    expect(data).toMatchObject({ totals: { total: 2 * MAX_AMOUNT }, canOrder: false })
+    const { status, error } = await customer.call(api.orders.create, checkout(product.id, 2, data.totals.total))
+    expect([status, error?.fields]).toEqual([400, { expectedTotal: ['This is more than one order can cost. Please order less at once.'] }])
+    expect((await customer.call(api.orders.quote, { body: { items: [{ productId: product.id, quantity: 1 }] } })).data.canOrder).toBe(true)
   })
 
   it('refuses nonsense', async () => {
@@ -77,6 +87,17 @@ describe('placing an order', () => {
     expect((await customer.call(api.orders.create, different)).error?.code).toBe('order.checkout_reused')
   })
 
+  it('does not take the same checkout for an older one when both requests cross', async () => {
+    const customer = await shop.customer()
+    const request = checkout((await shop.product({ price: 2_500 })).id, 1, 3_490)
+    const first = await customer.call(api.orders.create, request)
+    // As if the second request had looked for the order just before the first one saved it.
+    vi.spyOn(shop.database.orders, 'findOne').mockResolvedValueOnce(null)
+    const second = await customer.call(api.orders.create, request)
+    vi.restoreAllMocks()
+    expect(second.data).toMatchObject({ id: first.data.id, status: 'pendingPayment' })
+  })
+
   it('closes the unpaid order of the same customer, so that its goods are free', async () => {
     const customer = await shop.customer()
     const product = await shop.product({ stock: 1 })
@@ -85,6 +106,37 @@ describe('placing an order', () => {
     expect((await customer.call(api.orders.get, { params: { id: first.order.id } })).data.status).toBe('cancelled')
     expect(second.order.status).toBe('pendingPayment')
     expect(await shop.stockOf(product.id)).toBe(0)
+  })
+
+  it('leaves one unpaid order when several checkouts start at once', async () => {
+    const customer = await shop.customer()
+    const product = await shop.product({ price: 2_500 })
+    const answers = await Promise.all([1, 2, 3, 4].map(() => customer.call(api.orders.create, checkout(product.id, 1, 3_490))))
+    expect(answers.map((answer) => answer.status)).toEqual([200, 200, 200, 200])
+    const { items } = (await customer.call(api.orders.list, {})).data
+    expect(items.map((item) => item.status).sort()).toEqual(['cancelled', 'cancelled', 'cancelled', 'pendingPayment'])
+    expect(await shop.stockOf(product.id)).toBe(9)
+  })
+
+  it('takes a new order while the bank works on the payment of another one', async () => {
+    const customer = await shop.customer()
+    const items = [{ productId: (await shop.product()).id, quantity: 1 }]
+    const first = await shop.placeOrder(customer, items)
+    shop.stripe.setIntent(first.intentId, 'processing')
+    const second = await shop.placeOrder(customer, items)
+    expect(second.order.status).toBe('pendingPayment')
+    expect((await customer.call(api.orders.get, { params: { id: first.order.id } })).data).toMatchObject({ status: 'pendingPayment', isPaymentProcessing: true })
+  })
+
+  it('takes a new order while Stripe does not answer', async () => {
+    const customer = await shop.customer()
+    const product = await shop.product({ price: 2_500 })
+    const first = await shop.placeOrder(customer, [{ productId: product.id, quantity: 1 }])
+    shop.stripe.isDown = true
+    const { status } = await customer.call(api.orders.create, checkout(product.id, 1, 3_490))
+    shop.stripe.isDown = false
+    expect(status).toBe(200)
+    expect((await customer.call(api.orders.get, { params: { id: first.order.id } })).data.status).toBe('pendingPayment')
   })
 
   it('ships only to the countries of the shop', async () => {
@@ -158,5 +210,10 @@ describe('the overview', () => {
     expect(data).toMatchObject({ revenue: 9_990, orderCount: 1, toShipCount: 1, lowStock: [{ id: product.id, stock: 3 }] })
     expect(data.days).toHaveLength(30)
     expect(data.days.at(-1)).toMatchObject({ revenue: 9_990, orderCount: 1 })
+
+    // The rest is on its way back, so nobody has to ship it any more.
+    other.stripe.isDown = true
+    await admin.call(api.admin.refundOrder, { params: { id: order.id }, body: { refundId: crypto.randomUUID(), amount: 9_990, reason: 'Late', restock: false } })
+    expect((await admin.call(api.admin.overview, {})).data.toShipCount).toBe(0)
   })
 })
