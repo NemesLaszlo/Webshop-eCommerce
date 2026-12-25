@@ -61,7 +61,6 @@ describe('the server', () => {
 
   it('sends emails that wait, and keeps those that fail', async () => {
     await shop.services.mails.queue('a@example.com', { subject: 'Hello', text: 'Hello' })
-    // Nothing listens on this port.
     await shop.services.mails.sendQueued()
     const mail = await shop.database.mails.findOne({ to: 'a@example.com' })
     expect(mail?.attempts).toBe(1)
