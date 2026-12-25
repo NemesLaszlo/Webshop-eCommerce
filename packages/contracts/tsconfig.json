@@ -1,8 +1,0 @@
-{
-  "extends": "../../tsconfig.base.json",
-  "compilerOptions": {
-    "tsBuildInfoFile": "../../node_modules/.tmp/contracts.tsbuildinfo",
-    "types": ["node"]
-  },
-  "include": ["src", "tests"]
-}

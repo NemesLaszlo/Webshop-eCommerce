@@ -11,15 +11,15 @@
     "node": ">=26.15"
   },
   "workspaces": [
-    "packages/*",
-    "apps/*"
+    "shared",
+    "backend"
   ],
   "scripts": {
-    "dev": "npm run dev -w apps/api",
-    "start": "npm start -w apps/api",
-    "cli": "npm run cli -w apps/api --",
-    "build": "npm run build -w apps/api",
-    "typecheck": "tsc -p packages/contracts && tsc -p apps/api && tsc -p .",
+    "dev": "npm run dev -w backend",
+    "start": "npm start -w backend",
+    "cli": "npm run cli -w backend --",
+    "build": "npm run build -w backend",
+    "typecheck": "tsc -p shared && tsc -p backend && tsc -p .",
     "lint": "eslint .",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage"
