@@ -2,7 +2,13 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "tsBuildInfoFile": "node_modules/.tmp/root.tsbuildinfo",
-    "types": ["node"]
+    "types": [
+      "node"
+    ]
   },
-  "include": ["*.config.ts"]
+  "include": [
+    "*.config.ts",
+    "frontend/vite.config.ts",
+    "scripts/*.ts"
+  ]
 }
