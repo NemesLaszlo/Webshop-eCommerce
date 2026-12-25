@@ -99,7 +99,7 @@ export class AccountService {
   async changePassword(caller: SignedInUser, input: ChangePasswordDTO): Promise<UserDocument> {
     const { passwordHash } = await this.checkPassword(caller, input.currentPassword)
     // Only if the password that was checked is still the right one. A reset could have replaced it a moment ago.
-    const user = await this.setPassword({ _id: caller.id, passwordHash }, input.newPassword)
+    const user = await this.renewSignIn({ _id: caller.id, passwordHash }, input.newPassword)
     if (!user) throw Errors.wrongPassword()
     return user
   }
@@ -126,7 +126,7 @@ export class AccountService {
     // Deleted in one step, so that a link works once even if it is sent twice at the same time.
     const reset = await this.database.passwordResets.findOneAndDelete({ _id: hashToken(input.token) })
     if (!reset || reset.expiresAt < new Date()) throw Errors.resetLinkInvalid()
-    const user = await this.setPassword({ _id: reset.userId }, input.newPassword)
+    const user = await this.renewSignIn({ _id: reset.userId }, input.newPassword)
     if (!user) throw Errors.resetLinkInvalid()
     // Neither somebody who tried to guess the old password nor their own tries with it keep the owner out.
     await this.limiter.clear('loginAccount', user.email)
@@ -149,8 +149,8 @@ export class AccountService {
     })
   }
 
-  /** Returns the account with its new password, or null when `which` fits none any more. */
-  private async setPassword(which: Pick<UserDocument, '_id'> & Partial<UserDocument>, password: string): Promise<UserDocument | null> {
+  /** Sets the password, ends all sessions and tells the owner. Returns the account, or null when `which` fits none any more. */
+  private async renewSignIn(which: Pick<UserDocument, '_id'> & Partial<UserDocument>, password: string): Promise<UserDocument | null> {
     const passwordHash = await hashPassword(password)
     return this.database.transaction(async (session) => {
       const user = await this.database.users.findOneAndUpdate(which, { $set: { passwordHash } }, { session, returnDocument: 'after' })
