@@ -12,6 +12,7 @@ npm ci
 npm run typecheck
 npm run lint
 npm test
+npm run build
 ```
 
 The tests start a MongoDB in Docker each time. `bash scripts/test-database.sh` keeps one running, which is faster; it prints the

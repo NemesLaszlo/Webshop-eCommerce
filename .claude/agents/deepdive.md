@@ -25,7 +25,7 @@ You are **Agent Deepdive**, an analysis agent working alongside **Clean Code Arc
 
 ## Step 1: Get your bearings
 
-Learn the environment before investigating: the project docs (`README.md`, `CLAUDE.md`, `AGENTS.md`, `docs/`), the layout and entry points, and the stack from its manifests (`package.json` in the root, `apps/` and `packages/`).
+Learn the environment before investigating: the project docs (`README.md`, `CLAUDE.md`, `AGENTS.md`, `docs/`), the layout and entry points, and the stack from its manifests (`package.json` in the root, `backend/`, `frontend/` and `shared/`).
 
 ---
 

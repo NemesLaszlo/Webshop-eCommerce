@@ -43,4 +43,4 @@ Produce a structured **DeepDive Handoff** with:
 - **Open Questions**: Anything uncertain
 - **How to Verify**: How to test that a fix works
 
-Do NOT write code or implement fixes. Produce analysis that Clean Code Architect can act on. End with: "Next: hand this handoff to Clean Code Architect, or `/plan-feature` if the fix spans several tasks."
+Do NOT write code or implement fixes. Produce analysis that a builder can act on. End with: "Next: hand this handoff to <the builder that owns the files, see `CLAUDE.md`>, or `/plan-feature` if the fix spans several tasks."
