@@ -1,12 +1,22 @@
 node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+*.log
 
-/coverage
-
-/frontend/build
-
-.DS_Store
+# Settings with secrets. .env.example shows what goes in.
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env.*
+!.env.example
+
+# Work of coding agents and tools that stays on the machine
+.claude/settings.local.json
+.local/
+_Plans/
+.playwright-mcp/
+
+.vscode/
+.idea/
+.DS_Store

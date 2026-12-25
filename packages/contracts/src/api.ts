@@ -1,0 +1,188 @@
+import { z } from 'zod'
+import {
+  adminUserDTO, changePasswordDTO, deleteAccountDTO, loginDTO, profileDTO, queryUsersDTO, registerDTO, requestPasswordResetDTO, resetPasswordDTO, sessionDTO,
+  updateProfileDTO, updateUserDTO,
+} from './account.ts'
+import {
+  adjustStockDTO, adminProductDTO, categoryDTO, createProductDTO, ownReviewDTO, productDTO, productSummaryDTO, queryAdminProductsDTO, queryProductsDTO, reviewDTO,
+  saveReviewDTO, updateProductDTO,
+} from './catalog.ts'
+import { idParams, pageOf, pageQuery } from './common.ts'
+import { defineEndpoint } from './endpoint.ts'
+import {
+  adminOrderDTO, adminOrderSummaryDTO, createOrderDTO, orderDTO, orderSummaryDTO, overviewDTO, paymentDTO, queryAdminOrdersDTO, queryOrdersDTO, quoteCartDTO,
+  quoteDTO, refundOrderDTO, shipOrderDTO, shopConfigDTO,
+} from './orders.ts'
+
+const slugParams = z.object({ slug: z.string().max(120) })
+
+/**
+ * Every endpoint that takes and returns JSON. Pictures (`/api/images`) and the webhook of Stripe (`/api/webhooks/stripe`) are not
+ * JSON and have their own routers in the server.
+ */
+export const api = {
+  shop: {
+    config: defineEndpoint({
+      method: 'get', path: '/api/config', access: 'public', summary: 'The settings of the shop that the pages need',
+      response: shopConfigDTO,
+    }),
+  },
+
+  account: {
+    session: defineEndpoint({
+      method: 'get', path: '/api/account/session', access: 'public', summary: 'Who is signed in',
+      response: sessionDTO,
+    }),
+    register: defineEndpoint({
+      method: 'post', path: '/api/account/register', access: 'public', summary: 'Creates an account and signs in',
+      body: registerDTO, response: profileDTO, errors: ['account.email_taken', 'generic.too_many_requests'],
+    }),
+    login: defineEndpoint({
+      method: 'post', path: '/api/account/login', access: 'public', summary: 'Signs in',
+      body: loginDTO, response: profileDTO, errors: ['account.invalid_credentials', 'account.blocked', 'generic.too_many_requests'],
+    }),
+    logout: defineEndpoint({ method: 'post', path: '/api/account/logout', access: 'public', summary: 'Signs out on this device' }),
+    updateProfile: defineEndpoint({
+      method: 'put', path: '/api/account/profile', access: 'customer', summary: 'Changes the name and the email address',
+      body: updateProfileDTO, response: profileDTO, errors: ['account.email_taken', 'account.wrong_password', 'generic.too_many_requests'],
+    }),
+    changePassword: defineEndpoint({
+      method: 'put', path: '/api/account/password', access: 'customer', summary: 'Changes the password and signs out all other devices',
+      body: changePasswordDTO, errors: ['account.wrong_password', 'generic.too_many_requests'],
+    }),
+    requestPasswordReset: defineEndpoint({
+      method: 'post', path: '/api/account/password-reset', access: 'public', summary: 'Sends a link to set a new password. Answers the same for an unknown address',
+      body: requestPasswordResetDTO, errors: ['generic.too_many_requests'],
+    }),
+    resetPassword: defineEndpoint({
+      method: 'post', path: '/api/account/password-reset/confirm', access: 'public', summary: 'Sets a new password with the link and signs out everywhere',
+      body: resetPasswordDTO, errors: ['account.reset_link_invalid', 'generic.too_many_requests'],
+    }),
+    delete: defineEndpoint({
+      method: 'post', path: '/api/account/delete', access: 'customer', summary: 'Deletes the account. Orders stay, as bookkeeping needs them',
+      body: deleteAccountDTO, errors: ['account.wrong_password', 'account.last_admin', 'generic.too_many_requests'],
+    }),
+  },
+
+  catalog: {
+    products: defineEndpoint({
+      method: 'get', path: '/api/products', access: 'public', summary: 'Searches the products that are for sale',
+      query: queryProductsDTO, response: pageOf(productSummaryDTO),
+    }),
+    product: defineEndpoint({
+      method: 'get', path: '/api/products/:slug', access: 'public', summary: 'One product',
+      params: slugParams, response: productDTO, errors: ['product.not_found'],
+    }),
+    categories: defineEndpoint({
+      method: 'get', path: '/api/categories', access: 'public', summary: 'The categories with a product for sale',
+      response: z.array(categoryDTO),
+    }),
+    reviews: defineEndpoint({
+      method: 'get', path: '/api/products/:id/reviews', access: 'public', summary: 'The reviews of a product, the newest first',
+      params: idParams, query: z.object(pageQuery), response: pageOf(reviewDTO),
+    }),
+    ownReview: defineEndpoint({
+      method: 'get', path: '/api/products/:id/reviews/own', access: 'customer', summary: 'The review of the signed-in customer, and whether they may write one',
+      params: idParams, response: ownReviewDTO,
+    }),
+    saveReview: defineEndpoint({
+      method: 'put', path: '/api/products/:id/reviews/own', access: 'customer', summary: 'Writes or changes the review of the signed-in customer',
+      params: idParams, body: saveReviewDTO, response: reviewDTO, errors: ['product.not_found', 'review.purchase_needed'],
+    }),
+  },
+
+  orders: {
+    quote: defineEndpoint({
+      method: 'post', path: '/api/cart/quote', access: 'public', summary: 'Prices and availability of a cart',
+      body: quoteCartDTO, response: quoteDTO,
+    }),
+    create: defineEndpoint({
+      method: 'post', path: '/api/orders', access: 'customer', summary: 'Places an order and holds the goods until it is paid',
+      body: createOrderDTO, response: orderDTO,
+      errors: [
+        'product.not_available', 'product.insufficient_stock', 'order.total_changed', 'order.checkout_reused', 'order.country_not_served',
+        'generic.too_many_requests',
+      ],
+    }),
+    list: defineEndpoint({
+      method: 'get', path: '/api/orders', access: 'customer', summary: 'The orders of the signed-in customer, the newest first',
+      query: queryOrdersDTO, response: pageOf(orderSummaryDTO),
+    }),
+    get: defineEndpoint({
+      method: 'get', path: '/api/orders/:id', access: 'customer', summary: 'One order of the signed-in customer',
+      params: idParams, response: orderDTO, errors: ['order.not_found'],
+    }),
+    startPayment: defineEndpoint({
+      method: 'post', path: '/api/orders/:id/payment', access: 'customer', summary: 'Opens the payment of an order at Stripe, or returns the open one',
+      params: idParams, response: paymentDTO, errors: ['order.not_found', 'order.wrong_status', 'payment.in_progress', 'payment.unavailable'],
+    }),
+    refreshPayment: defineEndpoint({
+      method: 'post', path: '/api/orders/:id/payment/refresh', access: 'customer', summary: 'Asks Stripe for the state of the payment, for the way back from the payment form',
+      params: idParams, response: orderDTO, errors: ['order.not_found', 'payment.unavailable'],
+    }),
+    cancel: defineEndpoint({
+      method: 'post', path: '/api/orders/:id/cancel', access: 'customer', summary: 'Cancels an order that is not paid',
+      params: idParams, response: orderDTO, errors: ['order.not_found', 'order.wrong_status', 'payment.in_progress', 'payment.unavailable'],
+    }),
+  },
+
+  admin: {
+    overview: defineEndpoint({
+      method: 'get', path: '/api/admin/overview', access: 'admin', summary: 'Revenue, orders to ship and products that run out',
+      response: overviewDTO,
+    }),
+    products: defineEndpoint({
+      method: 'get', path: '/api/admin/products', access: 'admin', summary: 'All products, the inactive ones too',
+      query: queryAdminProductsDTO, response: pageOf(adminProductDTO),
+    }),
+    product: defineEndpoint({
+      method: 'get', path: '/api/admin/products/:id', access: 'admin', summary: 'One product with everything that can be edited',
+      params: idParams, response: adminProductDTO, errors: ['product.not_found'],
+    }),
+    createProduct: defineEndpoint({
+      method: 'post', path: '/api/admin/products', access: 'admin', summary: 'Adds a product',
+      body: createProductDTO, response: adminProductDTO, errors: ['product.slug_taken', 'image.not_found'],
+    }),
+    updateProduct: defineEndpoint({
+      method: 'put', path: '/api/admin/products/:id', access: 'admin', summary: 'Changes a product. Orders keep the name and the price they were made with',
+      params: idParams, body: updateProductDTO, response: adminProductDTO,
+      errors: ['product.not_found', 'product.slug_taken', 'product.changed_meanwhile', 'image.not_found'],
+    }),
+    adjustStock: defineEndpoint({
+      method: 'post', path: '/api/admin/products/:id/stock', access: 'admin', summary: 'Adds to the stock or takes from it',
+      params: idParams, body: adjustStockDTO, response: adminProductDTO, errors: ['product.not_found', 'product.insufficient_stock'],
+    }),
+    deleteReview: defineEndpoint({
+      method: 'delete', path: '/api/admin/reviews/:id', access: 'admin', summary: 'Removes a review',
+      params: idParams, errors: ['review.not_found'],
+    }),
+    orders: defineEndpoint({
+      method: 'get', path: '/api/admin/orders', access: 'admin', summary: 'All orders, the newest first',
+      query: queryAdminOrdersDTO, response: pageOf(adminOrderSummaryDTO),
+    }),
+    order: defineEndpoint({
+      method: 'get', path: '/api/admin/orders/:id', access: 'admin', summary: 'One order with its customer, its refunds and its history',
+      params: idParams, response: adminOrderDTO, errors: ['order.not_found'],
+    }),
+    shipOrder: defineEndpoint({
+      method: 'post', path: '/api/admin/orders/:id/ship', access: 'admin', summary: 'Marks a paid order as shipped and tells the customer',
+      params: idParams, body: shipOrderDTO, response: adminOrderDTO, errors: ['order.not_found', 'order.wrong_status'],
+    }),
+    deliverOrder: defineEndpoint({
+      method: 'post', path: '/api/admin/orders/:id/deliver', access: 'admin', summary: 'Marks a shipped order as delivered',
+      params: idParams, response: adminOrderDTO, errors: ['order.not_found', 'order.wrong_status'],
+    }),
+    refundOrder: defineEndpoint({
+      method: 'post', path: '/api/admin/orders/:id/refunds', access: 'admin', summary: 'Pays back a part of an order or all of it',
+      params: idParams, body: refundOrderDTO, response: adminOrderDTO, errors: ['order.not_found', 'order.wrong_status', 'refund.too_high'],
+    }),
+    users: defineEndpoint({
+      method: 'get', path: '/api/admin/users', access: 'admin', summary: 'The accounts, the newest first',
+      query: queryUsersDTO, response: pageOf(adminUserDTO),
+    }),
+    updateUser: defineEndpoint({
+      method: 'put', path: '/api/admin/users/:id', access: 'admin', summary: 'Changes the role of an account or blocks it, and signs it out',
+      params: idParams, body: updateUserDTO, response: adminUserDTO, errors: ['generic.not_found', 'account.last_admin'],
+    }),
+  },
+} as const

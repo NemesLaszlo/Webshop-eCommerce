@@ -1,0 +1,160 @@
+import type { AddressDTO, Currency, OrderEventType, OrderStatus, RefundStatus, TotalsDTO, UserRole } from '@webshop/contracts'
+import type { Binary, ObjectId } from 'mongodb'
+
+/** What is stored. Fields that can be empty are null and not missing, so that a query for them finds every document. */
+
+export interface UserDocument {
+  _id: ObjectId
+  name: string
+  /** In small letters. */
+  email: string
+  passwordHash: string
+  role: UserRole
+  isBlocked: boolean
+  createdAt: Date
+}
+
+export interface SessionDocument {
+  /** The SHA-256 of the token in the cookie. Somebody who reads the database cannot sign in with it. */
+  _id: string
+  userId: ObjectId
+  expiresAt: Date
+}
+
+export interface PasswordResetDocument {
+  /** The SHA-256 of the token in the link. */
+  _id: string
+  userId: ObjectId
+  expiresAt: Date
+}
+
+export interface ProductDocument {
+  _id: ObjectId
+  slug: string
+  name: string
+  brand: string
+  category: string
+  description: string
+  price: number
+  imageIds: ObjectId[]
+  stock: number
+  isActive: boolean
+  reviewCount: number
+  ratingSum: number
+  /** ratingSum / reviewCount, stored for sorting. Null without a review. */
+  rating: number | null
+  /** Name, brand and category in small letters without accents. */
+  searchText: string
+  /** Grows with every edit, but not when the stock changes. */
+  version: number
+  createdAt: Date
+  updatedAt: Date
+}
+
+export interface ImageDocument {
+  _id: ObjectId
+  small: Binary
+  large: Binary
+  createdAt: Date
+}
+
+export interface ReviewDocument {
+  _id: ObjectId
+  productId: ObjectId
+  /** Null after the account was deleted. */
+  userId: ObjectId | null
+  author: string
+  rating: number
+  comment: string
+  updatedAt: Date
+}
+
+/** Name and price as they were when the order was made. */
+export interface OrderLine {
+  productId: ObjectId
+  slug: string
+  name: string
+  imageId: ObjectId | null
+  unitPrice: number
+  quantity: number
+}
+
+export interface OrderRefund {
+  /** Ours, and also the idempotency key at Stripe. A refund made in the Stripe Dashboard has Stripe's id here. */
+  id: string
+  stripeRefundId: string | null
+  amount: number
+  status: RefundStatus
+  reason: string
+  createdAt: Date
+}
+
+export interface OrderEvent {
+  type: OrderEventType
+  at: Date
+  by: string | null
+  note: string
+}
+
+export interface OrderDocument {
+  _id: ObjectId
+  number: string
+  status: OrderStatus
+  customer: { id: ObjectId; name: string; email: string }
+  checkoutId: string
+  /** Of what was ordered. A second order with the same checkoutId must be the same. */
+  checkoutHash: string
+  lines: OrderLine[]
+  shippingAddress: AddressDTO
+  currency: Currency
+  totals: TotalsDTO
+  taxPercent: number
+  /** Null as soon as the order is no longer waiting for the payment. */
+  reservedUntil: Date | null
+  paymentIntentId: string | null
+  isPaymentProcessing: boolean
+  paymentError: string | null
+  paidAt: Date | null
+  shipment: { carrier: string; trackingNumber: string; shippedAt: Date } | null
+  deliveredAt: Date | null
+  refunds: OrderRefund[]
+  /** The refunds that succeeded or are on their way. */
+  refundedAmount: number
+  isRestocked: boolean
+  isDisputed: boolean
+  events: OrderEvent[]
+  createdAt: Date
+  updatedAt: Date
+}
+
+/** An email that waits. It is deleted when the mail server has taken it. */
+export interface MailDocument {
+  _id: ObjectId
+  to: string
+  subject: string
+  text: string
+  attempts: number
+  nextAttemptAt: Date
+}
+
+export interface CounterDocument {
+  _id: string
+  value: number
+}
+
+export interface LimitDocument {
+  _id: string
+  count: number
+  expiresAt: Date
+}
+
+export interface JobLeaseDocument {
+  _id: string
+  owner: string
+  until: Date
+}
+
+export interface MigrationDocument {
+  _id: string
+  appliedAt: Date
+}

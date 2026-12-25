@@ -1,0 +1,31 @@
+import { z } from 'zod'
+
+export const idSchema = z.string().regex(/^[0-9a-f]{24}$/, 'This is not a valid id.')
+export const amountSchema = z.int().min(0).max(99_999_999)
+/** Dates travel as ISO 8601 text in UTC. */
+export const dateSchema = z.iso.datetime()
+
+/** A text field: spaces around it are cut, and it must not be empty. */
+export const text = (max: number) => z.string().trim().min(1, 'This field is needed.').max(max, `At most ${max} characters.`)
+/** A text field that may stay empty. */
+export const optionalText = (max: number) => z.string().trim().max(max, `At most ${max} characters.`).default('')
+
+/** Query parameters are text, so numbers and yes or no are converted. */
+export const pageQuery = {
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(12),
+}
+export const searchQuery = z.string().trim().max(100).optional()
+export const flagQuery = z.enum(['true', 'false']).transform((value) => value === 'true')
+
+export const idParams = z.object({ id: idSchema })
+
+export interface PageDTO<T> {
+  items: T[]
+  /** Of all pages together. */
+  totalCount: number
+  page: number
+  pageSize: number
+}
+export const pageOf = <T extends z.ZodType>(item: T) =>
+  z.object({ items: z.array(item), totalCount: z.int(), page: z.int(), pageSize: z.int() })

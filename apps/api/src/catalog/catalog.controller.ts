@@ -1,0 +1,21 @@
+import { api } from '@webshop/contracts'
+import { ObjectId } from 'mongodb'
+import type { ApiRouter } from '../http/apiRouter.ts'
+import type { Services } from '../services.ts'
+
+export function addCatalogEndpoints(router: ApiRouter, { catalog, products, reviews }: Services): void {
+  router.handle(api.catalog.products, ({ query }) => catalog.query(query))
+  router.handle(api.catalog.product, ({ params }) => catalog.get(params.slug))
+  router.handle(api.catalog.categories, () => catalog.categories())
+
+  router.handle(api.catalog.reviews, ({ params, query }) => reviews.query(new ObjectId(params.id), query))
+  router.handle(api.catalog.ownReview, ({ params }, { user }) => reviews.getOwn(new ObjectId(params.id), user))
+  router.handle(api.catalog.saveReview, ({ params, body }, { user }) => reviews.save(new ObjectId(params.id), user, body))
+  router.handle(api.admin.deleteReview, ({ params }) => reviews.delete(new ObjectId(params.id)))
+
+  router.handle(api.admin.products, ({ query }) => products.query(query))
+  router.handle(api.admin.product, ({ params }) => products.get(new ObjectId(params.id)))
+  router.handle(api.admin.createProduct, ({ body }) => products.create(body))
+  router.handle(api.admin.updateProduct, ({ params, body }) => products.update(new ObjectId(params.id), body))
+  router.handle(api.admin.adjustStock, ({ params, body }) => products.adjustStock(new ObjectId(params.id), body))
+}

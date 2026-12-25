@@ -1,0 +1,228 @@
+import { createHash } from 'node:crypto'
+import {
+  calculateTotals, type AdminOrderSummaryDTO, type CartItemDTO, type CreateOrderDTO, type OrderSummaryDTO, type PageDTO, type QueryAdminOrdersDTO,
+  type QueryOrdersDTO, type QuoteDTO, type ShipOrderDTO,
+} from '@webshop/contracts'
+import { ObjectId, type ClientSession, type Filter } from 'mongodb'
+import type { SignedInUser } from '../accounts/session.service.ts'
+import type { Config } from '../config.ts'
+import { isDuplicateKey, type Database } from '../database/database.ts'
+import type { OrderDocument, OrderLine, ProductDocument } from '../database/documents.ts'
+import { findPage } from '../database/findPage.ts'
+import { containsText } from '../database/search.ts'
+import { AppError, Errors } from '../errors.ts'
+import type { Logger } from '../log.ts'
+import type { MailService } from '../mail/mail.service.ts'
+import type { MailTemplates } from '../mail/templates.ts'
+import type { RateLimiter } from '../shop/rateLimiter.ts'
+import { toAdminOrderSummaryDTO, toOrderSummaryDTO } from './order.mapper.ts'
+import { addEvent, type OrderStore } from './order.store.ts'
+import type { PaymentService } from './payment.service.ts'
+
+/** How long the goods are held for somebody who has not paid. */
+const RESERVATION = 30 * 60_000
+const FIRST_NUMBER = 100_000
+
+/** Carts, orders and the way of the parcel. Money is in `PaymentService` and `RefundService`. */
+export class OrderService {
+  private readonly database: Database
+  private readonly config: Config
+  private readonly store: OrderStore
+  private readonly payments: PaymentService
+  private readonly mails: MailService
+  private readonly templates: MailTemplates
+  private readonly limiter: RateLimiter
+  private readonly log: Logger
+
+  constructor(services: {
+    database: Database
+    config: Config
+    store: OrderStore
+    payments: PaymentService
+    mails: MailService
+    templates: MailTemplates
+    limiter: RateLimiter
+    log: Logger
+  }) {
+    this.database = services.database
+    this.config = services.config
+    this.store = services.store
+    this.payments = services.payments
+    this.mails = services.mails
+    this.templates = services.templates
+    this.limiter = services.limiter
+    this.log = services.log
+  }
+
+  /** What the cart costs now. The browser only knows which products are in it and how many. */
+  async quote(items: CartItemDTO[]): Promise<QuoteDTO> {
+    const products = await this.findProducts(items)
+    const lines = items.flatMap((item) => {
+      const product = products.get(item.productId)
+      if (!product) return []
+      return [{ ...toLine(product, item.quantity), productId: item.productId, imageId: product.imageIds[0]?.toHexString() ?? null, available: product.stock }]
+    })
+    const missingProductIds = items.map((item) => item.productId).filter((id) => !products.has(id))
+    return {
+      lines,
+      missingProductIds,
+      totals: calculateTotals(lines, this.config.shop),
+      canOrder: lines.length > 0 && missingProductIds.length === 0 && lines.every((line) => line.quantity <= line.available),
+    }
+  }
+
+  /** Places an order and takes its goods from the stock, both or neither. */
+  async create(customer: SignedInUser, input: CreateOrderDTO): Promise<OrderDocument> {
+    await this.limiter.check('order', customer.id.toHexString())
+    if (!this.config.shop.countries.includes(input.shippingAddress.country)) throw Errors.countryNotServed()
+
+    const checkoutHash = hashCheckout(input)
+    const existing = await this.findCheckout(customer, input.checkoutId, checkoutHash)
+    if (existing) return existing
+    await this.closeOlderCheckouts(customer)
+
+    // A number is lost when the order fails. That is better than making all orders wait for each other.
+    const number = await this.nextNumber()
+    try {
+      return await this.database.transaction((session) => this.insert(customer, input, checkoutHash, number, session))
+    } catch (error) {
+      if (!isDuplicateKey(error)) throw error
+      // The same checkout was sent twice at the same moment, and the other request was faster.
+      const winner = await this.findCheckout(customer, input.checkoutId, checkoutHash)
+      if (!winner) throw error
+      return winner
+    }
+  }
+
+  queryOwn(customer: SignedInUser, input: QueryOrdersDTO): Promise<PageDTO<OrderSummaryDTO>> {
+    return findPage(this.database.orders, { 'customer.id': customer.id }, { createdAt: -1, _id: -1 }, input, toOrderSummaryDTO)
+  }
+
+  query(input: QueryAdminOrdersDTO): Promise<PageDTO<AdminOrderSummaryDTO>> {
+    const conditions: Filter<OrderDocument>[] = []
+    if (input.status) conditions.push({ status: input.status })
+    if (input.search) {
+      const text = containsText(input.search)
+      conditions.push({ $or: [{ number: input.search }, { 'customer.name': text }, { 'customer.email': text }] })
+    }
+    return findPage(this.database.orders, conditions.length ? { $and: conditions } : {}, { createdAt: -1, _id: -1 }, input, toAdminOrderSummaryDTO)
+  }
+
+  async cancel(customer: SignedInUser, orderId: ObjectId): Promise<OrderDocument> {
+    const before = await this.store.getOwn(orderId, customer.id)
+    if (before.status === 'cancelled') return before
+    if (before.status !== 'pendingPayment') throw Errors.orderWrongStatus()
+    const order = await this.payments.closeUnpaid(orderId, 'Cancelled by the customer.', customer.name)
+    if (order.status === 'pendingPayment') throw Errors.paymentInProgress()
+    if (order.status !== 'cancelled') throw Errors.orderWrongStatus('The order was paid in the meantime.')
+    return order
+  }
+
+  ship(orderId: ObjectId, input: ShipOrderDTO, by: string): Promise<OrderDocument> {
+    return this.store.change(orderId, async (order, session) => {
+      if (order.status !== 'paid') throw Errors.orderWrongStatus()
+      // The whole amount is on its way back, and only the answer of the bank is missing.
+      if (order.refundedAmount === order.totals.total) throw Errors.orderWrongStatus('This order is being refunded.')
+      order.status = 'shipped'
+      order.shipment = { ...input, shippedAt: new Date() }
+      addEvent(order, 'shipped', by, [input.carrier, input.trackingNumber].filter(Boolean).join(' '))
+      await this.mails.queue(order.customer.email, this.templates.orderShipped(order), session)
+    })
+  }
+
+  deliver(orderId: ObjectId, by: string): Promise<OrderDocument> {
+    return this.store.change(orderId, (order) => {
+      if (order.status !== 'shipped') throw Errors.orderWrongStatus()
+      order.status = 'delivered'
+      order.deliveredAt = new Date()
+      addEvent(order, 'delivered', by)
+    })
+  }
+
+  private async insert(customer: SignedInUser, input: CreateOrderDTO, checkoutHash: string, number: string, session: ClientSession): Promise<OrderDocument> {
+    const products = await this.findProducts(input.items, session)
+    const lines = input.items.map((item) => {
+      const product = products.get(item.productId)
+      if (!product) throw Errors.productNotAvailable()
+      return toLine(product, item.quantity)
+    })
+    const { shop } = this.config
+    const totals = calculateTotals(lines, shop)
+    if (totals.total !== input.expectedTotal) throw Errors.totalChanged()
+
+    await this.store.takeStock(lines, session)
+    const now = new Date()
+    const order: OrderDocument = {
+      _id: new ObjectId(),
+      number,
+      status: 'pendingPayment',
+      customer: { id: customer.id, name: customer.name, email: customer.email },
+      checkoutId: input.checkoutId,
+      checkoutHash,
+      lines,
+      shippingAddress: input.shippingAddress,
+      currency: shop.currency,
+      totals,
+      taxPercent: shop.taxPercent,
+      reservedUntil: new Date(now.getTime() + RESERVATION),
+      paymentIntentId: null,
+      isPaymentProcessing: false,
+      paymentError: null,
+      paidAt: null,
+      shipment: null,
+      deliveredAt: null,
+      refunds: [],
+      refundedAmount: 0,
+      isRestocked: false,
+      isDisputed: false,
+      events: [],
+      createdAt: now,
+      updatedAt: now,
+    }
+    addEvent(order, 'created', customer.name)
+    await this.database.orders.insertOne(order, { session })
+    return order
+  }
+
+  /**
+   * A customer has one unpaid order at a time. Otherwise the goods of a checkout that was given up would be missing from the next
+   * one, and one person could reserve the whole stock.
+   */
+  private async closeOlderCheckouts(customer: SignedInUser): Promise<void> {
+    try {
+      await this.payments.closeUnpaidOrdersOf(customer.id, 'The customer started a new checkout.')
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error
+      // Stripe does not answer. The old order ends when its time is over, which is no reason to refuse the new one.
+      this.log.warn({ err: error, customerId: customer.id }, 'An older checkout could not be closed')
+    }
+  }
+
+  private async findCheckout(customer: SignedInUser, checkoutId: string, checkoutHash: string): Promise<OrderDocument | null> {
+    const order = await this.database.orders.findOne({ 'customer.id': customer.id, checkoutId })
+    if (order && order.checkoutHash !== checkoutHash) throw Errors.checkoutReused()
+    return order
+  }
+
+  private async nextNumber(): Promise<string> {
+    const counter = await this.database.counters.findOneAndUpdate({ _id: 'orders' }, { $inc: { value: 1 } }, { upsert: true, returnDocument: 'after' })
+    return String(FIRST_NUMBER + (counter?.value ?? 0))
+  }
+
+  private async findProducts(items: CartItemDTO[], session?: ClientSession): Promise<Map<string, ProductDocument>> {
+    const ids = items.map((item) => new ObjectId(item.productId))
+    const products = await this.database.products.find({ _id: { $in: ids }, isActive: true }, session ? { session } : {}).toArray()
+    return new Map(products.map((product) => [product._id.toHexString(), product]))
+  }
+}
+
+const toLine = (product: ProductDocument, quantity: number): OrderLine => ({
+  productId: product._id, slug: product.slug, name: product.name, imageId: product.imageIds[0] ?? null, unitPrice: product.price, quantity,
+})
+
+/** The same for the same order, in whatever order its items are. */
+const hashCheckout = ({ items, shippingAddress, expectedTotal }: CreateOrderDTO): string => {
+  const sorted = items.map((item) => `${item.productId}:${item.quantity}`).sort()
+  const address = Object.entries(shippingAddress).sort(([a], [b]) => (a < b ? -1 : 1))
+  return createHash('sha256').update(JSON.stringify([sorted, address, expectedTotal])).digest('base64url')
+}

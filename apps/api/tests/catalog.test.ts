@@ -1,0 +1,139 @@
+import { api, imageUrl } from '@webshop/contracts'
+import sharp from 'sharp'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { TestShop } from './support/shop.ts'
+
+let shop: TestShop
+beforeAll(async () => {
+  shop = await TestShop.open()
+})
+afterAll(() => shop[Symbol.asyncDispose]())
+
+const picture = (width = 2_000, height = 1_000) => sharp({ create: { width, height, channels: 3, background: '#336699' } })
+
+describe('the catalog', () => {
+  it('searches, filters, sorts and counts', async () => {
+    await using other = await TestShop.open()
+    await other.product({ name: 'Őszi cipő', category: 'Shoes', price: 9_000, stock: 0 })
+    await other.product({ name: 'Summer shoe', category: 'Shoes', price: 5_000 })
+    await other.product({ name: 'Red bag', category: 'Bags', price: 7_000 })
+    await other.product({ name: 'Secret', category: 'Bags', isActive: false })
+    const names = async (query: object) => (await other.visitor().call(api.catalog.products, { query })).data.items.map((item) => item.name)
+
+    expect(await names({ search: 'CIPO oszi' })).toEqual(['Őszi cipő'])
+    expect(await names({ search: '.*' })).toEqual([])
+    expect(await names({ category: 'Shoes', order: 'priceAscending' })).toEqual(['Summer shoe', 'Őszi cipő'])
+    expect(await names({ inStock: 'true', order: 'priceDescending' })).toEqual(['Red bag', 'Summer shoe'])
+    expect(await names({ minPrice: 6_000, maxPrice: 8_000 })).toEqual(['Red bag'])
+    expect((await other.visitor().call(api.catalog.categories, {})).data).toEqual([{ name: 'Bags', productCount: 1 }, { name: 'Shoes', productCount: 2 }])
+
+    const pages = await Promise.all([1, 2].map((page) => other.visitor().call(api.catalog.products, { query: { page, pageSize: 2 } })))
+    expect(pages.map(({ data }) => [data.items.length, data.totalCount])).toEqual([[2, 3], [1, 3]])
+  })
+
+  it('hides products that are not active', async () => {
+    const { slug } = await shop.product({ isActive: false })
+    expect((await shop.visitor().call(api.catalog.product, { params: { slug } })).error?.code).toBe('product.not_found')
+  })
+
+  it('takes no query operators from the address', async () => {
+    const response = await shop.visitor().fetch('/api/products?category[$ne]=x')
+    // Read as an unknown parameter with a strange name, not as a condition.
+    expect(response.status).toBe(200)
+    expect((await shop.visitor().fetch('/api/products?page=0')).status).toBe(400)
+  })
+})
+
+describe('editing products', () => {
+  it('does not overwrite the work of somebody else', async () => {
+    const admin = await shop.admin()
+    const { id, version, name, slug, brand, category, description, imageIds, isActive } = await shop.product()
+    const body = { version, name, slug, brand, category, description, imageIds, isActive, price: 111 }
+    expect((await admin.call(api.admin.updateProduct, { params: { id }, body })).data).toMatchObject({ price: 111, version: version + 1 })
+    expect((await admin.call(api.admin.updateProduct, { params: { id }, body: { ...body, price: 222 } })).error?.code).toBe('product.changed_meanwhile')
+  })
+
+  it('is not disturbed by orders that change the stock', async () => {
+    const admin = await shop.admin()
+    const { id, version, name, slug, brand, category, description, imageIds, isActive } = await shop.product({ stock: 10 })
+    await shop.placeOrder(await shop.customer(), [{ productId: id, quantity: 4 }])
+    const body = { version, name, slug, brand, category, description, imageIds, isActive, price: 999 }
+    expect((await admin.call(api.admin.updateProduct, { params: { id }, body })).data.stock).toBe(6)
+    expect((await admin.call(api.admin.adjustStock, { params: { id }, body: { change: 5 } })).data.stock).toBe(11)
+    expect((await admin.call(api.admin.adjustStock, { params: { id }, body: { change: -12 } })).error?.code).toBe('product.insufficient_stock')
+  })
+
+  it('refuses an address that is taken', async () => {
+    const admin = await shop.admin()
+    const { slug } = await shop.product()
+    const body = { name: 'Twin', slug, brand: 'B', category: 'C', price: 100, imageIds: [], isActive: true, stock: 1 }
+    expect((await admin.call(api.admin.createProduct, { body })).error?.code).toBe('product.slug_taken')
+  })
+})
+
+describe('pictures', () => {
+  const upload = (client: Awaited<ReturnType<TestShop['admin']>>, body: string | Uint8Array<ArrayBuffer>) =>
+    client.fetch('/api/admin/images', { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body })
+
+  it('are made smaller, lose their metadata and are kept by browsers', async () => {
+    const admin = await shop.admin()
+    const file = await picture().withExif({ IFD0: { Copyright: 'somebody' } }).jpeg().toBuffer()
+    const { id } = (await (await upload(admin, new Uint8Array(file))).json()) as { id: string }
+    const response = await shop.visitor().fetch(imageUrl(id, 'small'))
+    expect(response.headers.get('content-type')).toBe('image/webp')
+    expect(response.headers.get('cache-control')).toContain('immutable')
+    const metadata = await sharp(await response.arrayBuffer()).metadata()
+    expect(metadata).toMatchObject({ format: 'webp', width: 480, height: 240 })
+    expect(metadata.exif).toBeUndefined()
+  })
+
+  it.each([
+    ['a web page', '<html><script>alert(1)</script></html>'],
+    ['a vector drawing, which can contain scripts', '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><script>alert(1)</script></svg>'],
+    ['nothing', ''],
+  ])('refuse %s', async (_, body) => {
+    const response = await upload(await shop.admin(), body)
+    expect([response.status, ((await response.json()) as { code: string }).code]).toEqual([400, 'image.not_readable'])
+  })
+
+  it('come only from admins', async () => {
+    const file = new Uint8Array(await picture(10, 10).png().toBuffer())
+    expect((await shop.visitor().fetch('/api/admin/images', { method: 'POST', body: file })).status).toBe(401)
+    expect((await upload(await shop.customer(), file)).status).toBe(403)
+  })
+
+  it('are deleted when nothing shows them', async () => {
+    const admin = await shop.admin()
+    const file = new Uint8Array(await picture(10, 10).png().toBuffer())
+    const [used, unused] = await Promise.all([1, 2].map(async () => ((await (await upload(admin, file)).json()) as { id: string }).id))
+    await shop.product({ imageIds: [used ?? ''] })
+    await shop.database.images.updateMany({}, { $set: { createdAt: new Date(0) } })
+    await shop.services.images.deleteUnused()
+    expect((await shop.visitor().fetch(imageUrl(used ?? '', 'small'))).status).toBe(200)
+    expect((await shop.visitor().fetch(imageUrl(unused ?? '', 'small'))).status).toBe(404)
+  })
+})
+
+describe('reviews', () => {
+  it('come only from customers who bought the product, one from each', async () => {
+    const [customer, other] = [await shop.customer('Anna'), await shop.customer('Béla')]
+    const product = await shop.product()
+    const params = { id: product.id }
+    const { intentId } = await shop.placeOrder(customer, [{ productId: product.id, quantity: 1 }])
+    expect((await customer.call(api.catalog.saveReview, { params, body: { rating: 5 } })).error?.code).toBe('review.purchase_needed')
+    await shop.pay(intentId)
+    expect((await customer.call(api.catalog.saveReview, { params, body: { rating: 5 } })).status).toBe(200)
+    expect((await customer.call(api.catalog.saveReview, { params, body: { rating: 2, comment: 'It broke.' } })).status).toBe(200)
+    expect((await other.call(api.catalog.saveReview, { params, body: { rating: 1 } })).error?.code).toBe('review.purchase_needed')
+
+    const second = await shop.placeOrder(other, [{ productId: product.id, quantity: 1 }])
+    await shop.pay(second.intentId)
+    await other.call(api.catalog.saveReview, { params, body: { rating: 5 } })
+    expect((await shop.visitor().call(api.catalog.product, { params: { slug: product.slug } })).data).toMatchObject({ rating: 3.5, reviewCount: 2 })
+
+    const { data } = await shop.visitor().call(api.catalog.reviews, { params })
+    const bad = data.items.find((review) => review.author === 'Anna')
+    await (await shop.admin()).call(api.admin.deleteReview, { params: { id: bad?.id ?? '' } })
+    expect((await shop.visitor().call(api.catalog.product, { params: { slug: product.slug } })).data).toMatchObject({ rating: 5, reviewCount: 1 })
+  })
+})
