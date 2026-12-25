@@ -46,6 +46,10 @@ You need three values in `.env`:
   (`sk_test_`, `pk_test_`) until you open the shop. The server refuses to start when one key is live and the other one is not.
 - `STRIPE_WEBHOOK_SECRET`, which belongs to the webhook.
 
+Finish open payments and refunds before you change to the keys of another account, because the new keys do not see them. An order that
+waits for such a payment is cancelled, and such a refund is shown as failed. Look in the old account whether the money went back before you
+repeat it.
+
 The payment methods come from the [settings in the Dashboard](https://dashboard.stripe.com/settings/payment_methods). Cards, wallets and
 methods with a redirect or a delay all work with the same code.
 
