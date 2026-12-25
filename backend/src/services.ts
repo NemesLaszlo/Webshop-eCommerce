@@ -1,0 +1,56 @@
+import { AccountService } from './accounts/account.service.ts'
+import { SessionService } from './accounts/session.service.ts'
+import { UserService } from './accounts/user.service.ts'
+import { CatalogService } from './catalog/catalog.service.ts'
+import { ImageService } from './catalog/image.service.ts'
+import { ProductService } from './catalog/product.service.ts'
+import { ReviewService } from './catalog/review.service.ts'
+import type { Config } from './config.ts'
+import type { Database } from './database/database.ts'
+import type { Job } from './jobs/jobRunner.ts'
+import type { Logger } from './log.ts'
+import { MailService } from './mail/mail.service.ts'
+import { MailTemplates } from './mail/templates.ts'
+import { OrderService } from './orders/order.service.ts'
+import { OrderStore } from './orders/order.store.ts'
+import { OverviewService } from './orders/overview.service.ts'
+import { PaymentService } from './orders/payment.service.ts'
+import { RefundService } from './orders/refund.service.ts'
+import { StripeGateway } from './orders/stripe.gateway.ts'
+import { RateLimiter } from './shop/rateLimiter.ts'
+
+export type Services = ReturnType<typeof createServices>
+
+/** Builds every service once and hands each one what it needs. This is the only place that knows how they fit together. */
+export function createServices(database: Database, config: Config, log: Logger) {
+  const limiter = new RateLimiter(database)
+  const templates = new MailTemplates(config)
+  const mails = new MailService(database, config, log)
+
+  const sessions = new SessionService(database, config)
+  const users = new UserService(database, sessions)
+
+  const store = new OrderStore(database)
+  const gateway = new StripeGateway(config)
+  const refunds = new RefundService({ database, store, gateway, mails, templates, log })
+  const payments = new PaymentService({ database, store, gateway, refunds, mails, templates, limiter, log })
+  const orders = new OrderService({ database, config, store, payments, users, mails, templates, limiter, log })
+  const overview = new OverviewService(database)
+
+  const accounts = new AccountService({ database, sessions, users, payments, mails, templates, limiter })
+
+  const images = new ImageService(database)
+  const products = new ProductService(database, images)
+  const catalog = new CatalogService(database)
+  const reviews = new ReviewService(database, users)
+
+  return { accounts, catalog, gateway, images, mails, orders, overview, payments, products, refunds, reviews, sessions, store, users }
+}
+
+/** What happens without a request. Every job can run twice or stop in the middle without harm. */
+export const createJobs = ({ images, mails, payments, refunds }: Services): Job[] => [
+  { name: 'send-mails', everySeconds: 5, run: () => mails.sendQueued() },
+  { name: 'close-expired-orders', everySeconds: 60, run: () => payments.closeExpired() },
+  { name: 'finish-refunds', everySeconds: 60, run: () => refunds.finishPending() },
+  { name: 'delete-unused-images', everySeconds: 6 * 60 * 60, run: () => images.deleteUnused() },
+]

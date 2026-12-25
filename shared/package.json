@@ -1,0 +1,12 @@
+{
+  "name": "@webshop/shared",
+  "version": "2.0.0",
+  "private": true,
+  "description": "What the shop's API takes and returns, used by the server and by the web client",
+  "license": "MIT",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}

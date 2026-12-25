@@ -1,0 +1,285 @@
+import type { CancelReason, PaymentDTO } from '@webshop/shared'
+import { ObjectId } from 'mongodb'
+import type Stripe from 'stripe'
+import type { Database } from '../database/database.ts'
+import type { OrderDocument } from '../database/documents.ts'
+import { AppError, Errors } from '../errors.ts'
+import type { Logger } from '../log.ts'
+import type { MailService } from '../mail/mail.service.ts'
+import type { MailTemplates } from '../mail/templates.ts'
+import type { RateLimiter } from '../shop/rateLimiter.ts'
+import { addEvent, type OrderStore } from './order.store.ts'
+import type { RefundService } from './refund.service.ts'
+import { cancelReasonOf, type StripeGateway } from './stripe.gateway.ts'
+
+/** A direct debit can take days. The goods stay reserved, and the job looks again after this time. */
+const PROCESSING_RECHECK = 60 * 60_000
+const PAYMENT_MISSING = { note: 'Stripe does not know the payment.' }
+
+/** For the history of the order, which only admins see. */
+const CANCEL_NOTES: Record<CancelReason, string> = {
+  customer: 'Cancelled by the customer.',
+  expired: 'It was not paid in time.',
+  newCheckout: 'The customer started a new checkout.',
+  shop: 'The payment was cancelled at Stripe.',
+}
+interface CancelDetails {
+  by?: string
+  note?: string
+}
+
+const isOver = ({ reservedUntil }: OrderDocument): boolean => reservedUntil !== null && reservedUntil < new Date()
+
+/**
+ * Keeps an order and its payment at Stripe the same. The rule is simple: only Stripe says whether an order is paid, never the
+ * browser. Every way that leads here (the webhook, the customer who comes back, the job) asks Stripe for the current state and gives
+ * it to `apply`. So it does not matter if a message is lost, comes twice or comes in the wrong order.
+ */
+export class PaymentService {
+  private readonly database: Database
+  private readonly store: OrderStore
+  private readonly gateway: StripeGateway
+  private readonly refunds: RefundService
+  private readonly mails: MailService
+  private readonly templates: MailTemplates
+  private readonly limiter: RateLimiter
+  private readonly log: Logger
+
+  constructor(services: {
+    database: Database
+    store: OrderStore
+    gateway: StripeGateway
+    refunds: RefundService
+    mails: MailService
+    templates: MailTemplates
+    limiter: RateLimiter
+    log: Logger
+  }) {
+    this.database = services.database
+    this.store = services.store
+    this.gateway = services.gateway
+    this.refunds = services.refunds
+    this.mails = services.mails
+    this.templates = services.templates
+    this.limiter = services.limiter
+    this.log = services.log
+  }
+
+  /** Opens the payment, or returns the one that is open already. */
+  async start(orderId: ObjectId, customerId: ObjectId): Promise<PaymentDTO> {
+    await this.limiter.check('payment', customerId.toHexString())
+    const order = await this.store.getOwn(orderId, customerId)
+    if (order.status !== 'pendingPayment' || isOver(order)) throw Errors.orderWrongStatus()
+
+    const intent = order.paymentIntentId ? await this.gateway.getIntent(order.paymentIntentId) : await this.createIntent(order)
+    if (!intent) {
+      await this.closeUnpaid(orderId, 'shop', PAYMENT_MISSING)
+      throw Errors.orderWrongStatus()
+    }
+    if (!order.paymentIntentId) {
+      const saved = await this.store.change(orderId, (current) => {
+        if (current.status !== 'pendingPayment' || current.paymentIntentId) return false
+        current.paymentIntentId = intent.id
+      })
+      // The order was cancelled in the meantime. Nobody has seen the payment yet, so nobody can have paid.
+      if (saved.paymentIntentId !== intent.id) {
+        await this.gateway.cancelIntent(intent.id, 'shop')
+        throw Errors.orderWrongStatus()
+      }
+    }
+    if (intent.status === 'succeeded' || intent.status === 'canceled' || intent.status === 'processing') {
+      await this.apply(intent)
+      throw intent.status === 'processing' ? Errors.paymentInProgress() : Errors.orderWrongStatus()
+    }
+    if (!intent.client_secret) throw Errors.paymentUnavailable('Stripe sent no client secret')
+    return { clientSecret: intent.client_secret }
+  }
+
+  /** The customer comes back from the payment form. This does not wait for the webhook, which can be slow. */
+  async refresh(orderId: ObjectId, customerId: ObjectId): Promise<OrderDocument> {
+    await this.limiter.check('payment', customerId.toHexString())
+    const order = await this.store.getOwn(orderId, customerId)
+    if (order.status !== 'pendingPayment' || !order.paymentIntentId) return order
+    const intent = await this.gateway.getIntent(order.paymentIntentId)
+    if (!intent) return this.closeUnpaid(orderId, 'shop', PAYMENT_MISSING)
+    await this.apply(intent)
+    return this.store.get(orderId)
+  }
+
+  /** An event is only a hint that something changed. What changed is read from Stripe. */
+  async handleEvent(event: Stripe.Event): Promise<void> {
+    switch (event.type) {
+      case 'payment_intent.succeeded':
+      case 'payment_intent.processing':
+      case 'payment_intent.payment_failed':
+      case 'payment_intent.canceled':
+        // Other systems may use the same Stripe account. Their payments have no order here.
+        if (event.data.object.metadata.orderId) await this.applyReport(event.data.object.id)
+        break
+      case 'refund.created':
+      case 'refund.updated':
+      case 'refund.failed':
+        await this.refunds.applyReport(await this.gateway.getRefund(event.data.object.id))
+        break
+      case 'charge.dispute.created':
+      case 'charge.dispute.closed':
+        await this.applyDispute(event.data.object, event.type === 'charge.dispute.created')
+        break
+      default:
+    }
+  }
+
+  /**
+   * Cancels an order that is not paid and returns its goods to the stock. The payment is cancelled first: after that, nobody can pay
+   * for an order that no longer exists. When the customer was faster, the order is paid instead, or still waits for the bank.
+   * Only an order that ran out of time gets an email, because nobody is looking at the page any more.
+   */
+  async closeUnpaid(orderId: ObjectId, reason: CancelReason, details: CancelDetails = {}): Promise<OrderDocument> {
+    const order = await this.store.get(orderId)
+    if (order.status !== 'pendingPayment') return order
+    if (order.paymentIntentId) {
+      const intent = await this.endIntent(order.paymentIntentId, reason)
+      // The order closes now, so this is logged once.
+      if (!intent) this.log.warn({ orderId, intentId: order.paymentIntentId }, 'Stripe does not know a payment. Do the keys belong to another account?')
+      else if (intent.status !== 'canceled') {
+        await this.apply(intent)
+        return this.store.change(orderId, (current) => {
+          if (current.status !== 'pendingPayment') return false
+          current.reservedUntil = new Date(Date.now() + PROCESSING_RECHECK)
+        })
+      }
+    }
+    const closed = await this.store.change(orderId, async (current, session) => {
+      // A payment was opened since the order was read. The next round cancels it too.
+      if (current.status !== 'pendingPayment' || current.paymentIntentId !== order.paymentIntentId) return false
+      current.status = 'cancelled'
+      current.cancelledAt = new Date()
+      current.cancelReason = reason
+      current.reservedUntil = null
+      current.isPaymentProcessing = false
+      current.isRestocked = true
+      addEvent(current, 'cancelled', details.by ?? null, details.note ?? CANCEL_NOTES[reason])
+      await this.store.returnStock(current.lines, session)
+      if (reason === 'expired') await this.mails.queue(current.customer.email, this.templates.orderExpired(current), session)
+    })
+    return closed.status === 'pendingPayment' ? this.closeUnpaid(orderId, reason, details) : closed
+  }
+
+  /** Throws when the bank is working on one of the payments, because that order is as good as paid. */
+  async closeUnpaidOrdersOf(customerId: ObjectId, reason: CancelReason, details?: CancelDetails): Promise<void> {
+    // The oldest first: a customer can only have a newer one next to it when the older one is with the bank. So this stops before
+    // it has cancelled anything.
+    const filter = { 'customer.id': customerId, status: 'pendingPayment' } as const
+    const orders = await this.database.orders.find(filter, { projection: { _id: 1 } }).sort({ createdAt: 1 }).toArray()
+    for (const { _id } of orders) {
+      const { status } = await this.closeUnpaid(_id, reason, details)
+      if (status === 'pendingPayment') throw Errors.paymentInProgress()
+    }
+  }
+
+  /** Orders whose time is over. It also finds payments whose webhook never arrived. */
+  async closeExpired(): Promise<void> {
+    const orders = await this.database.orders.find({ reservedUntil: { $lt: new Date() } }, { projection: { _id: 1 } }).toArray()
+    for (const { _id } of orders) {
+      try {
+        await this.closeUnpaid(_id, 'expired')
+      } catch (error) {
+        this.log.error({ err: error, orderId: _id }, 'An unpaid order could not be closed and is tried again')
+      }
+    }
+  }
+
+  /** Opens the payment at Stripe. An order that is too small for Stripe can never be paid, so its goods do not wait for its time. */
+  private async createIntent(order: OrderDocument): Promise<Stripe.PaymentIntent> {
+    try {
+      return await this.gateway.createIntent(order)
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'payment.amount_too_small') {
+        await this.closeUnpaid(order._id, 'shop', { note: 'The total is too small for Stripe.' })
+      }
+      throw error
+    }
+  }
+
+  /**
+   * Makes sure that nobody can pay any more, and returns the payment as it is then, or null when Stripe does not know it. A payment in
+   * `processing` is left alone: the customer has agreed to the debit, and Stripe would let us cancel it. If they agree between the
+   * look and the cancel, it is cancelled together with the order. Then nothing is charged, and they see that the order is cancelled.
+   */
+  private async endIntent(id: string, reason: CancelReason): Promise<Stripe.PaymentIntent | null> {
+    const intent = await this.gateway.getIntent(id)
+    if (!intent || ['processing', 'succeeded', 'canceled'].includes(intent.status)) return intent
+    return this.gateway.cancelIntent(id, reason)
+  }
+
+  private async applyReport(intentId: string): Promise<void> {
+    const intent = await this.gateway.getIntent(intentId)
+    // The secret of the webhook and the key are from different accounts. With an error, Stripe sends the event again for some days.
+    if (!intent) throw Errors.paymentUnavailable(`Stripe reported the payment ${intentId}, but does not know it`)
+    await this.apply(intent)
+  }
+
+  /** Brings the order to the state of its payment. Doing it twice changes nothing. */
+  private async apply(intent: Stripe.PaymentIntent): Promise<void> {
+    const { orderId } = intent.metadata
+    if (!orderId || !ObjectId.isValid(orderId)) return
+    const id = new ObjectId(orderId)
+    const order = await this.database.orders.findOne({ _id: id })
+    // Another shop with another database can use the same Stripe account, such as a test system.
+    if (!order || order.paymentIntentId !== intent.id) return
+
+    if (intent.status === 'canceled') {
+      // Mostly this is our own cancel, when its report was faster than our write, or the server stopped in between.
+      await this.closeUnpaid(id, cancelReasonOf(intent) ?? (isOver(order) ? 'expired' : 'shop'))
+      return
+    }
+    const changed = await this.store.change(id, async (current, session) => {
+      if (current.status !== 'pendingPayment') return false
+      if (intent.status === 'succeeded') {
+        // It cannot happen, because the amount comes from the order. If it does, a person has to look at it.
+        if (intent.amount_received !== current.totals.total || intent.currency !== current.currency) {
+          throw new Error(`The payment ${intent.id} does not have the amount of the order ${current.number}`)
+        }
+        current.status = 'paid'
+        current.paidAt = new Date()
+        current.reservedUntil = null
+        current.isPaymentProcessing = false
+        current.paymentError = null
+        addEvent(current, 'paid')
+        await this.mails.queue(current.customer.email, this.templates.orderPaid(current), session)
+        return
+      }
+      if (intent.status === 'processing') {
+        if (current.isPaymentProcessing) return false
+        current.isPaymentProcessing = true
+        current.paymentError = null
+        current.reservedUntil = new Date(Date.now() + PROCESSING_RECHECK)
+        addEvent(current, 'paymentProcessing')
+        return
+      }
+      const error = intent.last_payment_error?.message ?? null
+      if (!current.isPaymentProcessing && current.paymentError === error) return false
+      current.isPaymentProcessing = false
+      current.paymentError = error
+      if (error) addEvent(current, 'paymentFailed', null, error)
+    })
+    if (intent.status === 'succeeded' && changed.status === 'cancelled') {
+      this.log.warn({ orderId, intentId: intent.id }, 'A payment arrived for a cancelled order and is paid back')
+      await this.refunds.refundLatePayment(id)
+    }
+  }
+
+  private async applyDispute(dispute: Stripe.Dispute, isOpen: boolean): Promise<void> {
+    const intentId = typeof dispute.payment_intent === 'string' ? dispute.payment_intent : dispute.payment_intent?.id
+    const order = intentId ? await this.database.orders.findOne({ paymentIntentId: intentId }) : null
+    if (!order) return
+    await this.store.change(order._id, (current) => {
+      const known = current.disputes.find(({ id }) => id === dispute.id)
+      // The same event can come twice, and the end of a dispute before its start.
+      if (known && (isOpen || !known.isOpen)) return false
+      if (known) known.isOpen = false
+      else current.disputes.push({ id: dispute.id, isOpen })
+      addEvent(current, isOpen ? 'disputeOpened' : 'disputeClosed', null, isOpen ? dispute.reason : dispute.status)
+    })
+  }
+}

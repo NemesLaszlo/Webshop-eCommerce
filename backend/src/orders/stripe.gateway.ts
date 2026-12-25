@@ -1,0 +1,144 @@
+import type { CancelReason } from '@webshop/shared'
+import Stripe from 'stripe'
+import type { Config } from '../config.ts'
+import type { OrderDocument } from '../database/documents.ts'
+import { Errors } from '../errors.ts'
+
+/** Sent along with a cancel, so that Stripe's report of it, which can be faster than our own write, tells why. */
+const STRIPE_REASONS = { customer: 'requested_by_customer', expired: 'abandoned', newCheckout: 'duplicate' } as const
+
+/** Null for a payment that was cancelled without one of our reasons, for example by Stripe itself. */
+export const cancelReasonOf = (intent: Stripe.PaymentIntent): CancelReason | null =>
+  (Object.keys(STRIPE_REASONS) as (keyof typeof STRIPE_REASONS)[]).find((reason) => STRIPE_REASONS[reason] === intent.cancellation_reason) ?? null
+
+/** Stripe said no, for a reason that does not go away by trying again. */
+export class StripeRefusal extends Error {
+  /** Stripe's own code, such as `amount_too_small`. */
+  readonly code: string | undefined
+
+  constructor(error: Stripe.errors.StripeError) {
+    super(error.message, { cause: error })
+    this.code = error.code
+  }
+}
+
+/**
+ * The only file that talks to Stripe. The version of its API is the one that this version of the `stripe` package was made for, so
+ * the answers change only with an update of the package.
+ */
+export class StripeGateway {
+  private readonly stripe: Stripe
+  private readonly webhookSecret: string
+  private readonly shopName: string
+
+  constructor(config: Config) {
+    const { secretKey, webhookSecret, apiUrl } = config.stripe
+    this.webhookSecret = webhookSecret
+    this.shopName = config.shop.name
+    this.stripe = new Stripe(secretKey, {
+      // The package repeats a request with the same idempotency key, so a lost answer never pays twice.
+      maxNetworkRetries: 2,
+      timeout: 20_000,
+      telemetry: false,
+      ...(apiUrl && { host: apiUrl.hostname, port: apiUrl.port, protocol: apiUrl.protocol === 'http:' ? 'http' : 'https' }),
+    })
+  }
+
+  /**
+   * Calling it again for the same order returns the same payment. Stripe forgets the key after 24 hours at the earliest, and an order
+   * that has no payment yet can only get one for as long as its goods are held, which is much shorter.
+   */
+  async createIntent(order: OrderDocument): Promise<Stripe.PaymentIntent> {
+    const { shippingAddress: address } = order
+    const params: Stripe.PaymentIntentCreateParams = {
+      amount: order.totals.total,
+      currency: order.currency,
+      // Which ways to pay are offered is set in the Stripe Dashboard and needs no new version of the shop.
+      automatic_payment_methods: { enabled: true },
+      description: `${this.shopName}, order ${order.number}`,
+      metadata: { orderId: order._id.toHexString(), orderNumber: order.number },
+      shipping: {
+        name: address.name,
+        address: {
+          line1: address.line1, line2: address.line2, postal_code: address.postalCode, city: address.city, state: address.state, country: address.country,
+        },
+      },
+    }
+    try {
+      return await this.call(() => this.stripe.paymentIntents.create(params, { idempotencyKey: `order-${order._id.toHexString()}` }))
+    } catch (error) {
+      if (!(error instanceof StripeRefusal)) throw error
+      throw error.code === 'amount_too_small' ? Errors.amountTooSmall() : Errors.paymentUnavailable(error)
+    }
+  }
+
+  /**
+   * Null when Stripe says that it does not exist, as after the keys changed to those of another account. A key that is wrong or may not
+   * read payments, and everything that can pass, is `payment.unavailable` instead.
+   */
+  async getIntent(id: string): Promise<Stripe.PaymentIntent | null> {
+    try {
+      return await this.call(() => this.stripe.paymentIntents.retrieve(id))
+    } catch (error) {
+      if (!(error instanceof StripeRefusal)) throw error
+      if (error.code === 'resource_missing') return null
+      throw Errors.paymentUnavailable(error)
+    }
+  }
+
+  /**
+   * Returns the payment as it is afterwards. When the customer has paid already, it stays paid. A direct debit that the bank is working
+   * on is no obstacle for Stripe: it is cancelled as well, for as long as the bank allows it. So look at the payment before.
+   */
+  async cancelIntent(id: string, reason: CancelReason): Promise<Stripe.PaymentIntent | null> {
+    try {
+      return await this.call(() => this.stripe.paymentIntents.cancel(id, reason === 'shop' ? {} : { cancellation_reason: STRIPE_REASONS[reason] }))
+    } catch (error) {
+      if (error instanceof StripeRefusal) return this.getIntent(id)
+      throw error
+    }
+  }
+
+  /** `refundId` is ours. Calling it again with the same one pays back once, but only for 24 hours. Later, `findRefund` has to come first. */
+  createRefund(paymentIntentId: string, refundId: string, amount: number): Promise<Stripe.Refund> {
+    return this.call(() => this.stripe.refunds.create(
+      { payment_intent: paymentIntentId, amount, metadata: { refundId } }, { idempotencyKey: `refund-${refundId}` },
+    ))
+  }
+
+  /** The refund that was made with our `refundId`, or null when Stripe has none. */
+  findRefund(paymentIntentId: string, refundId: string): Promise<Stripe.Refund | null> {
+    return this.call(async () => {
+      for await (const refund of this.stripe.refunds.list({ payment_intent: paymentIntentId, limit: 100 })) {
+        if (refund.metadata?.refundId === refundId) return refund
+      }
+      return null
+    })
+  }
+
+  getRefund(id: string): Promise<Stripe.Refund> {
+    return this.call(() => this.stripe.refunds.retrieve(id))
+  }
+
+  /** Reads an event of the webhook. Null when the signature is wrong or too old, so when it is not from Stripe. */
+  readEvent(body: Buffer, signature: string): Stripe.Event | null {
+    try {
+      return this.stripe.webhooks.constructEvent(body, signature, this.webhookSecret)
+    } catch (error) {
+      if (error instanceof Stripe.errors.StripeSignatureVerificationError) return null
+      throw error
+    }
+  }
+
+  private async call<T>(request: () => Promise<T>): Promise<T> {
+    try {
+      return await request()
+    } catch (error) {
+      if (error instanceof Stripe.errors.StripeInvalidRequestError || error instanceof Stripe.errors.StripeCardError) {
+        throw new StripeRefusal(error)
+      }
+      // No connection, a limit, an error at Stripe, or a wrong key. The cause goes to the log.
+      throw Errors.paymentUnavailable(error)
+    }
+  }
+}

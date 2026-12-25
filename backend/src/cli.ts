@@ -1,0 +1,43 @@
+import { readConfig } from './config.ts'
+import { Database } from './database/database.ts'
+import { migrate } from './database/migrations.ts'
+import { createLog } from './log.ts'
+import { DEMO_PASSWORD, seed } from './seed.ts'
+import { createServices } from './services.ts'
+
+const HELP = `Commands for the shop:
+  migrate         brings the database up to date. The server also does it when it starts
+  seed            fills an empty shop with demo products and accounts
+  admin <email>   makes an existing account an admin`
+
+const [command, argument] = process.argv.slice(2)
+if (!command || !['migrate', 'seed', 'admin'].includes(command) || (command === 'admin' && !argument)) {
+  console.log(HELP)
+  process.exit(command ? 1 : 0)
+}
+
+const config = readConfig(process.env)
+const log = createLog({ ...config, logLevel: 'warn' })
+const database = await Database.connect(config.mongoUri)
+const services = createServices(database, config, log)
+try {
+  await migrate(database, log)
+  if (command === 'seed') {
+    if (config.isProduction && !['localhost', '127.0.0.1'].includes(config.publicUrl.hostname)) {
+      throw new Error('The password of the demo accounts is public, so they are not for a shop that is online.')
+    }
+    await seed(database, services, config)
+    console.log(`Done. Sign in as admin@example.com or anna@example.com, with the password ${DEMO_PASSWORD}`)
+  }
+  if (command === 'admin' && argument) {
+    const { matchedCount } = await database.users.updateOne({ email: argument.trim().toLowerCase() }, { $set: { role: 'admin' } })
+    if (matchedCount === 0) throw new Error('There is no account with this address. Register in the shop first.')
+    console.log('Done. The account is an admin now.')
+  }
+} catch (error) {
+  console.error(error instanceof Error ? error.message : error)
+  process.exitCode = 1
+} finally {
+  services.mails.close()
+  await database.close()
+}

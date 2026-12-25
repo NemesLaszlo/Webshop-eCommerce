@@ -1,0 +1,27 @@
+# What the shop needs on your computer while you work on it: a database and a mailbox that catches every email.
+#   docker compose -f compose.dev.yaml up -d
+#   Emails: http://localhost:8025
+name: webshop-dev
+
+services:
+  mongo:
+    image: mongo:8
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    ports: ["127.0.0.1:27017:27017"]
+    volumes: ["mongo:/data/db"]
+    healthcheck:
+      # Transactions need a replica set. The first check makes one with a single member.
+      test: >
+        mongosh --quiet --eval "
+        try { rs.status() } catch (error) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }] }) }
+        quit(db.hello().isWritablePrimary ? 0 : 1)"
+      interval: 5s
+      start_period: 30s
+      start_interval: 1s
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ["127.0.0.1:1025:1025", "127.0.0.1:8025:8025"]
+
+volumes:
+  mongo:

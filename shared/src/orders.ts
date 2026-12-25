@@ -1,0 +1,215 @@
+import { z } from 'zod'
+import { amountSchema, dateSchema, flagQuery, idSchema, MAX_AMOUNT, optionalText, pageQuery, searchQuery, text } from './common.ts'
+import { CURRENCIES } from './money.ts'
+
+/**
+ * pendingPayment → paid → shipped → delivered. An order that is not paid in time becomes cancelled, and one whose whole amount went
+ * back becomes refunded. Cancelled is final. Refunded is not: when the bank sends the money back, the order is again what it was.
+ */
+export const ORDER_STATUSES = ['pendingPayment', 'paid', 'shipped', 'delivered', 'cancelled', 'refunded'] as const
+export type OrderStatus = (typeof ORDER_STATUSES)[number]
+
+/**
+ * Why an order was cancelled: the customer did it, it was not paid in time, the same customer started another checkout, or the shop or
+ * Stripe did it.
+ */
+export const CANCEL_REASONS = ['customer', 'expired', 'newCheckout', 'shop'] as const
+export type CancelReason = (typeof CANCEL_REASONS)[number]
+
+export const REFUND_STATUSES = ['pending', 'succeeded', 'failed'] as const
+export type RefundStatus = (typeof REFUND_STATUSES)[number]
+
+export const ORDER_EVENT_TYPES = [
+  'created', 'paymentFailed', 'paymentProcessing', 'paid', 'shipped', 'delivered', 'cancelled',
+  'refundRequested', 'refundSucceeded', 'refundFailed', 'disputeOpened', 'disputeClosed',
+] as const
+export type OrderEventType = (typeof ORDER_EVENT_TYPES)[number]
+
+export const MAX_CART_LINES = 50
+export const MAX_QUANTITY = 99
+
+export const cartItemDTO = z.object({ productId: idSchema, quantity: z.int().min(1).max(MAX_QUANTITY) }).meta({ id: 'CartItemDTO' })
+export type CartItemDTO = z.infer<typeof cartItemDTO>
+
+const cartItems = z.array(cartItemDTO).max(MAX_CART_LINES)
+  .refine((items) => new Set(items.map((item) => item.productId)).size === items.length, 'Every product may appear only once.')
+
+/** Without a maximum: the total of a cart can be more than one payment may be. */
+const sum = z.int().min(0)
+export const totalsDTO = z.object({ items: sum, shipping: sum, tax: sum, total: sum }).meta({ id: 'TotalsDTO' })
+export type TotalsDTO = z.infer<typeof totalsDTO>
+
+export const quoteCartDTO = z.object({ items: cartItems }).meta({ id: 'QuoteCartDTO' })
+export type QuoteCartDTO = z.infer<typeof quoteCartDTO>
+
+export const quoteLineDTO = z.object({
+  productId: idSchema,
+  slug: z.string(),
+  name: z.string(),
+  imageId: idSchema.nullable(),
+  unitPrice: amountSchema,
+  quantity: z.int(),
+  /** How many can be bought now, at most. Less than `quantity` means that the line cannot be ordered as it is. */
+  available: z.int(),
+}).meta({ id: 'QuoteLineDTO' })
+export type QuoteLineDTO = z.infer<typeof quoteLineDTO>
+
+export const quoteDTO = z.object({
+  lines: z.array(quoteLineDTO),
+  /** Products from the cart that are no longer sold. */
+  missingProductIds: z.array(idSchema),
+  totals: totalsDTO,
+  /** False when a line cannot be ordered, a product is missing, or the total is more than `MAX_AMOUNT`. */
+  canOrder: z.boolean(),
+}).meta({ id: 'QuoteDTO' })
+export type QuoteDTO = z.infer<typeof quoteDTO>
+
+export const addressDTO = z.object({
+  name: text(100),
+  line1: text(120),
+  line2: optionalText(120),
+  postalCode: text(20),
+  city: text(80),
+  state: optionalText(80),
+  /** ISO 3166-1, such as HU. */
+  country: z.string().regex(/^[A-Z]{2}$/, 'Choose a country.'),
+}).meta({ id: 'AddressDTO' })
+export type AddressDTO = z.infer<typeof addressDTO>
+
+export const createOrderDTO = z.object({
+  /** Made by the client for one checkout. Sending the same order again returns the first one instead of a second. */
+  checkoutId: z.uuid(),
+  items: cartItems.min(1, 'The cart is empty.'),
+  shippingAddress: addressDTO,
+  /** The total that the customer saw. When a price has changed since, nothing is ordered. */
+  expectedTotal: sum.max(MAX_AMOUNT, 'This is more than one order can cost. Please order less at once.'),
+}).meta({ id: 'CreateOrderDTO' })
+export type CreateOrderDTO = z.infer<typeof createOrderDTO>
+
+export const orderLineDTO = quoteLineDTO.omit({ available: true }).meta({ id: 'OrderLineDTO' })
+export type OrderLineDTO = z.infer<typeof orderLineDTO>
+
+export const shipmentDTO = z.object({ carrier: z.string(), trackingNumber: z.string(), shippedAt: dateSchema }).meta({ id: 'ShipmentDTO' })
+export type ShipmentDTO = z.infer<typeof shipmentDTO>
+
+export const orderSummaryDTO = z.object({
+  id: idSchema,
+  number: z.string(),
+  status: z.enum(ORDER_STATUSES),
+  total: amountSchema,
+  currency: z.enum(CURRENCIES),
+  itemCount: z.int(),
+  createdAt: dateSchema,
+}).meta({ id: 'OrderSummaryDTO' })
+export type OrderSummaryDTO = z.infer<typeof orderSummaryDTO>
+
+export const orderDTO = orderSummaryDTO.omit({ total: true }).extend({
+  lines: z.array(orderLineDTO),
+  totals: totalsDTO,
+  taxPercent: z.number(),
+  shippingAddress: addressDTO,
+  /** Until then the goods are held for this customer. Only while the payment is pending. */
+  reservedUntil: dateSchema.nullable(),
+  /** The bank is still working on it, as with a direct debit. */
+  isPaymentProcessing: z.boolean(),
+  /** Why the last try to pay did not work. */
+  paymentError: z.string().nullable(),
+  paidAt: dateSchema.nullable(),
+  shipment: shipmentDTO.nullable(),
+  deliveredAt: dateSchema.nullable(),
+  /** Both null unless the order was cancelled. */
+  cancelledAt: dateSchema.nullable(),
+  cancelReason: z.enum(CANCEL_REASONS).nullable(),
+  refundedAmount: amountSchema,
+}).meta({ id: 'OrderDTO' })
+export type OrderDTO = z.infer<typeof orderDTO>
+
+export const queryOrdersDTO = z.object(pageQuery)
+export type QueryOrdersDTO = z.infer<typeof queryOrdersDTO>
+
+export const paymentDTO = z.object({
+  /** Opens Stripe's payment form for this order. Never log it or put it into a URL. */
+  clientSecret: z.string(),
+}).meta({ id: 'PaymentDTO' })
+export type PaymentDTO = z.infer<typeof paymentDTO>
+
+export const refundDTO = z.object({
+  id: z.string(),
+  amount: amountSchema,
+  status: z.enum(REFUND_STATUSES),
+  reason: z.string(),
+  createdAt: dateSchema,
+}).meta({ id: 'RefundDTO' })
+export type RefundDTO = z.infer<typeof refundDTO>
+
+export const orderEventDTO = z.object({
+  type: z.enum(ORDER_EVENT_TYPES),
+  at: dateSchema,
+  /** Who did it. Null: the shop itself or Stripe. */
+  by: z.string().nullable(),
+  note: z.string(),
+}).meta({ id: 'OrderEventDTO' })
+export type OrderEventDTO = z.infer<typeof orderEventDTO>
+
+export const adminOrderDTO = orderDTO.extend({
+  customer: z.object({ id: idSchema, name: z.string(), email: z.string() }),
+  refunds: z.array(refundDTO),
+  isRestocked: z.boolean(),
+  /** True while any dispute is open. One that is over is only in the events. */
+  isDisputed: z.boolean(),
+  paymentIntentId: z.string().nullable(),
+  events: z.array(orderEventDTO),
+}).meta({ id: 'AdminOrderDTO' })
+export type AdminOrderDTO = z.infer<typeof adminOrderDTO>
+
+export const adminOrderSummaryDTO = orderSummaryDTO.extend({ customerName: z.string(), customerEmail: z.string(), isDisputed: z.boolean() }).meta({ id: 'AdminOrderSummaryDTO' })
+export type AdminOrderSummaryDTO = z.infer<typeof adminOrderSummaryDTO>
+
+export const queryAdminOrdersDTO = z.object({
+  ...pageQuery,
+  status: z.enum(ORDER_STATUSES).optional(),
+  /** The number of the order, or a part of the customer's name or email address. */
+  search: searchQuery,
+  /** The orders that the overview counts in `openDisputeCount` and `owedRefundCount`. */
+  needsAttention: flagQuery.optional(),
+})
+export type QueryAdminOrdersDTO = z.infer<typeof queryAdminOrdersDTO>
+
+export const shipOrderDTO = z.object({ carrier: text(60), trackingNumber: optionalText(100) }).meta({ id: 'ShipOrderDTO' })
+export type ShipOrderDTO = z.infer<typeof shipOrderDTO>
+
+export const refundOrderDTO = z.object({
+  /** Made by the client, so that sending the same refund twice pays it back once. */
+  refundId: z.uuid(),
+  amount: amountSchema.min(1, 'The amount must be more than zero.'),
+  reason: text(200),
+  /** Puts all items of the order back into stock. */
+  restock: z.boolean(),
+}).meta({ id: 'RefundOrderDTO' })
+export type RefundOrderDTO = z.infer<typeof refundOrderDTO>
+
+export const overviewDTO = z.object({
+  /** Paid orders of the last 30 days, minus what was refunded of them. */
+  revenue: z.int(),
+  orderCount: z.int(),
+  toShipCount: z.int(),
+  /** Orders with a dispute that is still open. One order can be in this number and in the next. */
+  openDisputeCount: z.int(),
+  /** Orders with a refund that failed and was not repeated, so that the customer still waits for the money. */
+  owedRefundCount: z.int(),
+  lowStock: z.array(z.object({ id: idSchema, name: z.string(), stock: z.int() })),
+  /** One entry for each of the last 30 days, the oldest first. */
+  days: z.array(z.object({ day: z.iso.date(), revenue: z.int(), orderCount: z.int() })),
+}).meta({ id: 'OverviewDTO' })
+export type OverviewDTO = z.infer<typeof overviewDTO>
+
+export const shopConfigDTO = z.object({
+  name: z.string(),
+  currency: z.enum(CURRENCIES),
+  countries: z.array(z.string()),
+  shippingFee: amountSchema,
+  freeShippingFrom: amountSchema.nullable(),
+  taxPercent: z.number(),
+  stripePublishableKey: z.string(),
+}).meta({ id: 'ShopConfigDTO' })
+export type ShopConfigDTO = z.infer<typeof shopConfigDTO>

@@ -1,48 +1,42 @@
 {
-  "name": "webshop-ecommerce",
-  "version": "1.0.0",
-  "description": "WebShop / e-Commerce application in MERN stack",
-  "main": "server.js",
-  "type": "module",
-  "scripts": {
-    "start": "node backend/server",
-    "server": "nodemon backend/server",
-    "client": "npm start --prefix frontend",
-    "dev": "concurrently \"npm run server\" \"npm run client\"",
-    "data:import": "node backend/database/seeder",
-    "data:destroy": "node backend/database/seeder -d",
-    "heroku-postbuild": "NPM_CONFIG_PRODUCTION=false npm install --prefix frontend && npm run build --prefix frontend"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/NemesLaszlo/Webshop-eCommerce.git"
-  },
-  "keywords": [
-    "MERN",
-    "Express",
-    "Node",
-    "MongoDB",
-    "React"
-  ],
-  "author": "Laszlo Nemes",
+  "name": "webshop",
+  "version": "2.0.0",
+  "private": true,
+  "description": "A web shop with Stripe payments: React, Express and MongoDB in TypeScript",
   "license": "MIT",
-  "bugs": {
-    "url": "https://github.com/NemesLaszlo/Webshop-eCommerce/issues"
+  "author": "László Nemes",
+  "repository": "github:NemesLaszlo/Webshop-eCommerce",
+  "type": "module",
+  "engines": {
+    "node": ">=26.15"
   },
-  "homepage": "https://github.com/NemesLaszlo/Webshop-eCommerce#readme",
-  "dependencies": {
-    "bcryptjs": "^2.4.3",
-    "colors": "^1.4.0",
-    "dotenv": "^8.2.0",
-    "express": "^4.17.1",
-    "express-async-handler": "^1.1.4",
-    "jsonwebtoken": "^8.5.1",
-    "mongoose": "^5.11.13",
-    "morgan": "^1.10.0",
-    "multer": "^1.4.2"
+  "workspaces": [
+    "shared",
+    "backend"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w backend",
+    "start": "npm start -w backend",
+    "cli": "npm run cli -w backend --",
+    "build": "npm run build -w backend",
+    "typecheck": "tsc -p shared && tsc -p backend && tsc -p .",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "devDependencies": {
-    "concurrently": "^5.3.0",
-    "nodemon": "^2.0.7"
+    "@eslint/js": "^10.0.1",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/nodemailer": "^8.0.2",
+    "@vitest/coverage-v8": "^5.1.2",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "pino-pretty": "^13.2.0",
+    "testcontainers": "^12.2.3",
+    "typescript": "~6.0.2",
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^5.1.2"
   }
 }

@@ -1,0 +1,51 @@
+import { createServer } from 'node:http'
+import { resolve } from 'node:path'
+import { readConfig } from './config.ts'
+import { Database } from './database/database.ts'
+import { migrate } from './database/migrations.ts'
+import { createApp } from './http/app.ts'
+import { JobRunner } from './jobs/jobRunner.ts'
+import { createLog } from './log.ts'
+import { createJobs, createServices } from './services.ts'
+
+/** Docker waits 10 seconds before it kills a container. */
+const STOP_TIMEOUT = 8_000
+
+const config = readConfig(process.env)
+const log = createLog(config)
+
+const database = await Database.connect(config.mongoUri)
+await migrate(database, log)
+
+const services = createServices(database, config, log)
+const webRoot = resolve(process.env.WEB_ROOT ?? resolve(import.meta.dirname, '../../frontend/dist'))
+const server = createServer(createApp({ database, config, services, log, webRoot }))
+const jobs = new JobRunner(database, log)
+
+server.listen(config.port, () => {
+  log.info({ port: config.port, publicUrl: config.publicUrl.href }, 'The shop is open')
+  jobs.start(createJobs(services))
+})
+server.on('error', (error) => {
+  log.fatal({ err: error }, 'The server could not start')
+  process.exit(1)
+})
+
+let isStopping = false
+/** Finishes what is running, so that an update of the shop breaks no order. */
+async function stop(signal: string): Promise<void> {
+  if (isStopping) return
+  isStopping = true
+  log.info({ signal }, 'The shop closes')
+  setTimeout(() => {
+    log.warn('Something did not finish in time')
+    process.exit(1)
+  }, STOP_TIMEOUT).unref()
+  await new Promise((done) => server.close(done))
+  await jobs.stop()
+  services.mails.close()
+  await database.close()
+  log.info('Closed')
+}
+process.on('SIGTERM', stop)
+process.on('SIGINT', stop)

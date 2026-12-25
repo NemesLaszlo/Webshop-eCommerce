@@ -1,0 +1,38 @@
+import { z } from 'zod'
+
+export const idSchema = z.string().regex(/^[0-9a-f]{24}$/, 'This is not a valid id.')
+/** The most that Stripe takes in one payment, in every currency of the shop. */
+export const MAX_AMOUNT = 99_999_999
+export const amountSchema = z.int().min(0).max(MAX_AMOUNT)
+/** Dates travel as ISO 8601 text in UTC. */
+export const dateSchema = z.iso.datetime()
+
+/** With a line break in it, a name could look like a paragraph of the shop in an email or on a parcel label. */
+const line = (max: number) => z.string().trim().max(max, `At most ${max} characters.`).regex(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u, 'Only one line, without control characters.')
+
+/** A text field with one line: spaces around it are cut, and it must not be empty. */
+export const text = (max: number) => line(max).min(1, 'This field is needed.')
+/** A text field with one line that may stay empty. */
+export const optionalText = (max: number) => line(max).default('')
+/** A text with as many lines as its author likes. It may stay empty. */
+export const longText = (max: number) => z.string().trim().max(max, `At most ${max} characters.`).default('')
+
+/** Query parameters are text, so numbers and yes or no are converted. */
+export const pageQuery = {
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(12),
+}
+export const searchQuery = z.string().trim().max(100).optional()
+export const flagQuery = z.enum(['true', 'false']).transform((value) => value === 'true')
+
+export const idParams = z.object({ id: idSchema })
+
+export interface PageDTO<T> {
+  items: T[]
+  /** Of all pages together. */
+  totalCount: number
+  page: number
+  pageSize: number
+}
+export const pageOf = <T extends z.ZodType>(item: T) =>
+  z.object({ items: z.array(item), totalCount: z.int(), page: z.int(), pageSize: z.int() })
