@@ -52,7 +52,8 @@ export function createApp({ database, config, services, log, webRoot }: Options)
     autoLogging: { ignore: (req) => !req.url?.startsWith('/api/') || req.url.startsWith('/api/images/') },
     customLogLevel: (_req, res, error) => (error || res.statusCode >= 500 ? 'error' : 'info'),
     serializers: {
-      req: (req: { id: string; method: string; url: string }) => ({ id: req.id, method: req.method, url: req.url }),
+      // Without the query: what an admin searches for is the name or the address of a customer.
+      req: (req: { id: string; method: string; url: string }) => ({ id: req.id, method: req.method, path: req.url.replace(/\?.*/s, '') }),
       res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }),
     },
   }))

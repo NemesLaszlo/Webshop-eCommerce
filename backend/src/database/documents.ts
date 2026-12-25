@@ -1,4 +1,4 @@
-import type { AddressDTO, Currency, OrderEventType, OrderStatus, RefundStatus, TotalsDTO, UserRole } from '@webshop/shared'
+import type { AddressDTO, CancelReason, Currency, OrderEventType, OrderStatus, RefundStatus, TotalsDTO, UserRole } from '@webshop/shared'
 import type { Binary, ObjectId } from 'mongodb'
 
 /** What is stored. Fields that can be empty are null and not missing, so that a query for them finds every document. */
@@ -11,7 +11,7 @@ export interface UserDocument {
   passwordHash: string
   role: UserRole
   isBlocked: boolean
-  /** Grows with every order and review of this person. See `UserService.lock`. */
+  /** Grows with every order, review and sign-in of this person. See `UserService.lock`. */
   lockCount: number
   createdAt: Date
 }
@@ -51,6 +51,8 @@ export interface ProductDocument {
   version: number
   createdAt: Date
   updatedAt: Date
+  /** The newest changes of the stock by admins. See `ProductService.adjustStock`. */
+  lastAdjustmentIds: string[]
 }
 
 export interface ImageDocument {
@@ -120,11 +122,16 @@ export interface OrderDocument {
   paidAt: Date | null
   shipment: { carrier: string; trackingNumber: string; shippedAt: Date } | null
   deliveredAt: Date | null
+  cancelledAt: Date | null
+  cancelReason: CancelReason | null
   refunds: OrderRefund[]
   /** The refunds that succeeded or are on their way. */
   refundedAmount: number
+  /** What the customer should have got back, but did not, because a refund failed. A later refund counts as its repetition. */
+  owedAmount: number
   isRestocked: boolean
-  isDisputed: boolean
+  /** By Stripe's id. One payment can have several, and the end of one can be reported before its start. */
+  disputes: { id: string; isOpen: boolean }[]
   events: OrderEvent[]
   createdAt: Date
   updatedAt: Date

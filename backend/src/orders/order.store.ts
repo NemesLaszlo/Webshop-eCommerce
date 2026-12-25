@@ -1,8 +1,12 @@
 import type { OrderEventType } from '@webshop/shared'
-import type { ClientSession, ObjectId } from 'mongodb'
+import type { ClientSession, Filter, ObjectId } from 'mongodb'
 import type { Database } from '../database/database.ts'
 import type { OrderDocument, OrderLine } from '../database/documents.ts'
 import { Errors } from '../errors.ts'
+
+/** What an admin has to look after. The overview counts these orders, and the list of orders can show only them. */
+export const HAS_OPEN_DISPUTE: Filter<OrderDocument> = { 'disputes.isOpen': true }
+export const HAS_OWED_REFUND: Filter<OrderDocument> = { owedAmount: { $gt: 0 } }
 
 /** Loads orders and changes them. Every change of an order after it was made goes through `change`. */
 export class OrderStore {

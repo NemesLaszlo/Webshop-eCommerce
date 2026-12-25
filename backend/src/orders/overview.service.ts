@@ -1,6 +1,7 @@
 import type { OverviewDTO } from '@webshop/shared'
 import { LOW_STOCK } from '../catalog/product.service.ts'
 import type { Database } from '../database/database.ts'
+import { HAS_OPEN_DISPUTE, HAS_OWED_REFUND } from './order.store.ts'
 
 const DAYS = 30
 const DAY = 24 * 60 * 60_000
@@ -16,8 +17,8 @@ export class OverviewService {
   async get(): Promise<OverviewDTO> {
     const today = new Date().setUTCHours(0, 0, 0, 0)
     const from = new Date(today - (DAYS - 1) * DAY)
-    // An order whose whole amount is on its way back is still paid, but it cannot be shipped.
-    const [paid, toShipCount, lowStock] = await Promise.all([
+    // An order whose goods or whole amount went back can still be paid, but it cannot be shipped.
+    const [paid, toShipCount, openDisputeCount, owedRefundCount, lowStock] = await Promise.all([
       this.database.orders.aggregate<{ _id: string; revenue: number; orderCount: number }>([
         { $match: { paidAt: { $gte: from } } },
         {
@@ -28,7 +29,9 @@ export class OverviewService {
           },
         },
       ]).toArray(),
-      this.database.orders.countDocuments({ status: 'paid', $expr: { $lt: ['$refundedAmount', '$totals.total'] } }),
+      this.database.orders.countDocuments({ status: 'paid', isRestocked: false, $expr: { $lt: ['$refundedAmount', '$totals.total'] } }),
+      this.database.orders.countDocuments(HAS_OPEN_DISPUTE),
+      this.database.orders.countDocuments(HAS_OWED_REFUND),
       this.database.products.find({ isActive: true, stock: { $lte: LOW_STOCK } }).sort({ stock: 1, _id: 1 }).limit(10).toArray(),
     ])
     const byDay = new Map(paid.map((day) => [day._id, day]))
@@ -40,6 +43,8 @@ export class OverviewService {
       revenue: days.reduce((sum, day) => sum + day.revenue, 0),
       orderCount: days.reduce((sum, day) => sum + day.orderCount, 0),
       toShipCount,
+      openDisputeCount,
+      owedRefundCount,
       lowStock: lowStock.map((product) => ({ id: product._id.toHexString(), name: product.name, stock: product.stock })),
       days,
     }

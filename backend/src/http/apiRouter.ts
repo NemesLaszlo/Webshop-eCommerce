@@ -3,11 +3,13 @@ import { Router, type Request, type Response } from 'express'
 import type { z } from 'zod'
 import type { SignedInUser } from '../accounts/session.service.ts'
 import { Errors } from '../errors.ts'
+import { toNetwork } from '../shop/rateLimiter.ts'
 
 /** What a handler knows about its caller. */
 export interface Caller<A extends Access> {
   /** Null is only possible where visitors are allowed. */
   user: A extends 'public' ? SignedInUser | null : SignedInUser
+  /** For the limits. Of an IPv6 address it is only the network. */
   ip: string
   req: Request
   res: Response
@@ -33,7 +35,7 @@ export class ApiRouter {
         query: parse(endpoint.query, req.query),
         body: parse(endpoint.body, req.body ?? {}),
       } as HandlerInput<E>
-      const result = await handler(input, { user, ip: req.ip ?? '', req, res } as Caller<E['access']>)
+      const result = await handler(input, { user, ip: toNetwork(req.ip ?? ''), req, res } as Caller<E['access']>)
 
       // Answers depend on who asks, so no cache on the way may keep them.
       res.setHeader('Cache-Control', 'no-store')

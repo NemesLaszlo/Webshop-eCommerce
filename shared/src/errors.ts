@@ -41,6 +41,7 @@ export const ERROR_STATUS = {
 
   'payment.unavailable': 502,
   'payment.in_progress': 409,
+  'payment.amount_too_small': 409,
   'refund.too_high': 409,
 } as const satisfies Record<string, number>
 

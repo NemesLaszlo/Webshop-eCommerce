@@ -55,5 +55,8 @@ export type AdminUserDTO = z.infer<typeof adminUserDTO>
 export const queryUsersDTO = z.object({ ...pageQuery, search: searchQuery })
 export type QueryUsersDTO = z.infer<typeof queryUsersDTO>
 
-export const updateUserDTO = z.object({ role: z.enum(USER_ROLES), isBlocked: z.boolean() }).meta({ id: 'UpdateUserDTO' })
+/** Only what is sent changes, so that two admins who change different things do not undo each other's work. */
+export const updateUserDTO = z.object({ role: z.enum(USER_ROLES).optional(), isBlocked: z.boolean().optional() })
+  .refine(({ role, isBlocked }) => role !== undefined || isBlocked !== undefined, 'Send the role, or whether the account is blocked.')
+  .meta({ id: 'UpdateUserDTO' })
 export type UpdateUserDTO = z.infer<typeof updateUserDTO>

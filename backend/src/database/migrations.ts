@@ -1,3 +1,4 @@
+import { ObjectId } from 'mongodb'
 import type { Logger } from 'pino'
 import type { Database } from './database.ts'
 import { withLease } from './lease.ts'
@@ -12,6 +13,14 @@ interface Migration {
 /** The document disappears at the time in the field. */
 const EXPIRES = { expireAfterSeconds: 0 }
 const MONTH = 30 * 24 * 60 * 60
+
+/**
+ * Filters of indexes that leave out null. A query only uses such an index when its own condition is a part of the filter, which MongoDB
+ * recognizes for these, but not for `$type`. `indexes.test.ts` checks the queries.
+ */
+const HAS_DATE = { $lt: new Date('9999-12-31') }
+const HAS_TEXT = { $gt: '' }
+const HAS_ID = { $gt: new ObjectId('0'.repeat(24)) }
 
 /** Runs from the first to the last. A new one goes to the end. */
 const MIGRATIONS: Migration[] = [
@@ -43,7 +52,7 @@ const MIGRATIONS: Migration[] = [
         database.products.createIndex({ slug: 1 }, { unique: true }),
         database.products.createIndex({ isActive: 1, category: 1, price: 1 }),
         database.products.createIndex({ isActive: 1, createdAt: -1 }),
-        database.reviews.createIndex({ productId: 1, userId: 1 }, { unique: true, partialFilterExpression: { userId: { $type: 'objectId' } } }),
+        database.reviews.createIndex({ productId: 1, userId: 1 }, { unique: true, partialFilterExpression: { userId: HAS_ID } }),
         database.reviews.createIndex({ productId: 1, updatedAt: -1 }),
         database.reviews.createIndex({ userId: 1 }),
         database.orders.createIndex({ number: 1 }, { unique: true }),
@@ -52,10 +61,12 @@ const MIGRATIONS: Migration[] = [
         database.orders.createIndex({ status: 1, createdAt: -1 }),
         database.orders.createIndex({ createdAt: -1 }),
         database.orders.createIndex({ paidAt: 1 }),
-        database.orders.createIndex({ paymentIntentId: 1 }, { unique: true, partialFilterExpression: { paymentIntentId: { $type: 'string' } } }),
-        // Only the few orders that wait for something are in these two.
-        database.orders.createIndex({ reservedUntil: 1 }, { partialFilterExpression: { reservedUntil: { $type: 'date' } } }),
+        database.orders.createIndex({ paymentIntentId: 1 }, { unique: true, partialFilterExpression: { paymentIntentId: HAS_TEXT } }),
+        // Only the few orders that wait for something are in these four.
+        database.orders.createIndex({ reservedUntil: 1 }, { partialFilterExpression: { reservedUntil: HAS_DATE } }),
         database.orders.createIndex({ 'refunds.status': 1 }, { partialFilterExpression: { 'refunds.status': 'pending' } }),
+        database.orders.createIndex({ 'disputes.isOpen': 1 }, { partialFilterExpression: { 'disputes.isOpen': true } }),
+        database.orders.createIndex({ owedAmount: 1 }, { partialFilterExpression: { owedAmount: { $gt: 0 } } }),
         // An email that was given up holds an address and does not stay for good.
         database.mails.createIndex({ nextAttemptAt: 1 }, { expireAfterSeconds: MONTH }),
       ])

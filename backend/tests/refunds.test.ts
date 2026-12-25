@@ -73,6 +73,18 @@ describe('refunds', () => {
     expect((await shop.services.store.get(new ObjectId(order.id))).refunds).toMatchObject([{ status: 'succeeded', stripeRefundId: entry?.id }])
   })
 
+  it('takes the id of Stripe from its report when the answer to the refund was lost', async () => {
+    const { admin, order, intentId } = await paidOrder()
+    await admin.call(api.admin.refundOrder, { params: { id: order.id }, body: refund(1_000) })
+    await shop.database.orders.updateOne({ _id: new ObjectId(order.id) }, { $set: { 'refunds.0.status': 'pending', 'refunds.0.stripeRefundId': null } })
+    const [entry] = refundsAtStripe(intentId)
+    if (!entry) throw new Error('The refund is missing')
+    await shop.stripe.sendEvent(shop.url, 'refund.updated', entry)
+    const stored = await shop.services.store.get(new ObjectId(order.id))
+    expect(stored).toMatchObject({ refundedAmount: 1_000, refunds: [{ status: 'succeeded', stripeRefundId: entry.id }] })
+    expect(stored.refunds).toHaveLength(1)
+  })
+
   it('finishes a refund later when Stripe was down', async () => {
     const { admin, order } = await paidOrder()
     shop.stripe.isDown = true
@@ -122,6 +134,73 @@ describe('refunds', () => {
     const { admin, order } = await paidOrder()
     await shop.database.orders.updateOne({ _id: new ObjectId(order.id) }, { $set: { paymentIntentId: null } })
     expect((await admin.call(api.admin.refundOrder, { params: { id: order.id }, body: refund(100) })).error?.code).toBe('order.wrong_status')
+  })
+
+  it('is owed until it is repeated, and the overview counts it', async () => {
+    await using other = await TestShop.open()
+    const admin = await other.admin()
+    const paid = async () => {
+      const { order, intentId } = await other.placeOrder(await other.customer(), [{ productId: (await other.product({ price: 10_000 })).id, quantity: 1 }])
+      await other.pay(intentId)
+      return { id: order.id, intentId, send: (amount: number) => admin.call(api.admin.refundOrder, { params: { id: order.id }, body: refund(amount) }) }
+    }
+    const attention = async () => {
+      const { openDisputeCount, owedRefundCount } = (await admin.call(api.admin.overview, {})).data
+      const { items } = (await admin.call(api.admin.orders, { query: { needsAttention: 'true' } })).data
+      return { openDisputeCount, owedRefundCount, ids: items.map(({ id }) => id).sort() }
+    }
+    const [order, disputed] = [await paid(), await paid()]
+    await paid()
+    expect(await attention()).toEqual({ openDisputeCount: 0, owedRefundCount: 0, ids: [] })
+
+    // An older refund that arrived does not pay for a later one that failed.
+    await order.send(2_000)
+    other.stripe.refundRefusal = 'Your balance is too low.'
+    await order.send(1_000)
+    await order.send(1_000)
+    await order.send(400)
+    await other.stripe.sendEvent(other.url, 'charge.dispute.created', { id: 'dp_1', payment_intent: disputed.intentId, reason: 'fraudulent', status: 'needs_response' })
+    expect(await attention()).toEqual({ openDisputeCount: 1, owedRefundCount: 1, ids: [order.id, disputed.id].sort() })
+
+    other.stripe.refundRefusal = null
+    await order.send(600)
+    expect((await attention()).owedRefundCount).toBe(1)
+    await order.send(400)
+    await other.stripe.sendEvent(other.url, 'charge.dispute.closed', { id: 'dp_1', payment_intent: disputed.intentId, reason: 'fraudulent', status: 'won' })
+    expect(await attention()).toEqual({ openDisputeCount: 0, owedRefundCount: 0, ids: [] })
+  })
+
+  it('returns the goods when all the money went back before the shop heard of the payment', async () => {
+    const customer = await shop.customer()
+    const product = await shop.product({ stock: 5 })
+    const { order, intentId } = await shop.placeOrder(customer, [{ productId: product.id, quantity: 2 }])
+    shop.stripe.setIntent(intentId, 'succeeded')
+    await shop.stripe.sendEvent(shop.url, 'refund.created', refundInDashboard('re_first', order.totals.total, intentId))
+    expect(await shop.stockOf(product.id)).toBe(5)
+    await shop.pay(intentId)
+    expect(await shop.services.store.get(new ObjectId(order.id))).toMatchObject({
+      status: 'refunded', isRestocked: true, reservedUntil: null, refundedAmount: order.totals.total,
+    })
+    expect(await shop.stockOf(product.id)).toBe(5)
+  })
+
+  it('can be tried again when Stripe refused to return a late payment', async () => {
+    const customer = await shop.customer()
+    const admin = await shop.admin()
+    const { order, intentId } = await shop.placeOrder(customer, [{ productId: (await shop.product()).id, quantity: 1 }])
+    const { total } = order.totals
+    await customer.call(api.orders.cancel, { params: { id: order.id } })
+    const again = async (amount: number) => (await admin.call(api.admin.refundOrder, { params: { id: order.id }, body: refund(amount) }))
+    // Nothing was paid yet.
+    expect((await again(total)).error?.code).toBe('order.wrong_status')
+    shop.stripe.refundRefusal = 'Your balance is too low.'
+    await shop.pay(intentId)
+    shop.stripe.refundRefusal = null
+    expect((await again(total + 1)).error?.code).toBe('refund.too_high')
+    expect((await again(total - 1_000)).data).toMatchObject({ status: 'cancelled', refundedAmount: total - 1_000 })
+    expect((await again(total)).error?.code).toBe('refund.too_high')
+    expect((await again(1_000)).data).toMatchObject({ status: 'cancelled', refundedAmount: total })
+    expect(refundsAtStripe(intentId).map(({ amount }) => amount)).toEqual([total - 1_000, 1_000])
   })
 
   it('returns a payment that arrives for a cancelled order', async () => {

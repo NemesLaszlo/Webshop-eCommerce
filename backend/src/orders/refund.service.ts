@@ -10,7 +10,9 @@ import type { MailTemplates } from '../mail/templates.ts'
 import { addEvent, type OrderStore } from './order.store.ts'
 import { StripeRefusal, type StripeGateway } from './stripe.gateway.ts'
 
-const REFUNDABLE = ['paid', 'shipped', 'delivered']
+/** A cancelled order has a refund when its money came too late. If that refund failed, an admin can try it again. */
+const isRefundable = ({ status, refunds }: OrderDocument): boolean =>
+  ['paid', 'shipped', 'delivered'].includes(status) || (status === 'cancelled' && refunds.length > 0)
 
 /**
  * Pays money back. A refund is written down first and sent to Stripe afterwards, with its own id as the idempotency key. Whatever
@@ -37,7 +39,7 @@ export class RefundService {
     const order = await this.store.change(orderId, async (order, session) => {
       // The same request again, for example after the connection was lost.
       if (order.refunds.some((refund) => refund.id === input.refundId)) return false
-      if (!REFUNDABLE.includes(order.status)) throw Errors.orderWrongStatus()
+      if (!isRefundable(order)) throw Errors.orderWrongStatus()
       // As with the orders of the demo data. The refund could never be sent.
       if (!order.paymentIntentId) throw Errors.orderWrongStatus('This order has no payment at Stripe.')
       if (input.amount > order.totals.total - order.refundedAmount) throw Errors.refundTooHigh()
@@ -86,7 +88,7 @@ export class RefundService {
 
   private addRefund(order: OrderDocument, id: string, amount: number, reason: string, by: string | null): void {
     order.refunds.push({ id, stripeRefundId: null, amount, status: 'pending', reason, createdAt: new Date() })
-    order.refundedAmount += amount
+    countRefund(order, amount)
     addEvent(order, 'refundRequested', by, reason)
   }
 
@@ -137,19 +139,34 @@ export class RefundService {
       }
       if (status === 'failed') {
         order.refundedAmount -= refund.amount
+        order.owedAmount += refund.amount
         addEvent(order, 'refundFailed', null, note)
       }
+      const wasUnpaid = order.status === 'pendingPayment'
       updateRefundedStatus(order)
+      if (wasUnpaid && order.status === 'refunded') {
+        // The report of the refund was faster than the one of the payment. That one changes nothing any more, so the order ends here.
+        order.reservedUntil = null
+        order.isPaymentProcessing = false
+        order.isRestocked = true
+        await this.store.returnStock(order.lines, session)
+      }
     })
   }
 
   private addForeignRefund(order: OrderDocument, id: string, report: Stripe.Refund): OrderRefund {
     const refund: OrderRefund = { id, stripeRefundId: report.id, amount: report.amount, status: 'pending', reason: 'Made in the Stripe Dashboard', createdAt: new Date() }
     order.refunds.push(refund)
-    order.refundedAmount += refund.amount
+    countRefund(order, refund.amount)
     addEvent(order, 'refundRequested', null, refund.reason)
     return refund
   }
+}
+
+/** Nobody says whether a refund repeats one that failed. So what is still owed is paid first, and it is owed again when this one fails too. */
+function countRefund(order: OrderDocument, amount: number): void {
+  order.refundedAmount += amount
+  order.owedAmount = Math.max(0, order.owedAmount - amount)
 }
 
 /** An order is refunded when the whole amount arrived. When the bank sends a refund back, the order is again what it was. */

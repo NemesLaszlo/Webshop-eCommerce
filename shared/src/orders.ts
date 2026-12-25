@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { amountSchema, dateSchema, idSchema, MAX_AMOUNT, optionalText, pageQuery, searchQuery, text } from './common.ts'
+import { amountSchema, dateSchema, flagQuery, idSchema, MAX_AMOUNT, optionalText, pageQuery, searchQuery, text } from './common.ts'
 import { CURRENCIES } from './money.ts'
 
 /**
@@ -8,6 +8,13 @@ import { CURRENCIES } from './money.ts'
  */
 export const ORDER_STATUSES = ['pendingPayment', 'paid', 'shipped', 'delivered', 'cancelled', 'refunded'] as const
 export type OrderStatus = (typeof ORDER_STATUSES)[number]
+
+/**
+ * Why an order was cancelled: the customer did it, it was not paid in time, the same customer started another checkout, or the shop or
+ * Stripe did it.
+ */
+export const CANCEL_REASONS = ['customer', 'expired', 'newCheckout', 'shop'] as const
+export type CancelReason = (typeof CANCEL_REASONS)[number]
 
 export const REFUND_STATUSES = ['pending', 'succeeded', 'failed'] as const
 export type RefundStatus = (typeof REFUND_STATUSES)[number]
@@ -110,6 +117,9 @@ export const orderDTO = orderSummaryDTO.omit({ total: true }).extend({
   paidAt: dateSchema.nullable(),
   shipment: shipmentDTO.nullable(),
   deliveredAt: dateSchema.nullable(),
+  /** Both null unless the order was cancelled. */
+  cancelledAt: dateSchema.nullable(),
+  cancelReason: z.enum(CANCEL_REASONS).nullable(),
   refundedAmount: amountSchema,
 }).meta({ id: 'OrderDTO' })
 export type OrderDTO = z.infer<typeof orderDTO>
@@ -145,6 +155,7 @@ export const adminOrderDTO = orderDTO.extend({
   customer: z.object({ id: idSchema, name: z.string(), email: z.string() }),
   refunds: z.array(refundDTO),
   isRestocked: z.boolean(),
+  /** True while any dispute is open. One that is over is only in the events. */
   isDisputed: z.boolean(),
   paymentIntentId: z.string().nullable(),
   events: z.array(orderEventDTO),
@@ -159,6 +170,8 @@ export const queryAdminOrdersDTO = z.object({
   status: z.enum(ORDER_STATUSES).optional(),
   /** The number of the order, or a part of the customer's name or email address. */
   search: searchQuery,
+  /** The orders that the overview counts in `openDisputeCount` and `owedRefundCount`. */
+  needsAttention: flagQuery.optional(),
 })
 export type QueryAdminOrdersDTO = z.infer<typeof queryAdminOrdersDTO>
 
@@ -180,6 +193,10 @@ export const overviewDTO = z.object({
   revenue: z.int(),
   orderCount: z.int(),
   toShipCount: z.int(),
+  /** Orders with a dispute that is still open. One order can be in this number and in the next. */
+  openDisputeCount: z.int(),
+  /** Orders with a refund that failed and was not repeated, so that the customer still waits for the money. */
+  owedRefundCount: z.int(),
   lowStock: z.array(z.object({ id: idSchema, name: z.string(), stock: z.int() })),
   /** One entry for each of the last 30 days, the oldest first. */
   days: z.array(z.object({ day: z.iso.date(), revenue: z.int(), orderCount: z.int() })),

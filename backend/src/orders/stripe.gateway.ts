@@ -1,10 +1,26 @@
+import type { CancelReason } from '@webshop/shared'
 import Stripe from 'stripe'
 import type { Config } from '../config.ts'
 import type { OrderDocument } from '../database/documents.ts'
 import { Errors } from '../errors.ts'
 
+/** Sent along with a cancel, so that Stripe's report of it, which can be faster than our own write, tells why. */
+const STRIPE_REASONS = { customer: 'requested_by_customer', expired: 'abandoned', newCheckout: 'duplicate' } as const
+
+/** Null for a payment that was cancelled without one of our reasons, for example by Stripe itself. */
+export const cancelReasonOf = (intent: Stripe.PaymentIntent): CancelReason | null =>
+  (Object.keys(STRIPE_REASONS) as (keyof typeof STRIPE_REASONS)[]).find((reason) => STRIPE_REASONS[reason] === intent.cancellation_reason) ?? null
+
 /** Stripe said no, for a reason that does not go away by trying again. */
-export class StripeRefusal extends Error {}
+export class StripeRefusal extends Error {
+  /** Stripe's own code, such as `amount_too_small`. */
+  readonly code: string | undefined
+
+  constructor(error: Stripe.errors.StripeError) {
+    super(error.message, { cause: error })
+    this.code = error.code
+  }
+}
 
 /**
  * The only file that talks to Stripe. The version of its API is the one that this version of the `stripe` package was made for, so
@@ -32,9 +48,9 @@ export class StripeGateway {
    * Calling it again for the same order returns the same payment. Stripe forgets the key after 24 hours at the earliest, and an order
    * that has no payment yet can only get one for as long as its goods are held, which is much shorter.
    */
-  createIntent(order: OrderDocument): Promise<Stripe.PaymentIntent> {
+  async createIntent(order: OrderDocument): Promise<Stripe.PaymentIntent> {
     const { shippingAddress: address } = order
-    return this.call(() => this.stripe.paymentIntents.create({
+    const params: Stripe.PaymentIntentCreateParams = {
       amount: order.totals.total,
       currency: order.currency,
       // Which ways to pay are offered is set in the Stripe Dashboard and needs no new version of the shop.
@@ -47,17 +63,36 @@ export class StripeGateway {
           line1: address.line1, line2: address.line2, postal_code: address.postalCode, city: address.city, state: address.state, country: address.country,
         },
       },
-    }, { idempotencyKey: `order-${order._id.toHexString()}` }))
-  }
-
-  getIntent(id: string): Promise<Stripe.PaymentIntent> {
-    return this.call(() => this.stripe.paymentIntents.retrieve(id))
-  }
-
-  /** Returns the payment as it is afterwards. It is not cancelled when the customer was faster. */
-  async cancelIntent(id: string): Promise<Stripe.PaymentIntent> {
+    }
     try {
-      return await this.call(() => this.stripe.paymentIntents.cancel(id))
+      return await this.call(() => this.stripe.paymentIntents.create(params, { idempotencyKey: `order-${order._id.toHexString()}` }))
+    } catch (error) {
+      if (!(error instanceof StripeRefusal)) throw error
+      throw error.code === 'amount_too_small' ? Errors.amountTooSmall() : Errors.paymentUnavailable(error)
+    }
+  }
+
+  /**
+   * Null when Stripe says that it does not exist, as after the keys changed to those of another account. A key that is wrong or may not
+   * read payments, and everything that can pass, is `payment.unavailable` instead.
+   */
+  async getIntent(id: string): Promise<Stripe.PaymentIntent | null> {
+    try {
+      return await this.call(() => this.stripe.paymentIntents.retrieve(id))
+    } catch (error) {
+      if (!(error instanceof StripeRefusal)) throw error
+      if (error.code === 'resource_missing') return null
+      throw Errors.paymentUnavailable(error)
+    }
+  }
+
+  /**
+   * Returns the payment as it is afterwards. When the customer has paid already, it stays paid. A direct debit that the bank is working
+   * on is no obstacle for Stripe: it is cancelled as well, for as long as the bank allows it. So look at the payment before.
+   */
+  async cancelIntent(id: string, reason: CancelReason): Promise<Stripe.PaymentIntent | null> {
+    try {
+      return await this.call(() => this.stripe.paymentIntents.cancel(id, reason === 'shop' ? {} : { cancellation_reason: STRIPE_REASONS[reason] }))
     } catch (error) {
       if (error instanceof StripeRefusal) return this.getIntent(id)
       throw error
@@ -100,7 +135,7 @@ export class StripeGateway {
       return await request()
     } catch (error) {
       if (error instanceof Stripe.errors.StripeInvalidRequestError || error instanceof Stripe.errors.StripeCardError) {
-        throw new StripeRefusal(error.message, { cause: error })
+        throw new StripeRefusal(error)
       }
       // No connection, a limit, an error at Stripe, or a wrong key. The cause goes to the log.
       throw Errors.paymentUnavailable(error)

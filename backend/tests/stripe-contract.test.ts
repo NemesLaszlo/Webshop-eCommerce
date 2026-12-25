@@ -25,8 +25,9 @@ describe.skipIf(!mockUrl)('stripe-mock', () => {
   it('accepts every request that the shop sends', async () => {
     const gateway = createGateway('sk_test_123', mockUrl)
     expect((await gateway.createIntent(order())).object).toBe('payment_intent')
-    expect((await gateway.getIntent('pi_1')).object).toBe('payment_intent')
-    expect((await gateway.cancelIntent('pi_1')).object).toBe('payment_intent')
+    expect((await gateway.getIntent('pi_1'))?.object).toBe('payment_intent')
+    expect((await gateway.cancelIntent('pi_1', 'customer'))?.object).toBe('payment_intent')
+    expect((await gateway.cancelIntent('pi_1', 'shop'))?.object).toBe('payment_intent')
     expect((await gateway.createRefund('pi_1', crypto.randomUUID(), 100)).object).toBe('refund')
     expect((await gateway.getRefund('re_1')).object).toBe('refund')
     expect(await gateway.findRefund('pi_1', crypto.randomUUID())).toBeNull()
@@ -48,7 +49,7 @@ describe.skipIf(!testKey)('a Stripe test account', { timeout: 60_000 }, () => {
     await pay(intent.id, 'pm_card_visa')
     expect(await gateway.getIntent(intent.id)).toMatchObject({ status: 'succeeded', amount_received: 5_990 })
     // Too late to cancel: the answer is the payment as it is.
-    expect((await gateway.cancelIntent(intent.id)).status).toBe('succeeded')
+    expect((await gateway.cancelIntent(intent.id, 'expired'))?.status).toBe('succeeded')
 
     const refundId = crypto.randomUUID()
     const first = await gateway.createRefund(intent.id, refundId, 1_000)
@@ -73,7 +74,12 @@ describe.skipIf(!testKey)('a Stripe test account', { timeout: 60_000 }, () => {
 
   it('cancels a payment, and doing it twice is fine', async () => {
     const intent = await gateway.createIntent(order())
-    expect((await gateway.cancelIntent(intent.id)).status).toBe('canceled')
-    expect((await gateway.cancelIntent(intent.id)).status).toBe('canceled')
+    expect(await gateway.cancelIntent(intent.id, 'expired')).toMatchObject({ status: 'canceled', cancellation_reason: 'abandoned' })
+    expect((await gateway.cancelIntent(intent.id, 'expired'))?.status).toBe('canceled')
+  })
+
+  it('knows a payment that does not exist and one that is too small', async () => {
+    expect(await gateway.getIntent('pi_that_does_not_exist')).toBeNull()
+    await expect(gateway.createIntent({ ...order(), totals: { items: 1, shipping: 0, tax: 0, total: 1 } })).rejects.toMatchObject({ code: 'payment.amount_too_small' })
   })
 })

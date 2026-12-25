@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { amountSchema, dateSchema, flagQuery, idSchema, optionalText, pageQuery, searchQuery, text } from './common.ts'
+import { amountSchema, dateSchema, flagQuery, idSchema, longText, pageQuery, searchQuery, text } from './common.ts'
 
 export const PRODUCT_ORDERS = ['newest', 'priceAscending', 'priceDescending', 'rating', 'name'] as const
 export type ProductOrder = (typeof PRODUCT_ORDERS)[number]
@@ -60,7 +60,7 @@ export const saveProductDTO = z.object({
   slug: slugSchema,
   brand: text(60),
   category: text(60),
-  description: optionalText(5_000),
+  description: longText(5_000),
   price: amountSchema.min(1, 'The price must be more than zero.'),
   imageIds: z.array(idSchema).max(MAX_IMAGES_PER_PRODUCT).refine((ids) => new Set(ids).size === ids.length, 'Every picture may appear only once.'),
   /** Only active products are shown and sold. */
@@ -79,6 +79,8 @@ export type UpdateProductDTO = z.infer<typeof updateProductDTO>
 
 /** The stock changes by a difference, because orders change it at the same time. */
 export const adjustStockDTO = z.object({
+  /** Made by the client, so that sending the same change twice counts it once. */
+  adjustmentId: z.uuid(),
   change: z.int().min(-1_000_000).max(1_000_000).refine((change) => change !== 0, 'The change must not be zero.'),
 }).meta({ id: 'AdjustStockDTO' })
 export type AdjustStockDTO = z.infer<typeof adjustStockDTO>
@@ -91,7 +93,7 @@ export const adminProductDTO = productDTO.extend({
 }).meta({ id: 'AdminProductDTO' })
 export type AdminProductDTO = z.infer<typeof adminProductDTO>
 
-export const queryAdminProductsDTO = z.object({ ...pageQuery, search: searchQuery, lowStock: flagQuery.optional() })
+export const queryAdminProductsDTO = z.object({ ...pageQuery, search: searchQuery, lowStock: flagQuery.optional(), isActive: flagQuery.optional() })
 export type QueryAdminProductsDTO = z.infer<typeof queryAdminProductsDTO>
 
 export const imageDTO = z.object({ id: idSchema }).meta({ id: 'ImageDTO' })
@@ -106,7 +108,7 @@ export const reviewDTO = z.object({
 }).meta({ id: 'ReviewDTO' })
 export type ReviewDTO = z.infer<typeof reviewDTO>
 
-export const saveReviewDTO = z.object({ rating: z.int().min(1, 'Choose 1 to 5 stars.').max(5), comment: optionalText(2_000) }).meta({ id: 'SaveReviewDTO' })
+export const saveReviewDTO = z.object({ rating: z.int().min(1, 'Choose 1 to 5 stars.').max(5), comment: longText(2_000) }).meta({ id: 'SaveReviewDTO' })
 export type SaveReviewDTO = z.infer<typeof saveReviewDTO>
 
 export const ownReviewDTO = z.object({

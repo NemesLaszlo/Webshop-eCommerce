@@ -1,7 +1,7 @@
 import { api } from '@webshop/shared'
 import { ObjectId } from 'mongodb'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { ADDRESS, TestShop } from './support/shop.ts'
+import { ADDRESS, PASSWORD, TestShop } from './support/shop.ts'
 
 let shop: TestShop
 beforeAll(async () => {
@@ -9,7 +9,7 @@ beforeAll(async () => {
 })
 afterAll(() => shop[Symbol.asyncDispose]())
 beforeEach(() => {
-  Object.assign(shop.stripe, { isDown: false, refundStatus: 'succeeded', refundRefusal: null, beforeAnswer: null })
+  Object.assign(shop.stripe, { isDown: false, downStatus: 500, refundStatus: 'succeeded', refundRefusal: null, beforeAnswer: null })
 })
 
 const statusOf = async (id: string) => (await shop.services.store.get(new ObjectId(id))).status
@@ -76,6 +76,44 @@ describe('paying', () => {
     expect((await customer.call(api.orders.get, { params: { id: order.id } })).data).toMatchObject({ status: 'paid', paymentError: null })
   })
 
+  it('can be tried again when the bank refuses a debit after days of work', async () => {
+    const customer = await shop.customer()
+    const { order, intentId } = await shop.placeOrder(customer, [{ productId: (await shop.product()).id, quantity: 1 }])
+    const params = { id: order.id }
+    await shop.stripe.sendEvent(shop.url, 'payment_intent.processing', shop.stripe.setIntent(intentId, 'processing'))
+    expect((await customer.call(api.orders.startPayment, { params })).error?.code).toBe('payment.in_progress')
+    await shop.stripe.sendEvent(shop.url, 'payment_intent.payment_failed', shop.stripe.setIntent(intentId, 'requires_payment_method', 'The account is empty.'))
+    const { data } = await customer.call(api.orders.get, { params })
+    expect(data).toMatchObject({ status: 'pendingPayment', isPaymentProcessing: false, paymentError: 'The account is empty.' })
+    expect((await customer.call(api.orders.startPayment, { params })).status).toBe(200)
+    await shop.pay(intentId)
+    expect(await statusOf(order.id)).toBe('paid')
+  })
+
+  it('says that a total is too small for Stripe, and frees the goods', async () => {
+    await using other = await TestShop.open({ SHOP_SHIPPING_FEE: '0' })
+    const customer = await other.customer()
+    const product = await other.product({ price: 10 })
+    const { data: order } = await customer.call(api.orders.create, {
+      body: { checkoutId: crypto.randomUUID(), items: [{ productId: product.id, quantity: 1 }], shippingAddress: ADDRESS, expectedTotal: 10 },
+    })
+    const { status, error } = await customer.call(api.orders.startPayment, { params: { id: order.id } })
+    expect([status, error?.code]).toEqual([409, 'payment.amount_too_small'])
+    expect((await customer.call(api.orders.get, { params: { id: order.id } })).data).toMatchObject({ status: 'cancelled', cancelReason: 'shop' })
+    expect(await other.stockOf(product.id)).toBe(10)
+  })
+
+  it('asks Stripe at most 60 times a minute for one customer', async () => {
+    const customer = await shop.customer()
+    const { order } = await shop.placeOrder(customer, [{ productId: (await shop.product()).id, quantity: 1 }])
+    const params = { id: order.id }
+    await shop.database.limits.updateMany({}, { $set: { count: 60 } })
+    for (const endpoint of [api.orders.startPayment, api.orders.refreshPayment, api.orders.cancel]) {
+      expect((await customer.call(endpoint, { params })).error?.code).toBe('generic.too_many_requests')
+    }
+    expect((await (await shop.customer()).call(api.orders.refreshPayment, { params })).error?.code).toBe('order.not_found')
+  })
+
   it('opens one payment for an order, even when asked twice at once', async () => {
     const customer = await shop.customer()
     const product = await shop.product()
@@ -128,14 +166,37 @@ describe('the webhook', () => {
     expect(await shop.stripe.sendEvent(shop.url, 'payment_intent.succeeded', { id: 'pi_other', metadata: {} })).toBe(200)
   })
 
+  it('keeps an order marked while any of its disputes is open', async () => {
+    const customer = await shop.customer()
+    const admin = await shop.admin()
+    const { order, intentId } = await shop.placeOrder(customer, [{ productId: (await shop.product()).id, quantity: 1 }])
+    await shop.pay(intentId)
+    const report = async (what: 'created' | 'closed', id: string, status: string) => {
+      await shop.stripe.sendEvent(shop.url, `charge.dispute.${what}`, { id, payment_intent: intentId, reason: 'fraudulent', status })
+      return (await admin.call(api.admin.order, { params: { id: order.id } })).data.isDisputed
+    }
+    expect(await report('created', 'dp_first', 'needs_response')).toBe(true)
+    expect(await report('created', 'dp_second', 'needs_response')).toBe(true)
+    expect(await report('closed', 'dp_first', 'won')).toBe(true)
+    expect(await report('closed', 'dp_second', 'lost')).toBe(false)
+    // The end is reported before the start.
+    expect(await report('closed', 'dp_third', 'won')).toBe(false)
+    expect(await report('created', 'dp_third', 'needs_response')).toBe(false)
+    expect(await report('created', 'dp_second', 'needs_response')).toBe(false)
+    const { events } = await shop.services.store.get(new ObjectId(order.id))
+    expect(events.slice(2).map(({ type, note }) => [type, note])).toEqual([
+      ['disputeOpened', 'fraudulent'], ['disputeOpened', 'fraudulent'], ['disputeClosed', 'won'], ['disputeClosed', 'lost'], ['disputeClosed', 'won'],
+    ])
+  })
+
   it('marks an order with a dispute', async () => {
     const customer = await shop.customer()
     const { order, intentId } = await shop.placeOrder(customer, [{ productId: (await shop.product()).id, quantity: 1 }])
     await shop.pay(intentId)
     await shop.stripe.sendEvent(shop.url, 'charge.dispute.created', { id: 'dp_1', payment_intent: intentId, reason: 'fraudulent', status: 'needs_response' })
-    expect((await shop.services.store.get(new ObjectId(order.id))).isDisputed).toBe(true)
+    expect((await shop.services.store.get(new ObjectId(order.id))).disputes).toEqual([{ id: 'dp_1', isOpen: true }])
     await shop.stripe.sendEvent(shop.url, 'charge.dispute.closed', { id: 'dp_1', payment_intent: intentId, reason: 'fraudulent', status: 'won' })
-    expect((await shop.services.store.get(new ObjectId(order.id))).isDisputed).toBe(false)
+    expect((await shop.services.store.get(new ObjectId(order.id))).disputes).toEqual([{ id: 'dp_1', isOpen: false }])
   })
 })
 
@@ -147,7 +208,9 @@ describe('an order that is not paid', () => {
     expect(await shop.stockOf(product.id)).toBe(0)
     await expire(order.id)
     await shop.services.payments.closeExpired()
-    expect(await statusOf(order.id)).toBe('cancelled')
+    const { data } = await customer.call(api.orders.get, { params: { id: order.id } })
+    expect(data).toMatchObject({ status: 'cancelled', cancelReason: 'expired' })
+    expect(Date.parse(data.cancelledAt ?? '')).toBeGreaterThan(Date.now() - 10_000)
     expect(await shop.stockOf(product.id)).toBe(3)
     expect(shop.stripe.intents.get(intentId)?.status).toBe('canceled')
     expect(await shop.mailsTo(customer.email)).toEqual([`Your order ${order.number} was cancelled – Webshop`])
@@ -174,6 +237,75 @@ describe('an order that is not paid', () => {
     expect(data).toMatchObject({ status: 'pendingPayment', isPaymentProcessing: true })
     expect(Date.parse(data.reservedUntil ?? '')).toBeGreaterThan(Date.now())
     expect((await customer.call(api.orders.cancel, { params: { id: order.id } })).error?.code).toBe('payment.in_progress')
+    // Stripe would have cancelled the debit, although the customer agreed to it.
+    expect(shop.stripe.intents.get(intentId)?.status).toBe('processing')
+  })
+
+  it('is not cancelled by a new checkout or the end of the account while the bank works on it, even if nobody told the shop', async () => {
+    const customer = await shop.customer()
+    const items = [{ productId: (await shop.product()).id, quantity: 1 }]
+    const { order, intentId } = await shop.placeOrder(customer, items)
+    shop.stripe.setIntent(intentId, 'processing')
+    const second = await shop.placeOrder(customer, items)
+    expect((await customer.call(api.account.delete, { body: { password: PASSWORD } })).error?.code).toBe('payment.in_progress')
+    expect(shop.stripe.intents.get(intentId)?.status).toBe('processing')
+    expect([await statusOf(order.id), await statusOf(second.order.id)]).toEqual(['pendingPayment', 'pendingPayment'])
+    expect((await customer.call(api.account.session, {})).data.user).not.toBeNull()
+  })
+
+  it('is closed when Stripe does not know its payment, and stands in nobody\'s way', async () => {
+    const customer = await shop.customer()
+    const product = await shop.product({ stock: 1 })
+    const items = [{ productId: product.id, quantity: 1 }]
+    const lost = await shop.placeOrder(customer, items)
+    shop.stripe.intents.delete(lost.intentId)
+    const second = await shop.placeOrder(customer, items)
+    expect(await statusOf(lost.order.id)).toBe('cancelled')
+    shop.stripe.intents.delete(second.intentId)
+    expect((await customer.call(api.orders.startPayment, { params: { id: second.order.id } })).error?.code).toBe('order.wrong_status')
+    const third = await shop.placeOrder(customer, items)
+    shop.stripe.intents.delete(third.intentId)
+    expect((await customer.call(api.orders.refreshPayment, { params: { id: third.order.id } })).data).toMatchObject({ status: 'cancelled', cancelReason: 'shop' })
+    const fourth = await shop.placeOrder(customer, items)
+    shop.stripe.intents.delete(fourth.intentId)
+    await expire(fourth.order.id)
+    await shop.services.payments.closeExpired()
+    expect(await statusOf(fourth.order.id)).toBe('cancelled')
+    expect(await shop.stockOf(product.id)).toBe(1)
+  })
+
+  it.each([400, 401, 403, 429, 500])('is not taken for one without a payment when Stripe answers %i', async (downStatus) => {
+    const customer = await shop.customer()
+    const { order } = await shop.placeOrder(customer, [{ productId: (await shop.product()).id, quantity: 1 }])
+    await expire(order.id)
+    Object.assign(shop.stripe, { isDown: true, downStatus })
+    await shop.services.payments.closeExpired()
+    expect((await customer.call(api.orders.refreshPayment, { params: { id: order.id } })).error?.code).toBe('payment.unavailable')
+    expect(await statusOf(order.id)).toBe('pendingPayment')
+  })
+
+  it('still sends its email when the server stopped after the cancel at Stripe', async () => {
+    const customer = await shop.customer()
+    const { order, intentId } = await shop.placeOrder(customer, [{ productId: (await shop.product()).id, quantity: 1 }])
+    await expire(order.id)
+    await shop.stripe.sendEvent(shop.url, 'payment_intent.canceled', shop.stripe.setIntent(intentId, 'canceled'))
+    expect(await statusOf(order.id)).toBe('cancelled')
+    expect(await shop.mailsTo(customer.email)).toEqual([`Your order ${order.number} was cancelled – Webshop`])
+  })
+
+  it.each(['customer', 'newCheckout'] as const)('knows that the reason was %s when the report of Stripe is faster', async (reason) => {
+    const customer = await shop.customer()
+    const items = [{ productId: (await shop.product()).id, quantity: 1 }]
+    const { order, intentId } = await shop.placeOrder(customer, items)
+    shop.stripe.beforeAnswer = async (request) => {
+      if (request !== `POST /v1/payment_intents/${intentId}/cancel`) return
+      shop.stripe.beforeAnswer = null
+      await shop.stripe.sendEvent(shop.url, 'payment_intent.canceled', shop.stripe.intents.get(intentId) ?? {})
+    }
+    if (reason === 'customer') await customer.call(api.orders.cancel, { params: { id: order.id } })
+    else await shop.placeOrder(customer, items)
+    expect((await customer.call(api.orders.get, { params: { id: order.id } })).data).toMatchObject({ status: 'cancelled', cancelReason: reason })
+    expect(await shop.mailsTo(customer.email)).toEqual([])
   })
 
   it('stays as it is while Stripe is down, and is closed later', async () => {

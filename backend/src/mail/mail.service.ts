@@ -44,7 +44,11 @@ export class MailService {
         await this.database.mails.updateOne(
           { _id: mail._id }, { $set: { attempts, nextAttemptAt: new Date(Date.now() + 2 ** (attempts - 1) * 60_000) } },
         )
-        this.log.warn({ err: error, mailId: mail._id, attempts }, attempts < MAX_ATTEMPTS ? 'An email could not be sent and is tried again' : 'An email could not be sent and is given up')
+        // Not the error itself: its message and the answer of the mail server hold the address of the recipient.
+        const { code, responseCode, command } = error as { code?: unknown; responseCode?: unknown; command?: unknown }
+        const details = { mailId: mail._id, attempts, code, responseCode, command }
+        if (attempts < MAX_ATTEMPTS) this.log.warn(details, 'An email could not be sent and is tried again')
+        else this.log.error(details, 'An email could not be sent and is given up')
       }
     }
   }

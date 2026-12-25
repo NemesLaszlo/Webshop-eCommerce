@@ -7,10 +7,15 @@ export const amountSchema = z.int().min(0).max(MAX_AMOUNT)
 /** Dates travel as ISO 8601 text in UTC. */
 export const dateSchema = z.iso.datetime()
 
-/** A text field: spaces around it are cut, and it must not be empty. */
-export const text = (max: number) => z.string().trim().min(1, 'This field is needed.').max(max, `At most ${max} characters.`)
-/** A text field that may stay empty. */
-export const optionalText = (max: number) => z.string().trim().max(max, `At most ${max} characters.`).default('')
+/** With a line break in it, a name could look like a paragraph of the shop in an email or on a parcel label. */
+const line = (max: number) => z.string().trim().max(max, `At most ${max} characters.`).regex(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u, 'Only one line, without control characters.')
+
+/** A text field with one line: spaces around it are cut, and it must not be empty. */
+export const text = (max: number) => line(max).min(1, 'This field is needed.')
+/** A text field with one line that may stay empty. */
+export const optionalText = (max: number) => line(max).default('')
+/** A text with as many lines as its author likes. It may stay empty. */
+export const longText = (max: number) => z.string().trim().max(max, `At most ${max} characters.`).default('')
 
 /** Query parameters are text, so numbers and yes or no are converted. */
 export const pageQuery = {

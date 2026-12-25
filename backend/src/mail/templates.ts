@@ -7,7 +7,11 @@ export interface MailContent {
   text: string
 }
 
-/** Plain text on purpose: it is readable everywhere, and names of customers and products cannot break out of it. */
+/**
+ * Plain text on purpose: it is readable everywhere, and names of customers and products cannot break out of it. Anybody can make an
+ * account with the address of somebody else and choose a name such as "You won, see example.com". So a name is only in emails about an
+ * order that was paid.
+ */
 export class MailTemplates {
   private readonly config: Config
 
@@ -46,23 +50,23 @@ export class MailTemplates {
   }
 
   orderExpired(order: OrderDocument): MailContent {
-    return this.build(`Your order ${order.number} was cancelled`, order.customer.name, [
+    return this.build(`Your order ${order.number} was cancelled`, null, [
       'We did not receive a payment in time, so we cancelled the order. You were not charged. You can order again whenever you like.',
       this.orderLink(order),
     ])
   }
 
-  passwordReset(name: string, token: string): MailContent {
+  passwordReset(token: string): MailContent {
     // Behind the #, the token is not sent to any server and does not get into a log.
-    return this.build('Set a new password', name, [
+    return this.build('Set a new password', null, [
       'Open this link within one hour to set a new password:',
       new URL(`/reset-password#${token}`, this.config.publicUrl).href,
       'If you did not ask for it, you can ignore this email. Your password stays as it is.',
     ])
   }
 
-  accountChanged(name: string, what: string): MailContent {
-    return this.build('Your account was changed', name, [
+  accountChanged(what: string): MailContent {
+    return this.build('Your account was changed', null, [
       `${what} If this was not you, set a new password right away:`,
       new URL('/forgot-password', this.config.publicUrl).href,
     ])
@@ -72,8 +76,8 @@ export class MailTemplates {
     return `Your order: ${new URL(`/orders/${order._id.toHexString()}`, this.config.publicUrl).href}`
   }
 
-  private build(subject: string, name: string, paragraphs: string[]): MailContent {
+  private build(subject: string, name: string | null, paragraphs: string[]): MailContent {
     // A line break in a subject could add headers to the email.
-    return { subject: `${subject} – ${this.config.shop.name}`.replace(/\s+/g, ' '), text: [`Hello ${name},`, ...paragraphs, this.config.shop.name].join('\n\n') }
+    return { subject: `${subject} – ${this.config.shop.name}`.replace(/\s+/g, ' '), text: [name ? `Hello ${name},` : 'Hello,', ...paragraphs, this.config.shop.name].join('\n\n') }
   }
 }

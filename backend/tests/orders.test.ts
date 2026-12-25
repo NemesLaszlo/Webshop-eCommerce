@@ -103,7 +103,8 @@ describe('placing an order', () => {
     const product = await shop.product({ stock: 1 })
     const first = await shop.placeOrder(customer, [{ productId: product.id, quantity: 1 }])
     const second = await shop.placeOrder(customer, [{ productId: product.id, quantity: 1 }])
-    expect((await customer.call(api.orders.get, { params: { id: first.order.id } })).data.status).toBe('cancelled')
+    expect((await customer.call(api.orders.get, { params: { id: first.order.id } })).data).toMatchObject({ status: 'cancelled', cancelReason: 'newCheckout' })
+    expect(second.order).toMatchObject({ cancelledAt: null, cancelReason: null })
     expect(second.order.status).toBe('pendingPayment')
     expect(await shop.stockOf(product.id)).toBe(0)
   })
@@ -183,6 +184,17 @@ describe('the way of the parcel', () => {
     expect(data.status).toBe('delivered')
     expect(data.events.map((event) => [event.type, event.by])).toEqual([['created', 'Anna Kiss'], ['paid', null], ['shipped', 'Béla'], ['delivered', 'Béla']])
     expect(await shop.mailsTo(customer.email)).toHaveLength(2)
+  })
+
+  it('does not begin when the goods are back in the stock', async () => {
+    await using other = await TestShop.open()
+    const admin = await other.admin()
+    const { order, intentId } = await other.placeOrder(await other.customer(), [{ productId: (await other.product()).id, quantity: 1 }])
+    await other.pay(intentId)
+    const params = { id: order.id }
+    await admin.call(api.admin.refundOrder, { params, body: { refundId: crypto.randomUUID(), amount: 1_000, reason: 'Changed their mind', restock: true } })
+    expect((await admin.call(api.admin.shipOrder, { params, body: { carrier: 'GLS' } })).error?.code).toBe('order.wrong_status')
+    expect((await admin.call(api.admin.overview, {})).data.toShipCount).toBe(0)
   })
 
   it('is found by the number and by the customer', async () => {

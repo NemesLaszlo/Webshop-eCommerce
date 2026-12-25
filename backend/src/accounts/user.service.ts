@@ -23,11 +23,11 @@ export class UserService {
     return findPage(this.database.users, filter, { createdAt: -1, _id: -1 }, input, toAdminUserDTO)
   }
 
-  async update(id: ObjectId, input: UpdateUserDTO): Promise<AdminUserDTO> {
+  async update(id: ObjectId, { role, isBlocked }: UpdateUserDTO): Promise<AdminUserDTO> {
     return this.database.transaction(async (session) => {
-      if (input.role !== 'admin' || input.isBlocked) await this.keepAnAdmin(id, session)
+      if (role === 'customer' || isBlocked) await this.keepAnAdmin(id, session)
       const user = await this.database.users.findOneAndUpdate(
-        { _id: id }, { $set: { role: input.role, isBlocked: input.isBlocked } }, { session, returnDocument: 'after' },
+        { _id: id }, { $set: { ...(role && { role }), ...(isBlocked !== undefined && { isBlocked }) } }, { session, returnDocument: 'after' },
       )
       if (!user) throw Errors.notFound()
       if (user.isBlocked) await this.sessions.signOutEverywhere(id, session)

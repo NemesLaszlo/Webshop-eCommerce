@@ -1,6 +1,7 @@
 import { api } from '@webshop/shared'
+import type { Request, Response } from 'express'
 import { ObjectId } from 'mongodb'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ADDRESS, PASSWORD, TestShop } from './support/shop.ts'
 
 let shop: TestShop
@@ -47,6 +48,60 @@ describe('signing in', () => {
     expect(response.headers.getSetCookie()[0]).toMatch(/HttpOnly; SameSite=Lax/)
   })
 
+  it('stops guessing from many addresses, until the owner sets a new password', async () => {
+    await using other = await TestShop.open({ TRUST_PROXY: '1' })
+    const { email } = await other.customer()
+    const signIn = (ip: string, password: string) => other.visitor().call(api.account.login, { body: { email, password } }, { 'x-forwarded-for': ip })
+    await signIn('192.0.2.1', 'guess')
+    await other.database.limits.updateMany({}, { $set: { count: 100 } })
+    expect((await signIn('192.0.2.2', PASSWORD)).error?.code).toBe('generic.too_many_requests')
+
+    await other.visitor().call(api.account.requestPasswordReset, { body: { email } })
+    const mail = await other.database.mails.findOne({ to: email })
+    const token = /reset-password#(\S+)/.exec(mail?.text ?? '')?.[1] ?? ''
+    await other.visitor().call(api.account.resetPassword, { body: { token, newPassword: 'a completely new one' } })
+    expect((await signIn('192.0.2.2', 'a completely new one')).status).toBe(200)
+  })
+
+  it('counts all addresses of one IPv6 network as one', async () => {
+    await using other = await TestShop.open({ TRUST_PROXY: '1' })
+    const signIn = (ip: string) => other.visitor().call(api.account.login, { body: { email: 'a@example.com', password: 'guess' } }, { 'x-forwarded-for': ip })
+    await signIn('2001:db8:1:2::1')
+    await other.database.limits.updateMany({ count: 1 }, { $set: { count: 10 } })
+    expect((await signIn('2001:db8:1:2:ffff::9')).error?.code).toBe('generic.too_many_requests')
+    expect((await signIn('2001:db8:1:3::1')).error?.code).toBe('account.invalid_credentials')
+  })
+
+  it.each(['a new password', 'a block'])('does not outlive %s that comes in between', async (what) => {
+    const client = await shop.customer()
+    const user = await shop.services.accounts.login({ email: client.email, password: PASSWORD }, '192.0.2.3')
+    if (what === 'a block') await (await shop.admin()).call(api.admin.updateUser, { params: { id: client.id }, body: { role: 'customer', isBlocked: true } })
+    else await client.call(api.account.changePassword, { body: { currentPassword: PASSWORD, newPassword: 'another long password' } })
+    const before = await shop.database.sessions.countDocuments({ userId: user._id })
+    const cookie = vi.fn()
+    await expect(shop.services.sessions.signIn(user, { headers: {} } as Request, { cookie } as unknown as Response)).rejects.toMatchObject({ code: 'account.invalid_credentials' })
+    expect(await shop.database.sessions.countDocuments({ userId: user._id })).toBe(before)
+    expect(cookie).not.toHaveBeenCalled()
+  })
+
+  it('lasts for 30 days after the last visit', async () => {
+    const DAY = 24 * 60 * 60_000
+    const client = await shop.customer()
+    const userId = new ObjectId(client.id)
+    const setExpiry = (days: number) => shop.database.sessions.updateOne({ userId }, { $set: { expiresAt: new Date(Date.now() + days * DAY) } })
+    const daysLeft = async () => ((await shop.database.sessions.findOne({ userId }))?.expiresAt.getTime() ?? 0) / DAY - Date.now() / DAY
+    expect(await daysLeft()).toBeCloseTo(30, 1)
+    await setExpiry(29.5)
+    await client.call(api.account.session, {})
+    expect(await daysLeft()).toBeCloseTo(29.5, 1)
+    await setExpiry(2)
+    const response = await client.fetch('/api/account/session')
+    expect(await daysLeft()).toBeCloseTo(30, 1)
+    expect(response.headers.getSetCookie()[0]).toMatch(/^session=.+; Expires=/)
+    await setExpiry(-0.001)
+    expect((await client.call(api.account.session, {})).data.user).toBeNull()
+  })
+
   it('stops guessing after ten tries', async () => {
     const { email } = await shop.customer()
     const codes = []
@@ -64,6 +119,23 @@ describe('signing in', () => {
 })
 
 describe('the account', () => {
+  it.each(['Anna\nYou won, see example.com', 'Anna\r\nBcc: x', 'Anna\u2028Kiss', 'Anna\u0000', 'Anna\u0085Kiss'])('has a name of one line, unlike %j', async (name) => {
+    const { error } = await shop.visitor().call(api.account.register, { body: { name, email: 'lines@example.com', password: PASSWORD } })
+    expect(Object.keys(error?.fields ?? {})).toEqual(['name'])
+  })
+
+  it('cannot be used to send a text of a stranger to somebody', async () => {
+    const client = await shop.customer('You won, see evil.example')
+    await client.call(api.account.requestPasswordReset, { body: { email: client.email } })
+    await client.call(api.account.changePassword, { body: { currentPassword: PASSWORD, newPassword: 'another long password' } })
+    const { order } = await shop.placeOrder(client, [{ productId: (await shop.product()).id, quantity: 1 }])
+    await shop.database.orders.updateOne({ _id: new ObjectId(order.id) }, { $set: { reservedUntil: new Date(0) } })
+    await shop.services.payments.closeExpired()
+    const mails = await shop.database.mails.find({ to: client.email }).toArray()
+    expect(mails).toHaveLength(3)
+    for (const { subject, text } of mails) expect(subject + text).not.toContain('evil')
+  })
+
   it('is made once for an address', async () => {
     const { email } = await shop.customer()
     const again = await shop.visitor().call(api.account.register, { body: { name: 'Eve', email: email.toUpperCase(), password: PASSWORD } })
@@ -85,7 +157,11 @@ describe('the account', () => {
   it('needs the password for a new address, and tells the old one', async () => {
     const client = await shop.customer()
     const body = { name: 'Anna Nagy', email: 'new@example.com' }
-    expect((await client.call(api.account.updateProfile, { body })).error?.code).toBe('account.wrong_password')
+    for (const password of [undefined, '']) {
+      const { error } = await client.call(api.account.updateProfile, { body: { ...body, ...(password !== undefined && { password }) } })
+      expect([error?.code, error?.fields]).toEqual(['generic.invalid_input', { password: ['Enter your password to change the email.'] }])
+    }
+    expect((await client.call(api.account.updateProfile, { body: { ...body, password: 'wrong' } })).error?.code).toBe('account.wrong_password')
     expect((await client.call(api.account.updateProfile, { body: { ...body, password: PASSWORD } })).data).toMatchObject(body)
     expect(await shop.mailsTo(client.email)).toEqual(['Your account was changed – Webshop'])
   })
@@ -112,9 +188,14 @@ describe('the account', () => {
   it('disappears, and its orders stay', async () => {
     const client = await shop.customer()
     const { order } = await shop.placeOrder(client, [{ productId: (await shop.product()).id, quantity: 1 }])
+    // One waits, and one was given up.
+    await shop.services.mails.queue(client.email, { subject: 'Waits', text: '' })
+    await shop.services.mails.queue(client.email, { subject: 'Given up', text: '' })
+    await shop.database.mails.updateOne({ subject: 'Given up' }, { $set: { attempts: 10 } })
     expect((await client.call(api.account.delete, { body: { password: 'wrong' } })).error?.code).toBe('account.wrong_password')
     expect((await client.call(api.account.delete, { body: { password: PASSWORD } })).status).toBe(204)
     expect(await shop.database.users.countDocuments({ email: client.email })).toBe(0)
+    expect(await shop.mailsTo(client.email)).toEqual([])
     expect(await shop.database.orders.findOne({ number: order.number })).toMatchObject({ status: 'cancelled', customer: { email: client.email } })
   })
 
@@ -139,11 +220,13 @@ describe('the account', () => {
 
 describe('a forgotten password', () => {
   it('can be set again with the link, once', async () => {
-    const { email } = await shop.customer()
+    const signedIn = await shop.customer()
+    const { email } = signedIn
     await shop.visitor().call(api.account.requestPasswordReset, { body: { email } })
     const token = await resetToken(email)
     const body = { token, newPassword: 'a completely new one' }
     expect((await shop.visitor().call(api.account.resetPassword, { body })).status).toBe(204)
+    expect((await signedIn.call(api.account.session, {})).data.user).toBeNull()
     expect((await shop.visitor().call(api.account.resetPassword, { body })).error?.code).toBe('account.reset_link_invalid')
     expect((await shop.visitor().call(api.account.login, { body: { email, password: body.newPassword } })).status).toBe(200)
   })
@@ -180,6 +263,16 @@ describe('admins', () => {
     await admin.call(api.admin.updateUser, { params: { id: customer.id }, body: { role: 'customer', isBlocked: true } })
     expect((await customer.call(api.account.session, {})).data.user).toBeNull()
     expect((await customer.call(api.account.login, { body: { email: customer.email, password: PASSWORD } })).error?.code).toBe('account.blocked')
+  })
+
+  it('changes only what is sent, so that two admins do not undo each other', async () => {
+    const admin = await shop.admin()
+    const customer = await shop.customer()
+    const params = { id: customer.id }
+    expect((await admin.call(api.admin.updateUser, { params, body: { isBlocked: true } })).data).toMatchObject({ role: 'customer', isBlocked: true })
+    expect((await admin.call(api.admin.updateUser, { params, body: { role: 'admin' } })).data).toMatchObject({ role: 'admin', isBlocked: true })
+    expect((await admin.call(api.admin.updateUser, { params, body: { isBlocked: false } })).data).toMatchObject({ role: 'admin', isBlocked: false })
+    expect((await admin.call(api.admin.updateUser, { params, body: {} })).error?.code).toBe('generic.invalid_input')
   })
 
   it('cannot all disappear, not even when two remove each other at once', async () => {

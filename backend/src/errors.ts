@@ -41,7 +41,7 @@ export const Errors = {
   insufficientStock: (name: string) => new AppError('product.insufficient_stock', `There are not enough pieces of "${name}".`),
 
   imageNotFound: () => new AppError('image.not_found', 'This picture does not exist.'),
-  imageNotReadable: (cause?: unknown) => new AppError('image.not_readable', 'This file is not a picture that can be used. Use JPEG, PNG, WebP or AVIF.', { cause }),
+  imageNotReadable: (cause?: unknown) => new AppError('image.not_readable', 'This file is not a picture that can be used. Use JPEG, PNG or WebP.', { cause }),
   imageTooLarge: () => new AppError('image.too_large', 'The picture is too large.'),
 
   reviewNotFound: () => new AppError('review.not_found', 'This review does not exist.'),
@@ -55,5 +55,6 @@ export const Errors = {
 
   paymentUnavailable: (cause?: unknown) => new AppError('payment.unavailable', 'The payment service does not answer. Please try again in a minute.', { cause }),
   paymentInProgress: () => new AppError('payment.in_progress', 'The bank is still working on this payment.'),
+  amountTooSmall: () => new AppError('payment.amount_too_small', 'The total is too small to be paid online. Please add something to your cart.'),
   refundTooHigh: () => new AppError('refund.too_high', 'This is more than what is left of the payment.'),
 }

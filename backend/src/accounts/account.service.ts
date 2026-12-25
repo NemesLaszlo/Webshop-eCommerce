@@ -62,6 +62,7 @@ export class AccountService {
   async login(input: LoginDTO, ip: string): Promise<UserDocument> {
     await this.limiter.check('loginAddress', ip)
     await this.limiter.check('login', ip, input.email)
+    await this.limiter.check('loginAccount', input.email)
     const user = await this.database.users.findOne({ email: input.email })
     const isRight = user ? await verifyPassword(input.password, user.passwordHash) : await verifyForUnknownUser(input.password)
     if (!user || !isRight) throw Errors.invalidCredentials()
@@ -72,7 +73,10 @@ export class AccountService {
 
   async updateProfile(caller: SignedInUser, input: UpdateProfileDTO): Promise<ProfileDTO> {
     const changesEmail = input.email !== caller.email
-    if (changesEmail) await this.checkPassword(caller, input.password ?? '')
+    if (changesEmail) {
+      if (!input.password) throw Errors.invalidInput({ password: ['Enter your password to change the email.'] })
+      await this.checkPassword(caller, input.password)
+    }
     try {
       return await this.database.transaction(async (session) => {
         // The address is only written when the password was checked. `caller` can be older than another change of the address.
@@ -83,7 +87,7 @@ export class AccountService {
         if (!changesEmail) return toProfileDTO(user)
         // A link that was sent to the old address must not open the account any more.
         await this.database.passwordResets.deleteMany({ userId: caller.id }, { session })
-        await this.mails.queue(caller.email, this.templates.accountChanged(caller.name, `The email address is now ${input.email}.`), session)
+        await this.mails.queue(caller.email, this.templates.accountChanged(`The email address is now ${input.email}.`), session)
         return toProfileDTO(user)
       })
     } catch (error) {
@@ -92,9 +96,12 @@ export class AccountService {
   }
 
   /** Signs out everywhere. The caller gets a new session from the controller. */
-  async changePassword(caller: SignedInUser, input: ChangePasswordDTO): Promise<void> {
-    await this.checkPassword(caller, input.currentPassword)
-    await this.setPassword(caller.id, input.newPassword)
+  async changePassword(caller: SignedInUser, input: ChangePasswordDTO): Promise<UserDocument> {
+    const { passwordHash } = await this.checkPassword(caller, input.currentPassword)
+    // Only if the password that was checked is still the right one. A reset could have replaced it a moment ago.
+    const user = await this.setPassword({ _id: caller.id, passwordHash }, input.newPassword)
+    if (!user) throw Errors.wrongPassword()
+    return user
   }
 
   /** Never tells whether the address has an account. */
@@ -110,7 +117,7 @@ export class AccountService {
       await this.database.passwordResets.insertOne(
         { _id: hashToken(token), userId: user._id, expiresAt: new Date(Date.now() + RESET_LINK_LIFETIME) }, { session },
       )
-      await this.mails.queue(user.email, this.templates.passwordReset(user.name, token), session)
+      await this.mails.queue(user.email, this.templates.passwordReset(token), session)
     })
   }
 
@@ -119,7 +126,11 @@ export class AccountService {
     // Deleted in one step, so that a link works once even if it is sent twice at the same time.
     const reset = await this.database.passwordResets.findOneAndDelete({ _id: hashToken(input.token) })
     if (!reset || reset.expiresAt < new Date()) throw Errors.resetLinkInvalid()
-    await this.setPassword(reset.userId, input.newPassword)
+    const user = await this.setPassword({ _id: reset.userId }, input.newPassword)
+    if (!user) throw Errors.resetLinkInvalid()
+    // Neither somebody who tried to guess the old password nor their own tries with it keep the owner out.
+    await this.limiter.clear('loginAccount', user.email)
+    await this.limiter.clear('login', ip, user.email)
   }
 
   /** Removes the person. Orders stay with the name and the address, because the law asks shops to keep their books. */
@@ -127,30 +138,34 @@ export class AccountService {
     await this.checkPassword(caller, input.password)
     // Before an order is cancelled, and again below, because another admin can leave in between.
     await this.database.transaction((session) => this.users.keepAnAdmin(caller.id, session))
-    await this.payments.closeUnpaidOrdersOf(caller.id, 'The account was deleted.')
+    await this.payments.closeUnpaidOrdersOf(caller.id, 'customer', { note: 'The account was deleted.' })
     await this.database.transaction(async (session) => {
       await this.users.keepAnAdmin(caller.id, session)
       await this.sessions.signOutEverywhere(caller.id, session)
       await this.database.passwordResets.deleteMany({ userId: caller.id }, { session })
       await this.database.reviews.updateMany({ userId: caller.id }, { $set: { userId: null, author: 'Former customer' } }, { session })
-      await this.database.users.deleteOne({ _id: caller.id }, { session })
+      const user = await this.database.users.findOneAndDelete({ _id: caller.id }, { session })
+      if (user) await this.database.mails.deleteMany({ to: user.email }, { session })
     })
   }
 
-  private async setPassword(userId: ObjectId, password: string): Promise<void> {
+  /** Returns the account with its new password, or null when `which` fits none any more. */
+  private async setPassword(which: Pick<UserDocument, '_id'> & Partial<UserDocument>, password: string): Promise<UserDocument | null> {
     const passwordHash = await hashPassword(password)
-    await this.database.transaction(async (session) => {
-      const user = await this.database.users.findOneAndUpdate({ _id: userId }, { $set: { passwordHash } }, { session })
-      if (!user) throw Errors.resetLinkInvalid()
-      await this.sessions.signOutEverywhere(userId, session)
-      await this.database.passwordResets.deleteMany({ userId }, { session })
-      await this.mails.queue(user.email, this.templates.accountChanged(user.name, 'The password is new.'), session)
+    return this.database.transaction(async (session) => {
+      const user = await this.database.users.findOneAndUpdate(which, { $set: { passwordHash } }, { session, returnDocument: 'after' })
+      if (!user) return null
+      await this.sessions.signOutEverywhere(user._id, session)
+      await this.database.passwordResets.deleteMany({ userId: user._id }, { session })
+      await this.mails.queue(user.email, this.templates.accountChanged('The password is new.'), session)
+      return user
     })
   }
 
-  private async checkPassword(caller: SignedInUser, password: string): Promise<void> {
+  private async checkPassword(caller: SignedInUser, password: string): Promise<UserDocument> {
     await this.limiter.check('password', caller.id.toHexString())
     const user = await this.database.users.findOne({ _id: caller.id })
     if (!user || !(await verifyPassword(password, user.passwordHash))) throw Errors.wrongPassword()
+    return user
   }
 }

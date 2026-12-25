@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import { createServer as createTcpServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { api, type Endpoint, type ErrorDTO } from '@webshop/shared'
@@ -9,6 +9,8 @@ import { readConfig } from '../src/config.ts'
 import { withLease } from '../src/database/lease.ts'
 import { createApp } from '../src/http/app.ts'
 import { createLog } from '../src/log.ts'
+import { MailService } from '../src/mail/mail.service.ts'
+import { toNetwork } from '../src/shop/rateLimiter.ts'
 import { PASSWORD, TestShop } from './support/shop.ts'
 
 let shop: TestShop
@@ -107,6 +109,18 @@ describe('the server', () => {
     expect(lines.join('')).not.toContain('secret-')
   })
 
+  it('logs the path of a request, but not what somebody searches for', async () => {
+    const lines: string[] = []
+    const log = createLog({ logLevel: 'info', isProduction: true }, { write: (line) => void lines.push(line) })
+    const server = createServer(createApp({ ...shop, log }))
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/admin/users?search=anna@example.com`)
+    server.closeAllConnections()
+    await new Promise((resolve) => server.close(resolve))
+    expect(lines.join('')).toContain('/api/admin/users')
+    expect(lines.join('')).not.toContain('anna')
+  })
+
   it('reports its health', async () => {
     expect((await shop.visitor().fetch('/health/live')).status).toBe(200)
     expect((await shop.visitor().fetch('/health/ready')).status).toBe(200)
@@ -130,6 +144,32 @@ describe('the server', () => {
     expect(mail?.nextAttemptAt.getTime()).toBeGreaterThan(Date.now())
   })
 
+  it('logs why an email failed, but not whose it is', async () => {
+    // A mail server that refuses every recipient, and repeats the address as many of them do.
+    const server = createTcpServer((socket) => {
+      socket.write('220 ready\r\n')
+      socket.on('data', (data) => socket.write(/^RCPT/m.test(String(data)) ? '550 5.1.1 <gone@example.com> does not exist\r\n' : '250 ok\r\n'))
+      socket.on('error', () => {})
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const lines: string[] = []
+    const log = createLog({ logLevel: 'info', isProduction: true }, { write: (line) => void lines.push(line) })
+    const smtpUrl = `smtp://127.0.0.1:${(server.address() as AddressInfo).port}`
+    const mails = new MailService(shop.database, { ...shop.config, mail: { ...shop.config.mail, smtpUrl } }, log)
+    await shop.database.mails.deleteMany({})
+    await mails.queue('gone@example.com', { subject: 'Hello', text: 'Hello' })
+    await mails.sendQueued()
+    await shop.database.mails.updateMany({}, { $set: { attempts: 9, nextAttemptAt: new Date(0) } })
+    await mails.sendQueued()
+    mails.close()
+    server.close()
+    const [WARN, ERROR] = [40, 50]
+    expect(lines.map((line) => JSON.parse(line) as object)).toMatchObject([
+      { level: WARN, attempts: 1, code: 'EENVELOPE', responseCode: 550, command: 'RCPT TO' }, { level: ERROR, attempts: 10, responseCode: 550 },
+    ])
+    expect(lines.join('')).not.toContain('gone')
+  })
+
   it('does not keep an email for ever that nobody takes', async () => {
     const index = (await shop.database.mails.indexes()).find(({ key }) => 'nextAttemptAt' in key)
     expect(index?.expireAfterSeconds).toBe(30 * 24 * 60 * 60)
@@ -143,6 +183,23 @@ describe('the server', () => {
     resolve()
     expect(await long).toBe(true)
     expect(await withLease(shop.database, 'long', async () => {}, 300)).toBe(true)
+  })
+})
+
+describe('the network of an address', () => {
+  it.each([
+    ['192.0.2.7', '192.0.2.7'],
+    ['::ffff:192.0.2.7', '192.0.2.7'],
+    ['::FFFF:c000:207', '192.0.2.7'],
+    ['2001:db8:1:2:3:4:5:6', '2001:db8:1:2::/64'],
+    ['2001:0DB8:0001:0002::1', '2001:db8:1:2::/64'],
+    ['2001:db8::1', '2001:db8:0:0::/64'],
+    ['2001:db8::1:0:0:1', '2001:db8:0:0::/64'],
+    ['::1', '0:0:0:0::/64'],
+    ['fe80::1%eth0', 'fe80:0:0:0::/64'],
+    ['', ''],
+  ])('of %s is %s', (ip, network) => {
+    expect(toNetwork(ip)).toBe(network)
   })
 })
 

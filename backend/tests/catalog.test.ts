@@ -63,8 +63,33 @@ describe('editing products', () => {
     await shop.placeOrder(await shop.customer(), [{ productId: id, quantity: 4 }])
     const body = { version, name, slug, brand, category, description, imageIds, isActive, price: 999 }
     expect((await admin.call(api.admin.updateProduct, { params: { id }, body })).data.stock).toBe(6)
-    expect((await admin.call(api.admin.adjustStock, { params: { id }, body: { change: 5 } })).data.stock).toBe(11)
-    expect((await admin.call(api.admin.adjustStock, { params: { id }, body: { change: -12 } })).error?.code).toBe('product.insufficient_stock')
+    expect((await admin.call(api.admin.adjustStock, { params: { id }, body: { adjustmentId: crypto.randomUUID(), change: 5 } })).data.stock).toBe(11)
+    expect((await admin.call(api.admin.adjustStock, { params: { id }, body: { adjustmentId: crypto.randomUUID(), change: -12 } })).error?.code).toBe('product.insufficient_stock')
+  })
+
+  it('counts a change of the stock once, however often it is sent', async () => {
+    const admin = await shop.admin()
+    const { id } = await shop.product({ stock: 10 })
+    const send = (change: number, adjustmentId: string) => admin.call(api.admin.adjustStock, { params: { id }, body: { adjustmentId, change } })
+    const first = crypto.randomUUID()
+    const answers = await Promise.all([1, 2, 3].map(() => send(-3, first)))
+    expect(answers.map(({ status, data }) => [status, data.stock])).toEqual([[200, 7], [200, 7], [200, 7]])
+    // Also when there would not be enough for a second time.
+    const second = crypto.randomUUID()
+    for (let i = 0; i < 2; i++) expect((await send(-7, second)).data.stock).toBe(0)
+    for (let i = 0; i < 25; i++) await send(1, crypto.randomUUID())
+    expect(await shop.stockOf(id)).toBe(25)
+    expect((await shop.database.products.findOne({ _id: new ObjectId(id) }))?.lastAdjustmentIds).toHaveLength(20)
+  })
+
+  it('finds the active and the inactive ones', async () => {
+    const admin = await shop.admin()
+    const word = `Lamp${crypto.randomUUID().slice(0, 8)}`
+    await shop.product({ name: `${word} on` })
+    await shop.product({ name: `${word} off`, isActive: false })
+    const find = async (isActive?: 'true' | 'false') =>
+      (await admin.call(api.admin.products, { query: { search: word, isActive } })).data.items.map(({ name }) => name.split(' ')[1]).sort()
+    expect([await find(), await find('true'), await find('false')]).toEqual([['off', 'on'], ['on'], ['off']])
   })
 
   it('refuses an address that is taken', async () => {
@@ -98,6 +123,17 @@ describe('pictures', () => {
   ])('refuse %s', async (_, body) => {
     const response = await upload(await shop.admin(), body)
     expect([response.status, ((await response.json()) as { code: string }).code]).toEqual([400, 'image.not_readable'])
+  })
+
+  it('can be JPEG, PNG and WebP, which are the formats that the message names', async () => {
+    const admin = await shop.admin()
+    const file = picture()
+    for (const good of [file.clone().jpeg(), file.clone().png(), file.clone().webp()]) {
+      expect((await upload(admin, new Uint8Array(await good.toBuffer()))).status).toBe(200)
+    }
+    const response = await upload(admin, new Uint8Array(await file.clone().avif().toBuffer()))
+    const { code, message } = (await response.json()) as { code: string; message: string }
+    expect([code, message]).toEqual(['image.not_readable', 'This file is not a picture that can be used. Use JPEG, PNG or WebP.'])
   })
 
   it('are too large above 8 MB, and only pictures are called so', async () => {

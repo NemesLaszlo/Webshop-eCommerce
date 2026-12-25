@@ -3,6 +3,8 @@ import type { CookieOptions, Request, RequestHandler, Response } from 'express'
 import type { ClientSession, ObjectId } from 'mongodb'
 import type { Config } from '../config.ts'
 import type { Database } from '../database/database.ts'
+import type { UserDocument } from '../database/documents.ts'
+import { Errors } from '../errors.ts'
 import { createToken, hashToken } from './token.ts'
 
 export interface SignedInUser {
@@ -62,12 +64,22 @@ export class SessionService {
     next()
   }
 
-  /** Always a new token, so one that was planted before the sign-in is worth nothing. */
-  async signIn(userId: ObjectId, req: Request, res: Response): Promise<void> {
+  /**
+   * Always a new token, so one that was planted before the sign-in is worth nothing. `user` is the account as it was when its password
+   * was checked. If the password was changed or the account blocked since then, all sessions have ended and no new one may start.
+   */
+  async signIn(user: UserDocument, req: Request, res: Response): Promise<void> {
     await this.deleteCurrent(req)
     const token = createToken()
     const expiresAt = new Date(Date.now() + LIFETIME)
-    await this.database.sessions.insertOne({ _id: hashToken(token), userId, expiresAt })
+    await this.database.transaction(async (session) => {
+      // The write makes it wait for a change of the password that has begun, like `UserService.lock`.
+      const { matchedCount } = await this.database.users.updateOne(
+        { _id: user._id, passwordHash: user.passwordHash, isBlocked: false }, { $inc: { lockCount: 1 } }, { session },
+      )
+      if (matchedCount === 0) throw Errors.invalidCredentials()
+      await this.database.sessions.insertOne({ _id: hashToken(token), userId: user._id, expiresAt }, { session })
+    })
     res.cookie(this.cookieName, token, { ...this.cookie, expires: expiresAt })
   }
 

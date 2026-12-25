@@ -3,6 +3,8 @@ import type { OrderDocument } from '../database/documents.ts'
 
 const toText = (date: Date | null): string | null => date && date.toISOString()
 
+const isDisputed = (order: OrderDocument): boolean => order.disputes.some(({ isOpen }) => isOpen)
+
 export const toOrderSummaryDTO = (order: OrderDocument): OrderSummaryDTO => ({
   id: order._id.toHexString(),
   number: order.number,
@@ -14,7 +16,7 @@ export const toOrderSummaryDTO = (order: OrderDocument): OrderSummaryDTO => ({
 })
 
 export const toAdminOrderSummaryDTO = (order: OrderDocument): AdminOrderSummaryDTO => ({
-  ...toOrderSummaryDTO(order), customerName: order.customer.name, customerEmail: order.customer.email, isDisputed: order.isDisputed,
+  ...toOrderSummaryDTO(order), customerName: order.customer.name, customerEmail: order.customer.email, isDisputed: isDisputed(order),
 })
 
 export const toOrderDTO = (order: OrderDocument): OrderDTO => ({
@@ -29,6 +31,8 @@ export const toOrderDTO = (order: OrderDocument): OrderDTO => ({
   paidAt: toText(order.paidAt),
   shipment: order.shipment && { ...order.shipment, shippedAt: order.shipment.shippedAt.toISOString() },
   deliveredAt: toText(order.deliveredAt),
+  cancelledAt: toText(order.cancelledAt),
+  cancelReason: order.cancelReason,
   refundedAmount: order.refundedAmount,
 })
 
@@ -37,7 +41,7 @@ export const toAdminOrderDTO = (order: OrderDocument): AdminOrderDTO => ({
   customer: { ...order.customer, id: order.customer.id.toHexString() },
   refunds: order.refunds.map((refund) => ({ ...refund, createdAt: refund.createdAt.toISOString() })),
   isRestocked: order.isRestocked,
-  isDisputed: order.isDisputed,
+  isDisputed: isDisputed(order),
   paymentIntentId: order.paymentIntentId,
   events: order.events.map((event) => ({ ...event, at: event.at.toISOString() })),
 })

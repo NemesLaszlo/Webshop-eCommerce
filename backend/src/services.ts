@@ -33,7 +33,7 @@ export function createServices(database: Database, config: Config, log: Logger) 
   const store = new OrderStore(database)
   const gateway = new StripeGateway(config)
   const refunds = new RefundService({ database, store, gateway, mails, templates, log })
-  const payments = new PaymentService({ database, store, gateway, refunds, mails, templates, log })
+  const payments = new PaymentService({ database, store, gateway, refunds, mails, templates, limiter, log })
   const orders = new OrderService({ database, config, store, payments, users, mails, templates, limiter, log })
   const overview = new OverviewService(database)
 

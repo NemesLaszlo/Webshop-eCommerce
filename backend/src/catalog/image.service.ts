@@ -6,7 +6,8 @@ import { Errors } from '../errors.ts'
 
 /** Refuses small files that unpack to enormous pictures. */
 const MAX_PIXELS = 50_000_000
-const FORMATS = ['jpeg', 'png', 'webp', 'avif', 'heif']
+/** The message of `image.not_readable` names them. */
+const FORMATS = ['jpeg', 'png', 'webp']
 /** A picture that no product uses may belong to a form that is still open. */
 const UNUSED_AFTER = 24 * 60 * 60_000
 

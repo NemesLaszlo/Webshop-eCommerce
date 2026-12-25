@@ -12,6 +12,7 @@ interface Intent {
   client_secret: string
   metadata: Record<string, string>
   last_payment_error: { message: string } | null
+  cancellation_reason: string | null
 }
 
 interface Refund {
@@ -25,7 +26,10 @@ interface Refund {
 }
 
 export const WEBHOOK_SECRET = 'whsec_stand_in'
-const CANCELABLE = ['requires_payment_method', 'requires_confirmation', 'requires_action']
+/** Also `processing`: Stripe allows it for direct debits, for as long as the bank does. */
+const CANCELABLE = ['requires_payment_method', 'requires_confirmation', 'requires_action', 'processing']
+/** For euros. */
+const MIN_AMOUNT = 50
 
 /**
  * Behaves like the small part of Stripe that the shop uses, with a memory: payments change their state, idempotency keys work, and
@@ -39,6 +43,8 @@ export class StripeStandIn {
   readonly requests: string[] = []
   /** While true, every request fails as if Stripe had an outage. */
   isDown = false
+  /** With which status they fail then. 401 and 403 are what a wrong key gets. */
+  downStatus = 500
   /** The status that new refunds get. */
   refundStatus = 'succeeded'
   /** When set, refunds are refused with this message. */
@@ -99,7 +105,7 @@ export class StripeStandIn {
       // Without this header, the package of Stripe would try again and make the tests slow.
       res.writeHead(status, { 'content-type': 'application/json', 'stripe-should-retry': 'false' }).end(JSON.stringify(body))
     }
-    if (this.isDown) return send(500, { error: { type: 'api_error', message: 'Out of order' } })
+    if (this.isDown) return send(this.downStatus, { error: { type: 'api_error', message: 'Out of order' } })
     const key = req.headers['idempotency-key']
     const known = typeof key === 'string' && req.method === 'POST' ? this.answers.get(key) : undefined
     const [status, body] = known ? [200, known] : this.handle(req.method ?? '', req.url ?? '', new URLSearchParams(text))
@@ -111,26 +117,29 @@ export class StripeStandIn {
   }
 
   private handle(method: string, url: string, input: URLSearchParams): [number, unknown] {
-    const refuse = (message: string, status = 400): [number, unknown] => [status, { error: { type: 'invalid_request_error', message } }]
+    const refuse = (message: string, status = 400, code?: string): [number, unknown] => [status, { error: { type: 'invalid_request_error', message, code } }]
     const metadata = Object.fromEntries([...input].flatMap(([name, value]) => (name.startsWith('metadata[') ? [[name.slice(9, -1), value]] : [])))
     const { pathname, searchParams } = new URL(url, 'http://stripe')
     const [, , resource, id = '', action] = pathname.split('/')
 
     if (resource === 'payment_intents') {
       if (method === 'POST' && !id) {
+        if (Number(input.get('amount')) < MIN_AMOUNT) return refuse('Amount must be at least €0.50 eur', 400, 'amount_too_small')
         const intentId = `pi_${++this.count}`
         const intent: Intent = {
           id: intentId, object: 'payment_intent', amount: Number(input.get('amount')), amount_received: 0, currency: input.get('currency') ?? '',
           status: 'requires_payment_method', client_secret: `${intentId}_secret_${this.count}`, metadata, last_payment_error: null,
+          cancellation_reason: null,
         }
         this.intents.set(intentId, intent)
         return [200, intent]
       }
       const intent = this.intents.get(id)
-      if (!intent) return refuse('No such payment_intent', 404)
+      if (!intent) return refuse('No such payment_intent', 404, 'resource_missing')
       if (action === 'cancel') {
         if (!CANCELABLE.includes(intent.status)) return refuse(`You cannot cancel this PaymentIntent because it has a status of ${intent.status}.`)
         intent.status = 'canceled'
+        intent.cancellation_reason = input.get('cancellation_reason')
       }
       return [200, intent]
     }
@@ -152,7 +161,7 @@ export class StripeStandIn {
         return [200, { object: 'list', url: '/v1/refunds', has_more: false, data }]
       }
       const refund = this.refunds.get(id)
-      return refund ? [200, refund] : refuse('No such refund', 404)
+      return refund ? [200, refund] : refuse('No such refund', 404, 'resource_missing')
     }
     return refuse('Unrecognized request URL', 404)
   }

@@ -60,7 +60,7 @@ export const api = {
     }),
     delete: defineEndpoint({
       method: 'post', path: '/api/account/delete', access: 'customer', summary: 'Deletes the account. Orders stay, as bookkeeping needs them',
-      body: deleteAccountDTO, errors: ['account.wrong_password', 'account.last_admin', 'payment.unavailable', 'generic.too_many_requests'],
+      body: deleteAccountDTO, errors: ['account.wrong_password', 'account.last_admin', 'payment.in_progress', 'payment.unavailable', 'generic.too_many_requests'],
     }),
   },
 
@@ -114,21 +114,25 @@ export const api = {
     }),
     startPayment: defineEndpoint({
       method: 'post', path: '/api/orders/:id/payment', access: 'customer', summary: 'Opens the payment of an order at Stripe, or returns the open one',
-      params: idParams, response: paymentDTO, errors: ['order.not_found', 'order.wrong_status', 'payment.in_progress', 'payment.unavailable'],
+      params: idParams, response: paymentDTO,
+      errors: [
+        'order.not_found', 'order.wrong_status', 'payment.in_progress', 'payment.amount_too_small', 'payment.unavailable', 'generic.too_many_requests',
+      ],
     }),
     refreshPayment: defineEndpoint({
       method: 'post', path: '/api/orders/:id/payment/refresh', access: 'customer', summary: 'Asks Stripe for the state of the payment, for the way back from the payment form',
-      params: idParams, response: orderDTO, errors: ['order.not_found', 'payment.unavailable'],
+      params: idParams, response: orderDTO, errors: ['order.not_found', 'payment.unavailable', 'generic.too_many_requests'],
     }),
     cancel: defineEndpoint({
       method: 'post', path: '/api/orders/:id/cancel', access: 'customer', summary: 'Cancels an order that is not paid',
-      params: idParams, response: orderDTO, errors: ['order.not_found', 'order.wrong_status', 'payment.in_progress', 'payment.unavailable'],
+      params: idParams, response: orderDTO,
+      errors: ['order.not_found', 'order.wrong_status', 'payment.in_progress', 'payment.unavailable', 'generic.too_many_requests'],
     }),
   },
 
   admin: {
     overview: defineEndpoint({
-      method: 'get', path: '/api/admin/overview', access: 'admin', summary: 'Revenue, orders to ship and products that run out',
+      method: 'get', path: '/api/admin/overview', access: 'admin', summary: 'Revenue, orders to ship or to look after, and products that run out',
       response: overviewDTO,
     }),
     products: defineEndpoint({
@@ -173,7 +177,7 @@ export const api = {
       params: idParams, response: adminOrderDTO, errors: ['order.not_found', 'order.wrong_status'],
     }),
     refundOrder: defineEndpoint({
-      method: 'post', path: '/api/admin/orders/:id/refunds', access: 'admin', summary: 'Pays back a part of an order or all of it',
+      method: 'post', path: '/api/admin/orders/:id/refunds', access: 'admin', summary: 'Pays back a part of an order or all of it. Also of a cancelled order that has a refund, when that one failed',
       params: idParams, body: refundOrderDTO, response: adminOrderDTO, errors: ['order.not_found', 'order.wrong_status', 'refund.too_high'],
     }),
     users: defineEndpoint({
@@ -181,7 +185,7 @@ export const api = {
       query: queryUsersDTO, response: pageOf(adminUserDTO),
     }),
     updateUser: defineEndpoint({
-      method: 'put', path: '/api/admin/users/:id', access: 'admin', summary: 'Changes the role of an account or blocks it, and signs it out',
+      method: 'put', path: '/api/admin/users/:id', access: 'admin', summary: 'Changes the role of an account, or blocks it and signs it out. What is not sent stays as it is',
       params: idParams, body: updateUserDTO, response: adminUserDTO, errors: ['generic.not_found', 'account.last_admin'],
     }),
   },

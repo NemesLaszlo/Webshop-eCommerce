@@ -17,7 +17,7 @@ import type { MailService } from '../mail/mail.service.ts'
 import type { MailTemplates } from '../mail/templates.ts'
 import type { RateLimiter } from '../shop/rateLimiter.ts'
 import { toAdminOrderSummaryDTO, toOrderSummaryDTO } from './order.mapper.ts'
-import { addEvent, type OrderStore } from './order.store.ts'
+import { addEvent, HAS_OPEN_DISPUTE, HAS_OWED_REFUND, type OrderStore } from './order.store.ts'
 import type { PaymentService } from './payment.service.ts'
 
 /** How long the goods are held for somebody who has not paid. */
@@ -88,6 +88,7 @@ export class OrderService {
   query(input: QueryAdminOrdersDTO): Promise<PageDTO<AdminOrderSummaryDTO>> {
     const conditions: Filter<OrderDocument>[] = []
     if (input.status) conditions.push({ status: input.status })
+    if (input.needsAttention) conditions.push({ $or: [HAS_OPEN_DISPUTE, HAS_OWED_REFUND] })
     if (input.search) {
       const text = containsText(input.search)
       conditions.push({ $or: [{ number: input.search }, { 'customer.name': text }, { 'customer.email': text }] })
@@ -96,10 +97,11 @@ export class OrderService {
   }
 
   async cancel(customer: SignedInUser, orderId: ObjectId): Promise<OrderDocument> {
+    await this.limiter.check('payment', customer.id.toHexString())
     const before = await this.store.getOwn(orderId, customer.id)
     if (before.status === 'cancelled') return before
     if (before.status !== 'pendingPayment') throw Errors.orderWrongStatus()
-    const order = await this.payments.closeUnpaid(orderId, 'Cancelled by the customer.', customer.name)
+    const order = await this.payments.closeUnpaid(orderId, 'customer', { by: customer.name })
     if (order.status === 'pendingPayment') throw Errors.paymentInProgress()
     if (order.status !== 'cancelled') throw Errors.orderWrongStatus('The order was paid in the meantime.')
     return order
@@ -110,6 +112,7 @@ export class OrderService {
       if (order.status !== 'paid') throw Errors.orderWrongStatus()
       // The whole amount is on its way back, and only the answer of the bank is missing.
       if (order.refundedAmount === order.totals.total) throw Errors.orderWrongStatus('This order is being refunded.')
+      if (order.isRestocked) throw Errors.orderWrongStatus('The goods of this order are back in the stock.')
       order.status = 'shipped'
       order.shipment = { ...input, shippedAt: new Date() }
       addEvent(order, 'shipped', by, [input.carrier, input.trackingNumber].filter(Boolean).join(' '))
@@ -180,10 +183,13 @@ export class OrderService {
       paidAt: null,
       shipment: null,
       deliveredAt: null,
+      cancelledAt: null,
+      cancelReason: null,
       refunds: [],
       refundedAmount: 0,
+      owedAmount: 0,
       isRestocked: false,
-      isDisputed: false,
+      disputes: [],
       events: [],
       createdAt: now,
       updatedAt: now,
@@ -200,7 +206,7 @@ export class OrderService {
     const stillOpen: ObjectId[] = []
     for (const { _id } of older) {
       try {
-        const { status } = await this.payments.closeUnpaid(_id, 'The customer started a new checkout.', null)
+        const { status } = await this.payments.closeUnpaid(_id, 'newCheckout')
         // The customer has paid, and the bank is working on it.
         if (status === 'pendingPayment') stillOpen.push(_id)
       } catch (error) {

@@ -9,13 +9,13 @@ export function addAccountEndpoints(router: ApiRouter, { accounts, sessions, use
 
   router.handle(api.account.register, async ({ body }, { ip, req, res }) => {
     const user = await accounts.register(body, ip)
-    await sessions.signIn(user._id, req, res)
+    await sessions.signIn(user, req, res)
     return toProfileDTO(user)
   })
 
   router.handle(api.account.login, async ({ body }, { ip, req, res }) => {
     const user = await accounts.login(body, ip)
-    await sessions.signIn(user._id, req, res)
+    await sessions.signIn(user, req, res)
     return toProfileDTO(user)
   })
 
@@ -24,9 +24,8 @@ export function addAccountEndpoints(router: ApiRouter, { accounts, sessions, use
   router.handle(api.account.updateProfile, ({ body }, { user }) => accounts.updateProfile(user, body))
 
   router.handle(api.account.changePassword, async ({ body }, { user, req, res }) => {
-    await accounts.changePassword(user, body)
-    // Every session ended, so this device gets a new one.
-    await sessions.signIn(user.id, req, res)
+    // Every session ends, so this device gets a new one.
+    await sessions.signIn(await accounts.changePassword(user, body), req, res)
   })
 
   router.handle(api.account.requestPasswordReset, ({ body }, { ip }) => accounts.requestPasswordReset(body, ip))
