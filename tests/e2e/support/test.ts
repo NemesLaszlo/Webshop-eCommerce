@@ -1,0 +1,104 @@
+import { randomInt } from 'node:crypto'
+import { test as base, expect, type BrowserContext, type Page } from '@playwright/test'
+import { api, type CartItemDTO } from '@webshop/shared'
+import { SHOP_URL } from './settings.ts'
+import { call, PASSWORD, Shop, unique } from './shop.ts'
+import { routeStripe } from './stripe.ts'
+
+export { expect }
+
+interface Fixtures {
+  /** A page of somebody else, with cookies of its own. */
+  openOther: () => Promise<Page>
+}
+
+/**
+ * Every test is a visitor from an address of its own, with nothing from the internet. And every test fails when a page has an error
+ * or does something that the security policy forbids, whatever else the test is about.
+ */
+export const test = base.extend<Fixtures, { shop: Shop }>({
+  shop: [async ({}, use) => {
+    const shop = await Shop.open()
+    await use(shop)
+    await shop.close()
+  }, { scope: 'worker' }],
+
+  extraHTTPHeaders: async ({}, use) => use({ 'x-forwarded-for': `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}` }),
+
+  context: async ({ context }, use) => {
+    const problems = await watch(context)
+    await use(context)
+    expect(problems, 'errors and violations of the security policy').toEqual([])
+  },
+
+  openOther: async ({ browser, contextOptions, extraHTTPHeaders, baseURL, viewport }, use) => {
+    const opened: { context: BrowserContext; problems: string[] }[] = []
+    await use(async () => {
+      const context = await browser.newContext({ ...contextOptions, viewport, ...(extraHTTPHeaders && { extraHTTPHeaders }), ...(baseURL && { baseURL }) })
+      opened.push({ context, problems: await watch(context) })
+      return context.newPage()
+    })
+    for (const { context, problems } of opened) {
+      await context.close()
+      expect(problems, 'errors and violations of the security policy').toEqual([])
+    }
+  },
+})
+
+async function watch(context: BrowserContext): Promise<string[]> {
+  const problems: string[] = []
+  context.on('weberror', (error) => problems.push(String(error.error())))
+  context.on('console', (message) => { if (message.text().startsWith('Forbidden:')) problems.push(message.text()) })
+  await context.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', ({ effectiveDirective, blockedURI, sourceFile }) =>
+      console.error(`Forbidden: ${effectiveDirective} ${blockedURI} in ${sourceFile}`))
+  })
+  // What was added last is asked first, so this one gets only what is not for Stripe.
+  await context.route((url) => url.origin !== SHOP_URL, (route) => {
+    problems.push(`A request to ${route.request().url()}`)
+    return route.abort()
+  })
+  await routeStripe(context)
+  return problems
+}
+
+/** A new account that is signed in on this page. */
+export async function signUp(page: Page, name = 'Anna Kiss'): Promise<string> {
+  const email = `${unique()}@example.com`
+  await call(page.request, api.account.register, { body: { name, email, password: PASSWORD } })
+  return email
+}
+
+export async function signUpAdmin(page: Page, shop: Shop): Promise<string> {
+  const email = await signUp(page, 'Admin')
+  await shop.makeAdmin(email)
+  return email
+}
+
+export async function fillCart(page: Page, items: CartItemDTO[]): Promise<void> {
+  await page.goto('/cart')
+  await page.evaluate((value) => localStorage.setItem('webshop.cart', value), JSON.stringify(items))
+  await page.reload()
+}
+
+export async function fillAddress(page: Page): Promise<void> {
+  await page.getByLabel('Full name').fill('Anna Kiss')
+  await page.getByLabel('Street and number').fill('Fő utca 1.')
+  await page.getByLabel('Postal code').fill('1011')
+  await page.getByLabel('City').fill('Budapest')
+  await page.getByRole('combobox', { name: 'Country' }).click()
+  await page.getByRole('option', { name: 'Hungary' }).click()
+}
+
+/** From a full cart to the payment form of the new order. */
+export async function checkOut(page: Page): Promise<void> {
+  await page.goto('/checkout')
+  await fillAddress(page)
+  await page.getByRole('button', { name: 'Continue to payment' }).click()
+  await expect(page).toHaveURL(/\/orders\/\w+$/)
+}
+
+export async function pay(page: Page, card: string): Promise<void> {
+  await page.getByLabel('Card number').fill(card)
+  await page.getByRole('button', { name: /^Pay €/ }).click()
+}
