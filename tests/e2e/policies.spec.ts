@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { api, type PolicySummaryDTO } from '@webshop/shared'
+import { api, type OverviewDTO, type PolicySummaryDTO } from '@webshop/shared'
 import { CURRENT } from './support/pages.ts'
 import { call, placeOrder } from './support/shop.ts'
 import { checkOut, expect, fillAddress, fillCart, signUp, signUpAdmin, test } from './support/test.ts'
@@ -116,6 +116,21 @@ test('on a phone, the keyboard switches between the text and its preview', async
   await expect(dialog).toHaveCount(0)
 })
 
+test('on a phone, a text that is refused comes back into view, also a second time', async ({ page, shop }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  await signUpAdmin(page, shop)
+  await page.goto('/admin/pages/terms')
+  await field(page).fill('a'.repeat(30_001))
+  // The text is still wrong when somebody looks at the preview again, and it is refused again.
+  for (let i = 0; i < 2; i++) {
+    await page.getByRole('button', { name: 'Preview' }).click()
+    await expect(field(page)).toBeHidden()
+    await publish(page)
+    await expect(page.getByText('At most 30000 characters.')).toBeVisible()
+    await expect(field(page)).toBeFocused()
+  }
+})
+
 test('a text that is hard to read does not stop the typing, and one that is too long is refused', async ({ page, shop }) => {
   await signUpAdmin(page, shop)
   await page.goto('/admin/pages/returns')
@@ -134,10 +149,11 @@ test('the version that an order names stays readable, and says that it is an old
   await page.goto('/terms?version=1')
   const main = page.getByRole('main')
   await expect(main.getByText('These were our first terms.')).toBeVisible()
-  await expect(main).toContainText('This is the version of Jan 15, 2026.')
+  await expect(main).toContainText('This is version 1, of Jan 15, 2026.')
   await main.getByRole('link', { name: 'Read the current version' }).click()
   await expect(main.getByRole('heading', { name: 'Your order' })).toBeVisible()
-  await expect(main).not.toContainText('This is the version of')
+  await expect(main).not.toContainText('This is version')
+  await expect(main).toContainText('Version 2, published on Feb 15, 2026')
   await expect(main).toBeFocused()
   for (const address of ['/terms?version=99', '/terms?version=x', '/privacy?version=99']) {
     await page.goto(address)
@@ -189,7 +205,7 @@ test('a shop whose list of pages does not load still works, but nothing is order
   expect((await shop.orderOf(email)).policies).toEqual(CURRENT)
 })
 
-test('an order leads to the versions that it was placed under', async ({ page, shop }) => {
+test('an order leads to the versions that it was placed under, for the customer and for admins', async ({ page, openOther, shop }) => {
   await signUp(page)
   const items = [{ productId: (await shop.product()).id, quantity: 1 }]
   await fillCart(page, items)
@@ -197,10 +213,44 @@ test('an order leads to the versions that it was placed under', async ({ page, s
   const placedUnder = page.getByRole('region', { name: 'Items' }).getByText('Placed under').locator('..')
   await expect(placedUnder.getByRole('link', { name: 'Returns, version 1' })).toBeVisible()
   await expect(placedUnder.getByRole('link', { name: 'Terms, version 2' })).toHaveAttribute('href', '/terms?version=2')
+  const admin = await openOther()
+  await signUpAdmin(admin, shop)
+  await admin.goto(`/admin${new URL(page.url()).pathname}`)
+  const dates = admin.getByRole('region', { name: 'Dates' })
+  await expect(dates.getByRole('link', { name: 'Terms, version 2' })).toHaveAttribute('href', '/terms?version=2')
+  await expect(dates.getByRole('link', { name: 'Returns, version 1' })).toBeVisible()
 
   // As a page from before the policies does it.
   const { id } = await placeOrder(page.request, items)
   await page.goto(`/orders/${id}`)
   await expect(page.getByRole('region', { name: 'Items' })).toBeVisible()
   await expect(placedUnder).toHaveCount(0)
+  await admin.goto(`/admin/orders/${id}`)
+  await expect(dates).toBeVisible()
+  await expect(dates.getByText('Placed under')).toHaveCount(0)
+})
+
+test('the overview names the pages that customers cannot read', async ({ page, shop }) => {
+  await signUpAdmin(page, shop)
+  // Other tests write and empty pages at the same time, and their disputes are in the same box.
+  let changes: Partial<OverviewDTO> = { emptyPages: ['terms', 'privacy'], openDisputeCount: 0, owedRefundCount: 0 }
+  await page.route('**/api/admin/overview', async (route) => {
+    await route.fulfill({ json: { ...await (await route.fetch()).json() as OverviewDTO, ...changes } })
+  })
+  await page.goto('/admin')
+  const box = page.getByRole('region', { name: 'Needs attention' })
+  await expect(box).toContainText('Customers cannot read: Terms, Privacy.')
+  await expect(box.getByRole('link', { name: 'See what needs attention' })).toHaveCount(0)
+
+  changes = { emptyPages: ['contact'], openDisputeCount: 1, owedRefundCount: 0 }
+  await page.reload()
+  await expect(box).toContainText('Customers cannot read: Contact.')
+  await expect(box.getByRole('link', { name: 'See what needs attention' })).toBeVisible()
+  await box.getByRole('link', { name: 'Write the pages' }).click()
+  await expect(page).toHaveURL('/admin/pages')
+
+  changes = { emptyPages: [], openDisputeCount: 0, owedRefundCount: 0 }
+  await page.goto('/admin')
+  await expect(page.getByRole('heading', { name: 'To ship' })).toBeVisible()
+  await expect(box).toHaveCount(0)
 })

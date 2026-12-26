@@ -59,7 +59,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         { path: `/products/${soldOut.slug}`, ready: (on) => on.getByText('Sold out') },
         { path: '/payment-and-shipping', ready: heading('Payment and shipping') },
         { path: '/terms', ready: heading('Your order') },
-        { path: '/terms?version=1', ready: (on) => on.getByText('This is the version of') },
+        { path: '/terms?version=1', ready: (on) => on.getByText('This is version 1') },
         { path: '/returns', ready: heading('Returns by post') },
         { path: '/login', ready: heading('Sign in') },
         { path: '/register', ready: heading('Create an account') },

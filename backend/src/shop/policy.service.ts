@@ -6,10 +6,11 @@ import { ObjectId, type ClientSession } from 'mongodb'
 import { isDuplicateKey, type Database } from '../database/database.ts'
 import type { PolicyVersionDocument } from '../database/documents.ts'
 import { Errors } from '../errors.ts'
-import { toAdminPolicyDTO, toAdminPolicySummaryDTO, toPolicyDTO, toPolicySummaryDTO } from './policy.mapper.ts'
+import { toAdminPolicyDTO, toAdminPolicySummaryDTO, toPolicyDTO, toPolicySummaryDTO, type PolicyHead } from './policy.mapper.ts'
 
 /** An order becomes paid after these texts were read, so nobody waits longer for them. */
 const ORDER_TEXTS_TIMEOUT = 3_000
+const WITHOUT_TEXT = { slug: 1, version: 1, isDemo: 1, publishedAt: 1, publishedBy: 1, hasText: { $ne: ['$text', ''] } }
 
 /** Orders name versions of these pages, so each version stays for good. */
 const isNamedByOrders = (slug: PolicySlug): slug is OrderPolicySlug => ORDER_POLICY_SLUGS.some((named) => named === slug)
@@ -89,10 +90,10 @@ export class PolicyService {
   }
 
   /** What an order that is placed now has to name. Null for a page that customers cannot read. */
-  async currentForOrder(session: ClientSession): Promise<OrderPoliciesDTO> {
+  async currentForOrder(session?: ClientSession): Promise<OrderPoliciesDTO> {
     // One after the other, because a transaction cannot do two things at once.
-    const terms = await this.findNewest('terms', session)
-    const returns = await this.findNewest('returns', session)
+    const terms = await this.findNewestHead('terms', session)
+    const returns = await this.findNewestHead('returns', session)
     return { terms: this.isReadable(terms) ? terms.version : null, returns: this.isReadable(returns) ? returns.version : null }
   }
 
@@ -108,17 +109,24 @@ export class PolicyService {
     return pages.filter((page) => this.isReadable(page))
   }
 
-  private isReadable(page: PolicyVersionDocument | null): page is PolicyVersionDocument {
+  private isReadable<T extends PolicyVersionDocument | PolicyHead>(page: T | null): page is T {
+    if (!page) return false
+    const hasText = 'text' in page ? page.text !== '' : page.hasText
     // The text of the demo is nobody's contract. A database that was filled on somebody's computer can go online later.
-    return page !== null && page.text !== '' && !(page.isDemo && this.isOnline)
+    return hasText && !(page.isDemo && this.isOnline)
   }
 
-  private findNewest(slug: PolicySlug, session?: ClientSession): Promise<PolicyVersionDocument | null> {
-    return this.database.policyVersions.findOne({ slug }, { sort: { version: -1 }, ...(session && { session }) })
+  private findNewest(slug: PolicySlug): Promise<PolicyVersionDocument | null> {
+    return this.database.policyVersions.findOne({ slug }, { sort: { version: -1 } })
   }
 
-  private findNewestOfAll(): Promise<{ slug: PolicySlug; page: PolicyVersionDocument | null }[]> {
-    return Promise.all(POLICY_SLUGS.map(async (slug) => ({ slug, page: await this.findNewest(slug) })))
+  /** For everything that every visitor or every order asks for. */
+  private findNewestHead(slug: PolicySlug, session?: ClientSession): Promise<PolicyHead | null> {
+    return this.database.policyVersions.findOne<PolicyHead>({ slug }, { sort: { version: -1 }, projection: WITHOUT_TEXT, ...(session && { session }) })
+  }
+
+  private findNewestOfAll(): Promise<{ slug: PolicySlug; page: PolicyHead | null }[]> {
+    return Promise.all(POLICY_SLUGS.map(async (slug) => ({ slug, page: await this.findNewestHead(slug) })))
   }
 
   private async findOlder(slug: PolicySlug, version: number): Promise<PolicyVersionDocument | null> {

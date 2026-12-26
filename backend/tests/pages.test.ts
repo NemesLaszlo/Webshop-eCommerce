@@ -1,5 +1,6 @@
 import { connect, createServer, type AddressInfo, type Socket } from 'node:net'
 import { api, MAX_POLICY_LENGTH, POLICY_SLUGS, type PolicySlug } from '@webshop/shared'
+import { MongoClient } from 'mongodb'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { DEMO_PAGES } from '../seed/pages.ts'
 import { Database } from '../src/database/database.ts'
@@ -102,6 +103,25 @@ describe('a page', () => {
     await publish('returns', 'Returns', 0)
     expect((await admin.call(api.admin.pages, {})).data.find(({ slug }) => slug === 'returns')).toMatchObject({ version: 1, hasText: true, publishedBy: 'Admin' })
     expect(await shop.services.policies.listEmpty()).toEqual(['contact', 'terms', 'privacy'])
+  })
+
+  it('is not read as a whole where only its version matters', async () => {
+    await publish('terms', 'x'.repeat(MAX_POLICY_LENGTH), 0)
+    await publish('returns', 'Returns', 0)
+    await publish('returns', '', 1)
+    const client = new MongoClient(shop.config.mongoUri, { monitorCommands: true })
+    const answers: string[] = []
+    client.on('commandSucceeded', ({ commandName, reply }) => {
+      if (commandName === 'find') answers.push(JSON.stringify(reply))
+    })
+    const policies = new PolicyService(Object.create(shop.database, { policyVersions: { value: client.db().collection('policyVersions') } }) as Database, false)
+    expect(await policies.list()).toMatchObject([{ slug: 'terms', version: 1 }])
+    expect((await policies.listForAdmin()).map(({ hasText }) => hasText)).toEqual([false, true, false, false])
+    expect(await policies.listEmpty()).toEqual(['contact', 'returns', 'privacy'])
+    expect(await policies.currentForOrder()).toEqual({ terms: 1, returns: null })
+    await client.close()
+    expect(answers).toHaveLength(14)
+    expect(Math.max(...answers.map(({ length }) => length))).toBeLessThan(2_000)
   })
 
   it('is written by admins only', async () => {

@@ -95,7 +95,11 @@ export class OrderService {
     if (!this.shop.countries.includes(input.shippingAddress.country)) throw Errors.countryNotServed()
 
     const checkoutHash = hashCheckout(input)
-    return (await this.findCheckout(customer, input.checkoutId, checkoutHash)) ?? this.place(customer, input, checkoutHash)
+    const existing = await this.findCheckout(customer, input.checkoutId, checkoutHash)
+    if (existing) return existing
+    // Before `place` closes the older checkout: somebody who is refused because of new terms can still pay for that one.
+    await this.checkPolicies(input.policies)
+    return this.place(customer, input, checkoutHash)
   }
 
   queryOwn(customer: SignedInUser, input: QueryOrdersDTO): Promise<PageDTO<OrderSummaryDTO>> {
@@ -182,8 +186,8 @@ export class OrderService {
     })
     const totals = calculateTotals(lines, this.shop)
     if (totals.total !== input.expectedTotal) throw Errors.totalChanged()
-    const policies = input.policies ?? null
-    if (policies) await this.checkPolicies(policies, session)
+    // Once more, because the terms can have changed since the look in `create`.
+    await this.checkPolicies(input.policies, session)
 
     await this.store.takeStock(lines, session)
     const now = new Date()
@@ -196,7 +200,7 @@ export class OrderService {
       checkoutHash,
       lines,
       shippingAddress: input.shippingAddress,
-      policies,
+      policies: input.policies ?? null,
       currency: this.shop.currency,
       totals,
       taxPercent: this.shop.taxPercent,
@@ -226,8 +230,12 @@ export class OrderService {
     return order
   }
 
-  /** So the versions on an order are those that its customer had in front of them, and nobody can order under terms that are no longer valid. */
-  private async checkPolicies(seen: OrderPoliciesDTO, session: ClientSession): Promise<void> {
+  /**
+   * So the versions on an order are those that its customer had in front of them, and nobody can order under terms that are no longer valid.
+   * A page of the version before sends none, and its order says so.
+   */
+  private async checkPolicies(seen: OrderPoliciesDTO | undefined, session?: ClientSession): Promise<void> {
+    if (!seen) return
     const current = await this.policies.currentForOrder(session)
     if (ORDER_POLICY_SLUGS.some((slug) => seen[slug] !== current[slug])) throw Errors.policiesChanged()
   }

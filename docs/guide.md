@@ -82,14 +82,15 @@ The first admin is made on the [command line](deployment.md#on-one-server). Admi
 ![Paid orders to ship, products that run out, and the revenue of 30 days](images/admin-overview.webp)
 
 What has to be shipped, what runs out, which [pages](#pages) have no text yet, and the revenue of the last 30 days without refunds and lost disputes. When a
-customer disputes a payment, a bank asks about one, or a refund failed, a box at the top says so and leads to these orders.
+customer disputes a payment, a bank asks about one, or a refund failed, a box at the top says so and leads to these orders. The same box names the pages without a text.
 
 ### Orders
 
 ![The list of orders with search and filters](images/admin-orders.webp)
 
 Search by number, name or email address, or show only what has to be shipped or needs attention. Open an order to mark it as shipped, with the
-carrier and, if there is one, the tracking number, and later as delivered. The customer gets an email when it is shipped.
+carrier and, if there is one, the tracking number, and later as delivered. The customer gets an email when it is shipped. Under "Dates" are also the versions of Terms
+and Returns that it was placed under.
 
 The order shows its payment as Stripe has it when you open the page: status, payment method, what was charged and refunded, the Stripe fee, the net
 amount, the risk and the receipt. "Refresh" reads it once more, for example when the fee was not there yet. When a part is missing, the page says why, and the

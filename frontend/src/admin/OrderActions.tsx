@@ -101,7 +101,8 @@ export function OrderActions({ order }: { order: AdminOrderDTO }) {
       </div>
       {(order.isToBeShipped || order.status === 'shipped' || canRefund(order) || canSettle(order)) && (
         <div className="mb-6 flex flex-wrap gap-2">
-          {order.isToBeShipped && <Button look="primary" onClick={() => setOpen('ship')}><Truck size={BUTTON_ICON} aria-hidden />Mark as shipped</Button>}
+          {/* During a dispute, a notice above says not to ship it. */}
+          {order.isToBeShipped && <Button look={order.isDisputed ? 'plain' : 'primary'} onClick={() => setOpen('ship')}><Truck size={BUTTON_ICON} aria-hidden />Mark as shipped</Button>}
           {order.status === 'shipped' && <Button look="primary" onClick={() => setOpen('deliver')}><PackageCheck size={BUTTON_ICON} aria-hidden />Mark as delivered</Button>}
           {canRefund(order) && <Button onClick={() => openPayback('refund')}><Undo2 size={BUTTON_ICON} aria-hidden />Refund</Button>}
           {canSettle(order) && <Button onClick={() => openPayback('settle')}><HandCoins size={BUTTON_ICON} aria-hidden />Paid back another way</Button>}

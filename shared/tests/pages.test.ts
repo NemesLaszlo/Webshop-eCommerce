@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest'
-import { MAX_POLICY_LENGTH, ORDER_POLICY_SLUGS, orderPoliciesDTO, POLICY_SLUGS, POLICY_TITLES, publishPolicyDTO, queryPolicyDTO } from '../src/index.ts'
+import { MAX_POLICY_LENGTH, ORDER_POLICY_SLUGS, orderPoliciesDTO, POLICY_SLUGS, POLICY_TITLES, publishPolicyDTO, queryPolicyDTO, toPlainLines } from '../src/index.ts'
 
 const read = (text: unknown) => publishPolicyDTO.safeParse({ text, baseVersion: 0 })
 
-it.each(['\u0000', '\u0007', '\u001B', '\u0085', '\u2028', '\u2029', '\u202A', '\u202E', '\u2066', '\u2069'])('refuses %j in a page', (character) => {
+it.each(['\u0000', '\u0007', '\u001B', '\u202A', '\u202E', '\u2066', '\u2069'])('refuses %j in a page', (character) => {
   expect(read(`Send it${character}back`).success).toBe(false)
 })
 it.each(['\u200D', '\u200F', 'ő', '👩‍🍳', '<script>alert(1)</script>', '**', '# Costs\n\n- one\n- two'])('takes %j as it is', (text) => {
@@ -11,6 +11,12 @@ it.each(['\u200D', '\u200F', 'ő', '👩‍🍳', '<script>alert(1)</script>', '
 })
 it('makes plain line breaks and spaces of those from other programs', () => {
   expect(read('  # Costs\r\n- one\ttwo\rthree\n\n').data?.text).toBe('# Costs\n- one two\nthree')
+})
+
+it.each(['\u000B', '\u000C', '\u0085', '\u2028', '\u2029'])('makes a plain line break of %j, which text from a word processor can hold', (character) => {
+  expect(read(`${character}one${character}- two${character}`).data?.text).toBe('one\n- two')
+  // What the preview shows while somebody types.
+  expect(toPlainLines(`one${character}${character}two`)).toBe('one\n\ntwo')
 })
 
 it.each([['a', true], ['ő', true], ['\n', true], ['a', false], ['\n', false]])('counts characters: %j', (character, isWithin) => {

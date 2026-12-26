@@ -218,6 +218,32 @@ describe('the terms of an order', () => {
     expect((await customer.call(api.orders.create, again)).data).toMatchObject({ status: 'pendingPayment', policies: { terms: 2, returns: null } })
   })
 
+  it('that changed leave the older checkout of the customer open, so that it can still be paid', async () => {
+    await publish('terms', 'One', 0)
+    const customer = await shop.customer()
+    const product = await shop.product()
+    const first = await customer.call(api.orders.create, checkout(product.id, 1, 3_490, { policies: { terms: 1, returns: null } }))
+    await publish('terms', 'Two', 1)
+    const second = checkout(product.id, 2, 5_990, { policies: { terms: 1, returns: null } })
+    expect((await customer.call(api.orders.create, second)).error?.code).toBe('order.policies_changed')
+    expect((await customer.call(api.orders.get, { params: { id: first.data.id } })).data.status).toBe('pendingPayment')
+    expect(await shop.stockOf(product.id)).toBe(9)
+    // The first checkout still finds its order, although its terms are the old ones.
+    const again = checkout(product.id, 1, 3_490, { checkoutId: (await shop.services.store.get(new ObjectId(first.data.id))).checkoutId, policies: { terms: 1, returns: null } })
+    expect((await customer.call(api.orders.create, again)).data.id).toBe(first.data.id)
+  })
+
+  it('that change at the last moment, after the first look, also stop the order', async () => {
+    await publish('terms', 'One', 0)
+    const customer = await shop.customer()
+    const product = await shop.product()
+    shop.beforeTransaction(() => publish('terms', 'Two', 1))
+    const { error } = await customer.call(api.orders.create, checkout(product.id, 1, 3_490, { policies: { terms: 1, returns: null } }))
+    vi.restoreAllMocks()
+    expect(error?.code).toBe('order.policies_changed')
+    expect(await shop.stockOf(product.id)).toBe(10)
+  })
+
   it.each([
     ['no version of a page with a text', { terms: null, returns: null }],
     ['a version that never existed', { terms: 9, returns: null }],

@@ -17,13 +17,13 @@ export function PolicyPage({ slug }: { slug: PolicySlug }) {
   const hasCurrent = usePolicyVersions()[slug] !== undefined
   return (
     <Loaded query={page}>
-      {({ text, publishedAt, isCurrent }) => (
+      {({ text, version, publishedAt, isCurrent }) => (
         <div className="mx-auto max-w-3xl">
           <PageHeading title={POLICY_TITLES[slug]} />
           {!isCurrent && (
             <Notice look={{ tone: 'amber', icon: History }} className="mb-4">
               <p>
-                This is the version of {formatDate(publishedAt)}. It is kept for the orders that were placed under it.{' '}
+                This is version {version}, of {formatDate(publishedAt)}. It is kept for the orders that were placed under it.{' '}
                 {/* The link disappears with the note, so the focus goes to the page. */}
                 {hasCurrent && <TextLink to={`/${slug}`} onClick={focusMain} className="text-amber!">Read the current version</TextLink>}
               </p>
@@ -31,7 +31,7 @@ export function PolicyPage({ slug }: { slug: PolicySlug }) {
           )}
           <div className={`${CARD} p-4 sm:p-8`}>
             <PolicyText text={text} />
-            <p className="mt-8 border-t border-line pt-4 text-sm text-muted">Published on {formatDate(publishedAt)}</p>
+            <p className="mt-8 border-t border-line pt-4 text-sm text-muted">Version {version}, published on {formatDate(publishedAt)}</p>
           </div>
         </div>
       )}
