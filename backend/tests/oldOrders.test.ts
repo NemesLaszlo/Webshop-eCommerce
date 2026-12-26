@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { OrderDocument } from '../src/database/documents.ts'
 import { createLog } from '../src/log.ts'
 import { startOfKeptYears } from '../src/orders/oldOrder.service.ts'
+import { SHOP_REASONS } from '../src/orders/refund.service.ts'
 import { createJobs, createServices } from '../src/services.ts'
 import { PASSWORD, TestShop, type TestClient } from './support/shop.ts'
 
@@ -32,9 +33,9 @@ const runJob = async (services = shop.services) => {
 }
 /** The same shop with another number of years, and with a log that the test can read. */
 const servicesWith = ({ years = 8, lines = [] as string[] }) => {
-  const { database, files, config } = shop
+  const { database, files, cache, config } = shop
   const log = createLog({ logLevel: 'info', isProduction: true }, { write: (line: string) => { lines.push(line) } })
-  return createServices({ database, files, log, config: { ...config, shop: { ...config.shop, keepOrderDataYears: years } } })
+  return createServices({ database, files, cache, log, config: { ...config, shop: { ...config.shop, keepOrderDataYears: years } } })
 }
 
 const stored = (id: ObjectId) => shop.services.store.get(id)
@@ -181,6 +182,21 @@ describe('what is removed', () => {
       { type: 'refundFailed', note: 'The card is closed.' }, { type: 'refundSucceeded', by: 'Shop Admin', note: '' }, { type: 'refundFailed', note: before.events.at(-1)?.note },
     ])
     expect(JSON.stringify(after)).not.toMatch(/kiss/i)
+  })
+
+  it('is not the note that the shop could not check at Stripe what was paid back another way', async () => {
+    const { customer, id, intentId } = await oldOrder()
+    shop.stripe.refundRefusal = 'The card is closed.'
+    await refund(id, 1_000)
+    shop.stripe.intents.delete(intentId)
+    const { stripe } = shop.config
+    const { refunds } = createServices({ ...shop, config: { ...shop.config, stripe: { ...stripe, secretKey: 'sk_live_other' } }, log: createLog(shop.config) })
+    await refunds.recordOutside(id, { refundId: crypto.randomUUID(), amount: 1_000, reason: 'To the account of Anna Kiss' }, 'Shop Admin')
+    await deleteAccount(customer)
+    await runJob()
+    const { events, personalDataRemovedAt } = await stored(id)
+    expect(personalDataRemovedAt).toEqual(expect.any(Date))
+    expect(events.slice(-2)).toMatchObject([{ type: 'refundRequested', note: SHOP_REASONS.unchecked }, { type: 'refundSucceeded', note: '' }])
   })
 
   it('also goes when a refund failed and the bank took all of the money, because then nothing is owed', async () => {

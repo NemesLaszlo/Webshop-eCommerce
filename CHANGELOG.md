@@ -33,13 +33,21 @@ The shop is new. It shares its name and its idea with the version of 2021, but n
   [Updating](docs/deployment.md#updating).
 - Settings for how long sessions, links and reservations last, for the limits against guessing, for the size and number of pictures, and for when a product is
   running out. Without them, all stays as it was. When settings are wrong, the start names all of them at once. See [Settings](docs/deployment.md#settings).
+- A cache for the catalog, in the memory of the server or, with `CACHE=redis`, in Redis for several servers. What an admin changes shows at once. Stock that an
+  order takes can be 30 seconds old in the catalog, and 60 on a page that stays open. `CACHE_CATALOG_LIFETIME` changes the first 30. The checkout
+  always uses the real price and stock. `CACHE=none` turns the cache off, `CACHE_MAX_SIZE` limits its memory, and `REDIS_PASSWORD` and `REDIS_PREFIX` are for a Redis
+  of your own. See [Cache](docs/deployment.md#cache).
+- When a new connection to the database gets no answer, a request waits 5 seconds for it and no longer 30, then the shop tries again. The log
+  gets the warning "A new connection to the database failed".
+- `/health/ready` answers after 3 seconds at the latest that the shop is not ready, also when the database is silent.
 - Pages for contact, terms, returns and privacy, which admins write in the shop with a preview. An order keeps the versions of the terms and of the returns policy it was placed
   under, and the email about the payment holds their text. Orders from before say nothing about terms. Before you open the shop, write all four: the shop has no texts of its own, and those
   of the demo are hidden while it is online. See [Pages](docs/guide.md#pages).
 - When a customer wins a dispute, the money counts as gone: it is no revenue, cannot be refunded a second time, and an order that lost all of it is not shipped. The
   order says until when a dispute has to be answered. When a refund fails, an admin can record that the money went back another way, and the customer gets an email. If you
   already run the shop: add three events to the webhook in the Stripe Dashboard, `charge.dispute.updated`, `charge.dispute.funds_withdrawn` and
-  `charge.dispute.funds_reinstated`. A dispute that was lost before this update is not counted by itself. See [Disputes](docs/payments.md#disputes).
+  `charge.dispute.funds_reinstated`. A dispute that was lost before this update is not counted by itself. An order that missed a refund from the Dashboard, because it
+  did not fit beside a refund that failed later, corrects itself when an admin tries "Paid back another way", or when a refund of it fails. See [Disputes](docs/payments.md#disputes).
 - Customers can withdraw from an order that is paid, from its page or with a form that needs no account, and get an email with the date and the time. They can add
   items while the request is open. Admins see it on the order and on the overview, and pay the money back or close the request. Nothing is paid back or put into stock
   by itself, and an order is not shipped until an admin has decided. The new limit is `LIMIT_WITHDRAWAL`.

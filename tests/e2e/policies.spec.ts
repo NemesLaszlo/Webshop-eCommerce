@@ -99,7 +99,7 @@ test('on a phone, the keyboard switches between the text and its preview', async
   const [write, look] = [page.getByRole('button', { name: 'Write' }), page.getByRole('button', { name: 'Preview' })]
   await expect(write).toHaveAttribute('aria-pressed', 'true')
   await expect(preview(page)).toBeHidden()
-  await field(page).fill('# Something new')
+  await field(page).fill('  # Something new')
   await write.focus()
   await page.keyboard.press('Tab')
   await page.keyboard.press('Enter')

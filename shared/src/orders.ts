@@ -52,6 +52,8 @@ export const ORDER_EVENT_TYPES = [
   'refundRequested', 'refundSucceeded', 'refundFailed', 'disputeOpened', 'disputeClosed',
 ] as const
 export type OrderEventType = (typeof ORDER_EVENT_TYPES)[number]
+/** The note in the history when money was recorded as paid back another way, but the payment is in a Stripe account that the shop cannot ask. */
+export const NOT_CHECKED_AT_STRIPE = 'The shop could not check this at Stripe: the account of its keys does not know the payment.'
 
 export const MAX_CART_LINES = 50
 export const MAX_QUANTITY = 99
@@ -223,7 +225,10 @@ export const refundDTO = z.object({
   createdAt: dateSchema,
   /** An admin paid it another way and only recorded it here. Stripe knows nothing about it. */
   isOutsideStripe: z.boolean(),
-  /** It failed here, but Stripe says that it succeeded. Somebody has to look at the payment before anything else is paid back. */
+  /**
+   * It failed here, but Stripe says that it succeeded or is still on its way. Somebody has to look at the payment before anything else is paid back.
+   * False again when the amount was recorded as paid back another way since then.
+   */
   isSucceededAtStripe: z.boolean(),
 }).meta({ id: 'RefundDTO' })
 export type RefundDTO = z.infer<typeof refundDTO>
@@ -415,7 +420,7 @@ export const overviewDTO = z.object({
   lowStock: z.array(z.object({ id: idSchema, name: z.string(), stock: z.int() })),
   /** One entry for each of the last 30 days, the oldest first. */
   days: z.array(z.object({ day: z.iso.date(), revenue: z.int(), orderCount: z.int() })),
-  /** The pages that customers cannot read, because nobody has written them yet. */
+  /** The pages that customers cannot read, because they were never written or were taken away, or hold a demo text while the shop is online. */
   emptyPages: z.array(z.enum(POLICY_SLUGS)),
 }).meta({ id: 'OverviewDTO' })
 export type OverviewDTO = z.infer<typeof overviewDTO>

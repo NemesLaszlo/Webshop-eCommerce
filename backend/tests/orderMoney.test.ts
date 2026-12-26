@@ -2,7 +2,7 @@ import { ObjectId } from 'mongodb'
 import { describe, expect, it } from 'vitest'
 import type { OrderDispute, OrderDocument, OrderRefund } from '../src/database/documents.ts'
 import {
-  countFailedRefund, countRefund, disputeStateOf, fitsPayment, isBlocked, keepsMoney, lostAmountOf, owedOf, refundableOf, restOf, settleMoney,
+  contradictedRefundsOf, countFailedRefund, countRefund, disputeStateOf, fitsPayment, isBlocked, keepsMoney, lostAmountOf, owedOf, refundableOf, restOf, settleMoney,
 } from '../src/orders/orderMoney.ts'
 
 const NOW = new Date('2026-12-01')
@@ -47,6 +47,25 @@ const after = (steps: Step[], parts?: Partial<OrderDocument>) => {
 }
 const moneyOf = (order: OrderDocument) => ({
   status: order.status, refunded: order.refundedAmount, lost: order.lostAmount, owed: owedOf(order), refundable: refundableOf(order), keepsMoney: keepsMoney(order),
+})
+
+describe('a refund that failed here but not at Stripe', () => {
+  const failed = (id: string, amount: number, isSucceededAtStripe = true): OrderRefund =>
+    ({ id, stripeRefundId: id, amount, status: 'failed', reason: '', createdAt: NOW, isSucceededAtStripe })
+  const paid = (id: string, amount: number, isOutsideStripe: boolean): OrderRefund => ({ ...failed(id, amount, false), status: 'succeeded', isOutsideStripe })
+
+  it.each<[string, OrderRefund[], string[]]>([
+    ['until it is recorded', [failed('a', 40)], ['a']],
+    ['no more when it is recorded, also in two parts', [failed('a', 40), paid('b', 10, true), paid('c', 30, true)], []],
+    ['while a part is not recorded', [failed('a', 40), paid('b', 30, true)], ['a']],
+    ['when only an older one is recorded', [failed('a', 40), failed('b', 20), paid('c', 40, true)], ['b']],
+    ['when something was recorded before it', [paid('a', 40, true), failed('b', 40)], ['b']],
+    // It can have repeated another refund that failed. A warning too many is better than money that goes back twice.
+    ['when only a new refund at Stripe followed', [failed('a', 40), failed('b', 40, false), paid('c', 40, false)], ['a']],
+    ['never when Stripe agrees', [failed('a', 40, false)], []],
+  ])('has to be looked at %s', (_, refunds, ids) => {
+    expect([...contradictedRefundsOf(orderWith({ refunds }))]).toEqual(ids)
+  })
 })
 
 describe('what a dispute is', () => {

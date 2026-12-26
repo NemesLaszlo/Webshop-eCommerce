@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process'
 import { rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { MongoClient } from 'mongodb'
-import { SERVER, startMongo, StripeStandIn, WEBHOOK_SECRET } from './app.ts'
+import { createInterface } from 'node:readline'
+import { createLog, Database, SERVER, startMongo, StripeStandIn, WEBHOOK_SECRET } from './app.ts'
 import { PAGES } from './pages.ts'
 import { CONTROL_PORT, shopSettings, STORAGE_FOLDER } from './settings.ts'
 
@@ -13,9 +13,11 @@ import { CONTROL_PORT, shopSettings, STORAGE_FOLDER } from './settings.ts'
 const { uri } = await startMongo()
 const mongoUri = new URL(uri)
 mongoUri.pathname = '/e2e'
-const client = await new MongoClient(mongoUri.href).connect()
-await client.db().dropDatabase()
-await client.db().collection('policyVersions').insertMany(PAGES)
+// Playwright shows what is written to stderr, and drops the rest.
+const log = createLog({ logLevel: 'warn', isProduction: true }, process.stderr).child({ from: 'the control server of the tests' })
+const { db } = await Database.connect(mongoUri.href, log)
+await db.dropDatabase()
+await db.collection('policyVersions').insertMany(PAGES)
 await rm(STORAGE_FOLDER, { recursive: true, force: true })
 
 const stripe = new StripeStandIn()
@@ -33,7 +35,10 @@ const control = createServer((req, res) => {
     }
     const { pathname, searchParams } = new URL(req.url ?? '', 'http://control')
     if (pathname === '/mails') {
-      const mails = await client.db().collection('mails').find({ to: searchParams.get('to') ?? '' }, { projection: { _id: 0, text: 1 }, sort: { _id: -1 } }).toArray()
+      const start = performance.now()
+      const mails = await db.collection('mails').find({ to: searchParams.get('to') ?? '' }, { projection: { _id: 0, text: 1 }, sort: { _id: -1 } }).toArray()
+      const duration = Math.round(performance.now() - start)
+      if (duration > 1_000) log.warn({ duration }, 'Reading the emails took long')
       res.setHeader('content-type', 'application/json').end(JSON.stringify(mails))
       return
     }
@@ -54,5 +59,7 @@ await new Promise<void>((resolve) => control.listen(CONTROL_PORT, '127.0.0.1', r
 
 // Only what a program needs to run, and none of the settings that a developer may have for the real shop.
 const { PATH, SystemRoot } = process.env
-const shop = spawn(process.execPath, ['--enable-source-maps', SERVER], { stdio: 'inherit', env: { PATH, SystemRoot, ...settings } })
+const shop = spawn(process.execPath, ['--enable-source-maps', SERVER], { stdio: ['inherit', 'pipe', 'inherit'], env: { PATH, SystemRoot, ...settings } })
+// Its log too, but not the emails: without a mail server, each of them fails.
+createInterface({ input: shop.stdout }).on('line', (line) => { if (!line.includes('An email could not be sent')) console.error(line) })
 shop.on('exit', (code) => process.exit(code ?? 1))

@@ -4,7 +4,7 @@ import {
 } from '@webshop/shared'
 import type { OrderDispute, OrderDocument, OrderRefund, OrderWithdrawal } from '../database/documents.ts'
 import { hasWithdrawalToPayBack, isToBeShipped, withdrawalRequestOf } from './order.store.ts'
-import { disputeStateOf, isBlocked, lostAmountOf, owedOf, refundableOf, sumOfRefunds } from './orderMoney.ts'
+import { contradictedRefundsOf, disputeStateOf, isBlocked, lostAmountOf, owedOf, refundableOf, sumOfRefunds } from './orderMoney.ts'
 
 const toText = (date: Date | null): string | null => date && date.toISOString()
 
@@ -25,8 +25,13 @@ const toMoneyBack = (order: OrderDocument): OrderDTO['moneyBack'] => {
   }
 }
 
-const toRefundDTO = ({ id, amount, status, reason, createdAt, isOutsideStripe = false, isSucceededAtStripe = false }: OrderRefund): RefundDTO =>
+const toRefundDTO = ({ id, amount, status, reason, createdAt, isOutsideStripe = false }: OrderRefund, isSucceededAtStripe: boolean): RefundDTO =>
   ({ id, amount, status, reason, createdAt: createdAt.toISOString(), isOutsideStripe, isSucceededAtStripe })
+
+const toRefundDTOs = (order: OrderDocument): RefundDTO[] => {
+  const contradicted = contradictedRefundsOf(order)
+  return order.refunds.map((refund) => toRefundDTO(refund, contradicted.has(refund.id)))
+}
 
 const toDisputeDTO = (dispute: OrderDispute): DisputeDTO => {
   const { id, amount = null, currency = null, dueBy = null, isRefundable = false } = dispute
@@ -91,7 +96,7 @@ export const toOrderDTO = (order: OrderDocument): OrderDTO => ({
 export const toAdminOrderDTO = (order: OrderDocument): AdminOrderDTO => ({
   ...toOrderDTO(order),
   customer: { ...order.customer, id: order.customer.id.toHexString() },
-  refunds: order.refunds.map(toRefundDTO),
+  refunds: toRefundDTOs(order),
   refundable: refundableOf(order),
   isRestocked: order.isRestocked,
   isDisputed: isDisputed(order),

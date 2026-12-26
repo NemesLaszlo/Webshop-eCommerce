@@ -99,7 +99,8 @@ export function PageEditor({ current }: { current: AdminPolicyDTO }) {
           <h2 id={previewId} className="mb-1.5 text-sm font-medium max-lg:sr-only">Preview</h2>
           {/* On a wide screen it is as tall as the field and scrolls by itself, so the keyboard has to reach it. */}
           <div tabIndex={0} role="group" aria-labelledby={previewId} className={`${CARD} min-h-40 p-4 sm:p-6 lg:min-h-0 lg:flex-[1_1_0] lg:overflow-y-auto`}>
-            {shownText.trim() ? <PolicyText text={shownText} /> : <p className="text-sm text-muted">Without a text, customers cannot open this page, and no link leads to it.</p>}
+            {/* Trimmed, as it is saved: with spaces before it, a heading in the first line would not be one. */}
+            {shownText.trim() ? <PolicyText text={shownText.trim()} /> : <p className="text-sm text-muted">Without a text, customers cannot open this page, and no link leads to it.</p>}
           </div>
         </section>
       </div>

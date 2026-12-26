@@ -98,8 +98,8 @@ The first admin is made on the [command line](deployment.md#on-one-server). Admi
 
 ![Paid orders to ship, products that run out, and the revenue of 30 days](images/admin-overview.webp)
 
-What has to be shipped, what runs out, which [pages](#pages) have no text yet, and the revenue of the last 30 days without refunds and lost disputes. When a
-customer disputes a payment, a bank asks about one, a refund failed, or a customer [withdrew](#when-a-customer-withdraws), a box at the top says so and leads to these orders. The same box names the pages without a text.
+What has to be shipped, what runs out, which [pages](#pages) customers cannot read, and the revenue of the last 30 days without refunds and lost disputes. When a
+customer disputes a payment, a bank asks about one, a refund failed, or a customer [withdrew](#when-a-customer-withdraws), a box at the top says so and leads to these orders. The same box names the pages that customers cannot read.
 
 ### Orders
 
@@ -121,7 +121,7 @@ way it was paid. Refunds that are made in the Stripe Dashboard appear here too.
 When something is wrong with the money, the order says it at the top:
 
 - **The customer disputes the payment, or their bank asks about it.** You see until when to answer, with a link to the payment in the Stripe Dashboard. While a dispute is
-  open, nothing can be paid back. Do not ship the order until it is over.
+  open, nothing can be paid back. When the bank only asks, you can still refund, and a full refund can end it. Do not ship the order until it is over.
 - **The bank took the money back.** The order says how much. If the goods came back, add them to the stock under "Products".
 - **The customer is still owed money,** because a refund failed. Start a new one. If that fails too, choose "Paid back another way", record the amount, and only then send the
   money yourself, for example by bank transfer. The customer gets an email.
