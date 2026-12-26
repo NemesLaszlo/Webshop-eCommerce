@@ -63,6 +63,7 @@ export function OrderWithdrawal({ order }: { order: AdminOrderDTO }) {
       {closing && (
         <ConfirmDialog title="Close the request?" action="Close the request" onConfirm={() => close(closing)} onClose={() => setClosing(undefined)}>
           <p>Use this when nothing more will be paid back for it. The customer gets no email about it, so write to them. This cannot be undone.</p>
+          {hasEarlierStatement(order) && <p>This also ends what the customer withdrew from before in this request.</p>}
           {order.status === 'paid' && !order.isRestocked && order.moneyBack.owed === 0 && <p>After that, the order waits to be shipped again.</p>}
         </ConfirmDialog>
       )}
@@ -73,6 +74,23 @@ export function OrderWithdrawal({ order }: { order: AdminOrderDTO }) {
 const namesOf = ({ lines }: AdminOrderDTO, { productIds }: AdminWithdrawalDTO): string =>
   withdrawnLines(lines, productIds)?.map(({ name, quantity }) => `${quantity} × ${name}`).join(', ') ?? 'the whole order'
 
+/** Whether the customer added items to the statement that is open now. */
+function hasEarlierStatement({ withdrawals }: AdminOrderDTO): boolean {
+  const before = withdrawals.at(-2)
+  return withdrawals.at(-1)?.closedAt === null && before !== undefined && isReplaced(before)
+}
+
+/** The same steps as in the table of docs/guide.md, "When a customer withdraws". */
+function whatToDo({ shipment, isRestocked }: AdminOrderDTO, isPart: boolean): string {
+  if (isPart) {
+    return shipment
+      ? 'Refund only these items, and add them under Products when they are back. Then close the request, or it stays under "Needs attention".'
+      : 'Refund only these items, and add them under Products. Then close the request, so that the rest can be shipped.'
+  }
+  if (shipment) return 'Refund the order, and put into the stock what came back. If you keep a part of the money, close the request after the refund.'
+  return `Refund the whole amount${isRestocked ? '' : ', and tick that all items go back into stock'}.`
+}
+
 function OpenWithdrawal({ order, withdrawal, onClose }: { order: AdminOrderDTO; withdrawal: AdminWithdrawalDTO; onClose: () => void }) {
   const { statedAt, isSignedIn, name, email, productIds } = withdrawal
   const { shipment } = order
@@ -81,9 +99,10 @@ function OpenWithdrawal({ order, withdrawal, onClose }: { order: AdminOrderDTO; 
   const payBackBy = isTest ? null : order.payBackBy
   const items = withdrawnLines(order.lines, productIds)
   // The days count from the first statement of the request, not from the one that is shown.
-  const before = order.withdrawals.at(-2)
-  const hasEarlier = before !== undefined && isReplaced(before)
-  const isLate = Boolean(payBackBy && isDayOver(payBackBy))
+  const hasEarlier = hasEarlierStatement(order)
+  // Money is left, but none of it can be refunded: only a dispute does that. Who pays another way now, before the bank decides, may lose the money twice.
+  const isBlocked = payBackBy !== null && order.refundable === 0
+  const isLate = payBackBy !== null && !isBlocked && isDayOver(payBackBy)
   return (
     <Notice look={{ tone: isLate ? 'red' : payBackBy ? 'amber' : 'gray', icon: FileX }}>
       <p className="font-semibold">The customer withdrew from {items ? 'a part of this order' : 'this order'}</p>
@@ -96,19 +115,19 @@ function OpenWithdrawal({ order, withdrawal, onClose }: { order: AdminOrderDTO; 
         {items && <ul className="list-disc space-y-0.5 pl-5">{items.map((line) => <li key={line.productId}>{line.quantity} × {line.name}</li>)}</ul>}
         {payBackBy ? (
           <>
+            {isBlocked && <p className="font-semibold">The customer&apos;s bank decides first. Pay nothing back until then.</p>}
             {isLate && <p className="font-semibold">The day to pay back is over.</p>}
             <p>
               <strong className="font-semibold">Pay back by {formatDate(payBackBy)}</strong>, {WITHDRAWAL_PAYBACK_DAYS} days after the {hasEarlier ? 'first ' : ''}statement{hasEarlier && ' of this request'}. The shop does not check whether the
               right of withdrawal applies, or whether {hasEarlier ? 'each statement' : 'the statement'} came in time.
             </p>
-            {shipment && <p>You may wait until the goods are back or the customer shows that they sent them.</p>}
-            {items && (
-              <p>
-                {shipment
-                  ? 'Refund only these items, and add them under Products when they are back.'
-                  : 'Refund only these items, and add them under Products. Then close the request, so that the rest can be shipped.'}
-              </p>
+            {!isBlocked && (
+              <>
+                {shipment && <p>You may wait until the goods are back or the customer shows that they sent them.</p>}
+                <p>{whatToDo(order, items !== null)}</p>
+              </>
             )}
+            <p>If the customer has no right to withdraw, close the request and write to them.</p>
           </>
         ) : <p>{isTest ? 'This is a test order, so there is nothing to pay back.' : 'Nothing is left to pay back. A refund that is still on its way counts as paid.'}</p>}
       </div>

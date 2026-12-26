@@ -64,7 +64,7 @@ export function createServices({ database, files, cache, config, log }: Parts) {
   const eventCatchUp = new EventCatchUpService({ database, gateway, payments, stripeStatus, alerts, isOnline: config.isOnline, log })
   const adminPayments = new AdminPaymentService({ store, gateway, disputes, limiter, log })
   const orders = new OrderService({ database, shop, store, payments, policies, users, mails, templates, limiter, isLive: gateway.isLive, log })
-  const withdrawals = new WithdrawalService({ database, store, mails, templates, limiter })
+  const withdrawals = new WithdrawalService({ database, store, alerts, mails, templates, limiter })
   const oldOrders = new OldOrderService({ database, shop, store, log })
   const testOrders = new TestOrderService({ database, gateway, payments, store })
   const stripeCheck = new StripeCheck({ gateway, stripeStatus, secretKey: config.stripe.secretKey, publicUrl, currency: shop.currency })

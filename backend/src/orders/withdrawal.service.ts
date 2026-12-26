@@ -4,9 +4,11 @@ import type { SignedInUser } from '../accounts/session.service.ts'
 import type { Database } from '../database/database.ts'
 import type { OrderDocument, OrderWithdrawal } from '../database/documents.ts'
 import { Errors } from '../errors.ts'
+import type { AlertService } from '../mail/alert.service.ts'
 import type { MailService } from '../mail/mail.service.ts'
 import type { MailTemplates } from '../mail/templates.ts'
 import type { RateLimiter } from '../shop/rateLimiter.ts'
+import { restOf } from './orderMoney.ts'
 import { openWithdrawalOf, withdrawalRequestOf, type OrderStore } from './order.store.ts'
 
 type Statement = Pick<OrderWithdrawal, 'statedAt' | 'name' | 'email' | 'isSignedIn' | 'productIds'>
@@ -19,13 +21,17 @@ type Statement = Pick<OrderWithdrawal, 'statedAt' | 'name' | 'email' | 'isSigned
 export class WithdrawalService {
   private readonly database: Database
   private readonly store: OrderStore
+  private readonly alerts: AlertService
   private readonly mails: MailService
   private readonly templates: MailTemplates
   private readonly limiter: RateLimiter
 
-  constructor(services: { database: Database; store: OrderStore; mails: MailService; templates: MailTemplates; limiter: RateLimiter }) {
+  constructor(services: {
+    database: Database; store: OrderStore; alerts: AlertService; mails: MailService; templates: MailTemplates; limiter: RateLimiter
+  }) {
     this.database = services.database
     this.store = services.store
+    this.alerts = services.alerts
     this.mails = services.mails
     this.templates = services.templates
     this.limiter = services.limiter
@@ -88,6 +94,7 @@ export class WithdrawalService {
     const withdrawal: OrderWithdrawal = { ...statement, isOpen: true, closedAt: null, closedBy: null }
     order.withdrawals = [...(order.withdrawals ?? []), withdrawal]
     for (const recipient of recipients) await this.mails.queue(recipient, this.templates.withdrawalReceived(order, withdrawal, earlier), session)
+    await this.alerts.aboutOrder('withdrawal', order, restOf(order), session)
   }
 }
 

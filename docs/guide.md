@@ -135,6 +135,7 @@ More about it is in [Payments](payments.md#disputes).
 
 The overview counts these orders, and they have the mark "Withdrawn" in the list. The order says at the top what the customer withdrew from, when, and until when to pay
 back: 14 days after the statement. When the customer added items later, the days count from the first statement of the request.
+With [`SHOP_ALERT_EMAIL`](payments.md#emails-when-something-is-wrong), the shop also gets an email for each statement.
 
 **Nothing happens by itself.** You decide, and you act by that day:
 

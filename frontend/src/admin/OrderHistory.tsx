@@ -21,7 +21,7 @@ export function OrderHistory({ events }: { events: OrderEventDTO[] }) {
           <div className="min-w-0 flex-1 pt-1">
             <div className="flex flex-wrap justify-between gap-x-4">
               <p className="font-medium">{EVENT_NAMES[event.type]}</p>
-              <p className="text-muted">{formatDateTime(event.at)}{event.by && `, ${event.by}`}</p>
+              <p className="text-muted [overflow-wrap:anywhere]">{formatDateTime(event.at)}{event.by && `, ${event.by}`}</p>
             </div>
             {event.note && <p className="mt-0.5 [overflow-wrap:anywhere]">{event.note}</p>}
           </div>

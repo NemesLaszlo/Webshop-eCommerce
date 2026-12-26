@@ -134,7 +134,7 @@ A customer can withdraw from a paid order, or from some of its items. The order 
 - **A dispute comes first.** While one is open, Stripe pays nothing back, but the day to pay back stays the same. When the bank only asks, a refund works. When the
   bank gave all of the money to the customer, nothing is left to pay back.
 
-What an admin has to do, and by when, is in the [guide](guide.md#when-a-customer-withdraws).
+With `SHOP_ALERT_EMAIL`, the shop gets [an email](#emails-when-something-is-wrong) for each statement. What an admin has to do, and by when, is in the [guide](guide.md#when-a-customer-withdraws).
 
 ## Setting up Stripe
 
@@ -256,6 +256,7 @@ does not name the customer.
 | Stripe does not know the payment of an order, so the order was canceled | once for each order |
 | A payment has another amount or currency than its order, so the order does not become paid | once for each order |
 | Stripe reports a refund that is more than what is left, or that succeeded after it failed here | once for each refund |
+| A customer [withdrew](#when-a-customer-withdraws) from an order or from a part of it, or added items | once for each statement. One that changes nothing sends none |
 | Stripe has events that the webhook did not bring, sends them with the payload style Thin, or was not asked for more than 30 days | once a day at most for each of the three |
 
 ### Before you take real money

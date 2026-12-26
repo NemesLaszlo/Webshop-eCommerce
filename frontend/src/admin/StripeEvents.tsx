@@ -14,7 +14,8 @@ export function StripeEvents({ webhook }: {
   if (!refusedAt && !missedAt) return null
   const isThin = refusedReason === 'thin'
   return (
-    <Notice look={{ tone: 'amber', icon: Unplug }} className="lg:col-span-2">
+    // As large as "Needs attention", which can be right above it.
+    <Notice look={{ tone: 'amber', icon: Unplug }} className="gap-3! rounded-lg! p-4! sm:p-5! lg:col-span-2">
       <h2 className={`${HEADING} mb-1`}>Check the connection to Stripe</h2>
       <div className="space-y-2">
         {refusedAt && (isThin ? (

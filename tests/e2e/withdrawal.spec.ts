@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { api, type OrderDTO } from '@webshop/shared'
 import { ADDRESS, call, payOrder, placeOrder, placePaidOrder, PASSWORD, unique, type Shop } from './support/shop.ts'
+import { reportDispute } from './support/stripe.ts'
 import { expect, signIn, signUp, signUpAdmin, test } from './support/test.ts'
 
 const LINK = 'Withdraw from contract here'
@@ -184,6 +185,10 @@ test('a customer adds items to an open withdrawal, and the admin sees the days s
   await expect(notice(admin)).toContainText(`Pay back by ${new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' }).format(due)}, 14 days after the first statement of this request.`)
   await expect(main(admin).getByText(new RegExp(`^The customer withdrew on .+ from 1 × ${first.name}\\. A later statement added to it\\.$`))).toBeVisible()
 
+  await admin.getByRole('button', { name: 'Close the request' }).click()
+  await expect(admin.getByRole('dialog')).toContainText('This also ends what the customer withdrew from before in this request.')
+  await admin.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+
   // The last item has no choice, and with it nothing is left to add.
   await withdraw(page, order, [second.productId])
   await page.goto(`/withdraw?order=${order.id}`)
@@ -208,7 +213,7 @@ test('the form takes the whole order while a part of it is withdrawn', async ({ 
   await page.goto('/withdraw')
   await fillForm(page, { orderNumber: order.number, email })
   await confirm(page).click()
-  await expect(main(page).getByText('If you withdrew from the whole order before and the shop still looks at it, you get no second email.')).toBeVisible()
+  await expect(confirm(page)).toHaveCount(0)
   expect(await shop.mailsTo(email, RECEIPT)).toHaveLength(2)
   await page.goto(`/orders/${order.id}`)
   await expect(main(page).getByText(/^You withdrew from this order\. /)).toBeVisible()
@@ -401,6 +406,7 @@ test('an admin sees a withdrawal and until when to decide, closes it, and the or
   await page.getByRole('button', { name: 'Close the request' }).click()
   await expect(dialog).toContainText('The customer gets no email about it, so write to them.')
   await expect(dialog).toContainText('After that, the order waits to be shipped again.')
+  await expect(dialog).not.toContainText('This also ends')
   await dialog.getByRole('button', { name: 'Close the request' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'The request is closed. The order waits to be shipped again.' })).toBeVisible()
   await expect(notice(page)).toHaveCount(0)
@@ -435,6 +441,43 @@ test('an admin with an old page does not close a statement that nobody has read'
   await expect(main(page).getByText(/^The customer withdrew on /)).toHaveCount(1)
 })
 
+test('an admin reads what to do for each kind of order, as in the guide', async ({ page, openOther, shop }) => {
+  const customer = await openOther()
+  const email = await signUp(customer)
+  await signUpAdmin(page, shop)
+  const ship = (id: string) => call(page.request, api.admin.shipOrder, { params: { id }, body: { carrier: 'GLS', trackingNumber: '' } })
+
+  const whole = await orderFor(customer, shop)
+  await withdraw(customer, whole)
+  await page.goto(`/admin/orders/${whole.id}`)
+  await expect(notice(page)).toContainText('Refund the whole amount, and tick that all items go back into stock.')
+  await expect(notice(page)).toContainText('If the customer has no right to withdraw, close the request and write to them.')
+
+  // Somebody who pays by bank transfer now may lose the money twice, so nothing presses them, also after the day.
+  await shop.ageWithdrawal(whole.id, 15)
+  await page.reload()
+  await expect(notice(page)).toContainText('The day to pay back is over.')
+  const late = await notice(page).locator('..').getAttribute('class') ?? ''
+  const { paymentIntentId } = await shop.orderOf(email)
+  await reportDispute(`dp_${unique()}`, paymentIntentId ?? '', 'needs_response')
+  await page.reload()
+  await expect(notice(page)).toContainText("The customer's bank decides first. Pay nothing back until then.")
+  for (const text of ['Refund the whole amount', 'The day to pay back is over.']) await expect(notice(page)).not.toContainText(text)
+  await expect(notice(page).locator('..')).not.toHaveClass(late)
+
+  // The refund of a part ends nothing. Without the last step, the order would turn red after the day.
+  const part = await orderFor(customer, shop, 2)
+  await ship(part.id)
+  await withdraw(customer, part, [part.lines[0]?.productId ?? ''])
+  await call(page.request, api.admin.refundOrder, { params: { id: part.id }, body: { refundId: crypto.randomUUID(), amount: 2_500, reason: 'Withdrawal', restock: false } })
+  await page.goto(`/admin/orders/${part.id}`)
+  await expect(notice(page)).toContainText('add them under Products when they are back. Then close the request, or it stays under "Needs attention".')
+  await page.getByRole('button', { name: 'Close the request' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Close the request' }).click()
+  await expect(page.getByRole('status').filter({ hasText: /^The request is closed\.$/ })).toBeVisible()
+  await expect(notice(page)).toHaveCount(0)
+})
+
 test('an admin sees who withdrew without a sign-in, when it is late, and when nothing is left to pay back', async ({ page, openOther, shop }) => {
   const customer = await openOther()
   const email = await signUp(customer)
@@ -446,6 +489,7 @@ test('an admin sees who withdrew without a sign-in, when it is late, and when no
   await expect(notice(page)).toContainText(`through the form without a sign-in. The confirmation went to ${email}.`)
   await expect(notice(page)).toContainText('Name in the form: Anna K.')
   await expect(notice(page)).toContainText('You may wait until the goods are back or the customer shows that they sent them.')
+  await expect(notice(page)).toContainText('If you keep a part of the money, close the request after the refund.')
   await expect(notice(page)).not.toContainText('Refund only these items')
   await expect(notice(page)).not.toContainText('The day to pay back is over.')
   await shop.ageWithdrawal(order.id, 15)
