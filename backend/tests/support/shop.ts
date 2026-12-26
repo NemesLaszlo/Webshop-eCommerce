@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { api, type AddressDTO, type CreateProductDTO, type Endpoint, type ErrorDTO, type RequestOf, type ResponseOf } from '@webshop/shared'
-import { inject } from 'vitest'
+import { inject, vi } from 'vitest'
 import { readConfig, type Config } from '../../src/config.ts'
 import { Database } from '../../src/database/database.ts'
 import { migrate } from '../../src/database/migrations.ts'
@@ -178,6 +178,38 @@ export class TestShop {
   /** The customer pays, and Stripe reports it. */
   async pay(intentId: string): Promise<void> {
     await this.stripe.sendEvent(this.url, 'payment_intent.succeeded', this.stripe.setIntent(intentId, 'succeeded'))
+  }
+
+  /** Does something at the last moment before the next transaction. */
+  beforeTransaction(work: () => Promise<unknown>): void {
+    const { database } = this
+    const transaction = database.transaction.bind(database)
+    vi.spyOn(database, 'transaction').mockImplementationOnce(async (run) => {
+      await work()
+      return transaction(run)
+    })
+  }
+
+  /**
+   * Call it inside a transaction, to let another one meet it. Starts `work` and comes back when it is done, or when MongoDB makes a
+   * transaction of it start again, because the open one has changed the same document. Then `work` can only finish after the open one, so
+   * await `done` outside of it.
+   */
+  async startMeanwhile(work: () => Promise<unknown>): Promise<{ done: Promise<unknown> }> {
+    const { database } = this
+    const transaction = database.transaction.bind(database)
+    const { promise: hasToWait, resolve: startsAgain } = Promise.withResolvers<void>()
+    const spy = vi.spyOn(database, 'transaction').mockImplementation((run) => {
+      let tries = 0
+      return transaction((session) => {
+        if (++tries > 1) startsAgain()
+        return run(session)
+      })
+    })
+    const done = work()
+    await Promise.race([done, hasToWait])
+    spy.mockRestore()
+    return { done }
   }
 
   /** The subjects of the emails that wait for somebody. */

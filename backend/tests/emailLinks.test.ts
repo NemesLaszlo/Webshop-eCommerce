@@ -416,15 +416,16 @@ describe('an account that changes its address', () => {
     const caller = { id: new ObjectId(client.id), name: 'Anna Kiss', email: client.email, role: 'customer' as const }
     const { accounts, emailLinks } = shop.services
     const send = emailLinks.send.bind(emailLinks)
-    let newPassword: Promise<unknown> = Promise.resolve()
+    let newPassword: Promise<unknown> | undefined
     vi.spyOn(emailLinks, 'send').mockImplementationOnce(async (...args) => {
       await send(...args)
-      newPassword = accounts.changePassword(caller, { currentPassword: PASSWORD, newPassword: NEW_PASSWORD }, '192.0.2.6')
-      // It has to wait for this transaction. If it did not, it would be done by now and would have missed the link.
-      await Promise.race([newPassword, new Promise((resolve) => setTimeout(resolve, 1_500))])
+      // It has to wait for this transaction. If it did not, it would be done now and would have missed the link.
+      newPassword = (await shop.startMeanwhile(() =>
+        accounts.changePassword(caller, { currentPassword: PASSWORD, newPassword: NEW_PASSWORD }, '192.0.2.6'))).done
     })
     // The same name, so that only the count of the account changes.
     await change(client, freeAddress())
+    expect(newPassword).toBeDefined()
     await newPassword
     expect(await shop.database.emailLinks.countDocuments({ userId: caller.id })).toBe(0)
   })
@@ -446,6 +447,49 @@ describe('an account that changes its address', () => {
     await confirm(await linkToChange(client, freeAddress()))
     const { error } = await shop.visitor().call(api.account.resetPassword, { body: { token: resetToken, newPassword: NEW_PASSWORD } })
     expect(error?.code).toBe('account.reset_link_invalid')
+  })
+})
+
+describe('a link for a new password', () => {
+  const askForReset = (email: string) => shop.visitor().call(api.account.requestPasswordReset, { body: { email } })
+  const resetsOf = async ({ id, email }: { id: string; email: string }) => ({
+    links: await shop.database.passwordResets.countDocuments({ userId: new ObjectId(id) }),
+    mails: (await shop.mailsTo(email)).filter((subject) => subject.startsWith('Set a new password')).length,
+  })
+  /** What can happen to an account while somebody asks for a link. */
+  const prepare = async (what: string) => {
+    const client = await shop.customer()
+    if (what === 'a new address') {
+      const token = await linkToChange(client, freeAddress())
+      return { client, work: () => confirm(token) }
+    }
+    if (what === 'a deletion') return { client, work: () => client.call(api.account.delete, { body: { password: PASSWORD } }) }
+    const admin = await shop.admin()
+    return { client, work: () => admin.call(api.admin.updateUser, { params: { id: client.id }, body: { isBlocked: true } }) }
+  }
+
+  it.each(['a new address', 'a block', 'a deletion'])('is not sent when %s comes first at the last moment', async (what) => {
+    const { client, work } = await prepare(what)
+    shop.beforeTransaction(async () => expect((await work()).error).toBeNull())
+    // The answer for an address without an account.
+    expect(await askForReset(client.email)).toEqual({ status: 204, data: undefined, error: null })
+    expect(await shop.database.users.countDocuments({ email: client.email, isBlocked: false })).toBe(0)
+    expect(await resetsOf(client)).toEqual({ links: 0, mails: 0 })
+  })
+
+  it.each(['a new address', 'a deletion'])('is ended by %s at the same moment', async (what) => {
+    const { client, work } = await prepare(what)
+    const { mails } = shop.services
+    const queue = mails.queue.bind(mails)
+    let change: ReturnType<typeof work> | undefined
+    // The last step of the transaction: the link is written, but nobody else can see it yet.
+    vi.spyOn(mails, 'queue').mockImplementationOnce(async (...args) => {
+      await queue(...args)
+      await shop.startMeanwhile(() => (change = work()))
+    })
+    expect(await askForReset(client.email)).toMatchObject({ status: 204, error: null })
+    expect(await change).toMatchObject({ status: 204, error: null })
+    expect((await resetsOf(client)).links).toBe(0)
   })
 })
 

@@ -148,6 +148,12 @@ export class AccountService {
     if (!(await this.limiter.allows('passwordResetAccount', user._id.toHexString()))) return
     const token = createToken()
     await this.database.transaction(async (session) => {
+      // The account can have another address by now, or be blocked or gone. Then the old mailbox must not get a link. The write also makes
+      // such a change wait when it comes at the same moment, and it ends the link afterwards. Reading the account again would not do that.
+      const { matchedCount } = await this.database.users.updateOne(
+        { _id: user._id, email: user.email, isBlocked: false }, { $inc: { lockCount: 1 } }, { session },
+      )
+      if (matchedCount === 0) return
       // Only the newest link works.
       await this.database.passwordResets.deleteMany({ userId: user._id }, { session })
       await this.database.passwordResets.insertOne(

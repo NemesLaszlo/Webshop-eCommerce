@@ -11,7 +11,7 @@ export interface UserDocument {
   passwordHash: string
   role: UserRole
   isBlocked: boolean
-  /** Grows with every order, review, sign-in and change of the profile of this person. See `UserService.lock`. */
+  /** Grows with every order, review, sign-in, change of the profile and link for a new password of this person. See `UserService.lock`. */
   lockCount: number
   createdAt: Date
 }
