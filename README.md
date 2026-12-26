@@ -6,9 +6,10 @@ inside the shop, orders, refunds and an admin area. Made for one seller.
 - **Payments that stay correct.** Only Stripe decides whether an order is paid. Lost, late and repeated messages, a closed browser and a
   stopped server are all handled, and [tested](docs/payments.md#how-it-is-tested).
 - **Stock that stays correct.** An order takes its goods at once, holds them for 30 minutes (a setting) and gives them back when nobody pays.
-- **Also in it.** Accounts, reviews, emails, partial refunds, parcel numbers, disputes, low stock.
-- **Few parts.** One container, MongoDB, a Stripe account and a mail server. No Redis, no queue. Pictures are in a folder, in S3 or in Azure Blob
-  Storage. Several servers can share the work.
+- **Also in it.** Accounts, reviews, emails, partial refunds, withdrawals, parcel numbers, disputes, low stock.
+- **Your own terms.** Admins write the pages for contact, terms, returns and privacy in the shop, and an order keeps the version of the terms it was placed under.
+- **Few parts.** One container, MongoDB, a Stripe account and a mail server. No queue. Pictures are in a folder, in S3 or in Azure Blob
+  Storage. Several servers can share the work, and Redis can hold their cache.
 
 What it does not do is in [Limits](docs/architecture.md#limits), for example orders without an account, or tax for several countries.
 
@@ -35,7 +36,7 @@ CVC. The emails of the shop arrive at <http://localhost:8026>.
 
 ## How it works
 
-![The browser, the server with its modules, and Stripe, the mail server, MongoDB and the storage for files around it](docs/diagrams/architecture.png)
+![The browser, the server with its modules, and Stripe, the mail server, MongoDB, the storage for files and, if you want it, Redis around it](docs/diagrams/architecture.png)
 
 | Folder | What is in it |
 |---|---|

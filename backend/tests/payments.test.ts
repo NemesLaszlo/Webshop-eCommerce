@@ -2,14 +2,15 @@ import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
-import { api } from '@webshop/shared'
+import { api, MAX_POLICY_LENGTH, type OrderPoliciesDTO } from '@webshop/shared'
 import { ObjectId } from 'mongodb'
 import type Stripe from 'stripe'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/http/app.ts'
 import { createLog } from '../src/log.ts'
 import { HANDLED_EVENTS } from '../src/orders/payment.service.ts'
 import { createServices } from '../src/services.ts'
+import { openFakeServer } from './support/mailServer.ts'
 import { ADDRESS, PASSWORD, TestShop } from './support/shop.ts'
 import { DISPUTE_DUE_BY } from './support/stripeStandIn.ts'
 
@@ -151,6 +152,93 @@ describe('paying', () => {
   })
 })
 
+describe('the email about a paid order', () => {
+  const publish = (slug: 'terms' | 'returns', text: string, baseVersion: number) => shop.services.policies.publish(slug, { text, baseVersion }, 'Admin')
+  afterEach(async () => {
+    vi.restoreAllMocks()
+    await shop.database.policyVersions.deleteMany({})
+  })
+  /** An order that waits for its payment, placed under these versions. */
+  const place = async (policies?: OrderPoliciesDTO) => {
+    const customer = await shop.customer()
+    const items = [{ productId: (await shop.product()).id, quantity: 1 }]
+    const { data } = await customer.call(api.orders.create, {
+      body: { checkoutId: crypto.randomUUID(), items, shippingAddress: ADDRESS, expectedTotal: 3_490, ...(policies && { policies }) },
+    })
+    const { data: payment } = await customer.call(api.orders.startPayment, { params: { id: data.id } })
+    return { customer, id: data.id, intentId: payment.clientSecret.split('_secret_')[0] ?? '' }
+  }
+  const textTo = async (email: string) => {
+    const mails = await shop.database.mails.find({ to: email }).toArray()
+    expect(mails).toHaveLength(1)
+    return mails[0]?.text ?? ''
+  }
+  const linkTo = (path: string) => new URL(path, shop.config.publicUrl).href
+
+  it('holds the texts that the order was placed under, and not newer ones', async () => {
+    await publish('terms', '# Our terms\n\n- the old rule', 0)
+    await publish('returns', 'Send it back within 30 days.', 0)
+    const { customer, intentId } = await place({ terms: 1, returns: 1 })
+    await publish('terms', 'The new rule', 1)
+    await publish('returns', '', 1)
+    await shop.pay(intentId)
+    const text = await textTo(customer.email)
+    const parts = [
+      'Total: ', 'Terms, version of ', '# Our terms\n\n- the old rule', linkTo('/terms?version=1'), 'Returns, version of ', 'Send it back within 30 days.', linkTo('/returns?version=1'),
+    ].map((part) => text.indexOf(part))
+    expect(parts).not.toContain(-1)
+    expect(parts).toEqual(parts.toSorted((a, b) => a - b))
+    expect(text).not.toContain('The new rule')
+  })
+
+  it('has none when the order names none, or only a text of the demo in a shop that is online', async () => {
+    await shop.services.policies.addDemo({ contact: 'Demo', terms: 'Demo terms', returns: 'Demo returns', privacy: 'Demo' })
+    const unnamed = await place()
+    await shop.pay(unnamed.intentId)
+    expect(await textTo(unnamed.customer.email)).not.toMatch(/Terms|Returns|version/)
+
+    const demo = await place({ terms: 1, returns: 1 })
+    shop.stripe.setIntent(demo.intentId, 'succeeded')
+    const { payments } = createServices({ ...shop, config: { ...shop.config, isOnline: true }, log: createLog(shop.config) })
+    expect((await payments.refresh(new ObjectId(demo.id), new ObjectId(demo.customer.id))).status).toBe('paid')
+    expect(await textTo(demo.customer.email)).not.toMatch(/Terms|Returns|version|Demo/)
+  })
+
+  it('is sent with links, and the order becomes paid, when the texts cannot be read', async () => {
+    await publish('terms', 'Our terms', 0)
+    const { customer, id, intentId } = await place({ terms: 1, returns: null })
+    const lines: string[] = []
+    const log = createLog({ logLevel: 'info', isProduction: true }, { write: (line) => void lines.push(line) })
+    const { payments } = createServices({ ...shop, log })
+    shop.stripe.setIntent(intentId, 'succeeded')
+    vi.spyOn(shop.database.policyVersions, 'findOne').mockRejectedValue(new Error('The connection was lost'))
+    expect((await payments.refresh(new ObjectId(id), new ObjectId(customer.id))).status).toBe('paid')
+    const text = await textTo(customer.email)
+    expect(text).toContain(`Terms of this order: ${linkTo('/terms?version=1')}`)
+    expect(text).not.toMatch(/Our terms|Returns/)
+    expect(lines.map((line) => JSON.parse(line) as object)).toMatchObject([{ level: 40, orderId: id, msg: expect.stringContaining('The terms of an order could not be read') as string }])
+    expect(lines.join('')).not.toContain(customer.email)
+  })
+
+  it('goes out with two texts of the greatest length', async () => {
+    const [terms, returns] = ['ő'.repeat(MAX_POLICY_LENGTH), 'ű'.repeat(MAX_POLICY_LENGTH)]
+    await publish('terms', terms, 0)
+    await publish('returns', returns, 0)
+    const { customer, intentId } = await place({ terms: 1, returns: 1 })
+    await shop.pay(intentId)
+    const text = await textTo(customer.email)
+    expect([text.includes(terms), text.includes(returns)]).toEqual([true, true])
+
+    using server = await openFakeServer()
+    const { mails } = createServices({ ...shop, config: { ...shop.config, mail: { ...shop.config.mail, port: server.port } }, log: createLog(shop.config) })
+    await shop.database.mails.deleteMany({ to: { $ne: customer.email } })
+    await mails.sendQueued()
+    mails.close()
+    expect(server.commands).toContain(`RCPT TO:<${customer.email}>`)
+    expect(await shop.mailsTo(customer.email)).toEqual([])
+  })
+})
+
 describe('the webhook', () => {
   it('refuses a wrong signature', async () => {
     const customer = await shop.customer()
@@ -214,6 +302,15 @@ describe('the webhook', () => {
     expect((await shop.services.store.get(new ObjectId(order.id))).disputes).toEqual([
       { id: 'dp_1', isOpen: false, status: 'won', amount: order.totals.total, currency: 'eur', dueBy: null, isRefundable: false },
     ])
+  })
+
+  it.each([null, 0])('has no date for a dispute that nobody can answer, for which Stripe sends %s', async (dueBy) => {
+    const { order, intentId } = await shop.placeOrder(await shop.customer(), [{ productId: (await shop.product()).id, quantity: 1 }])
+    await shop.pay(intentId)
+    const dispute = shop.stripe.setDispute(`dp_no_date_${order.id}`, intentId, 'needs_response')
+    dispute.evidence_details.due_by = dueBy
+    expect(await shop.stripe.sendEvent(shop.url, 'charge.dispute.created', dispute)).toBe(200)
+    expect((await shop.services.store.get(new ObjectId(order.id))).disputes).toMatchObject([{ status: 'needs_response', dueBy: null }])
   })
 
   it('believes what Stripe says about a dispute, and not the event', async () => {

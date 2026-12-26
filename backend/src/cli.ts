@@ -1,5 +1,6 @@
 import { emailSchema } from '@webshop/shared'
 import { DEMO_PASSWORD } from './accounts/demoAccounts.ts'
+import { openCache } from './cache/cache.ts'
 import { readConfigOrExit } from './config.ts'
 import { Database } from './database/database.ts'
 import { migrate } from './database/migrations.ts'
@@ -49,8 +50,9 @@ if (command === 'test-email') {
 
 const log = createLog({ ...config, logLevel: 'warn' })
 const files = await openFileStore(config.storage)
-const database = await Database.connect(config.mongoUri)
-const services = createServices({ database, files, config, log })
+const database = await Database.connect(config.mongoUri, log)
+const cache = await openCache(config, log)
+const services = createServices({ database, files, cache, config, log })
 try {
   await migrate(database, files, log)
   if (command === 'seed') {
@@ -82,5 +84,6 @@ try {
   process.exitCode = 1
 } finally {
   services.mails.close()
+  cache.close()
   await database.close()
 }

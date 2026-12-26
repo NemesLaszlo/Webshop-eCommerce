@@ -1,7 +1,10 @@
-import { MongoClient, MongoError, MongoNetworkError, MongoServerError, MongoServerSelectionError, type ClientSession, type Collection, type Db } from 'mongodb'
+import {
+  MongoClient, MongoError, MongoNetworkError, MongoServerError, MongoServerSelectionError, type ClientSession, type Collection, type ConnectionClosedEvent, type Db,
+} from 'mongodb'
+import type { Logger } from '../log.ts'
 import type {
   CounterDocument, EmailLinkDocument, ImageDocument, JobLeaseDocument, LimitDocument, MailDocument, MigrationDocument, OrderDocument, PasswordResetDocument,
-  ProductDocument, ReviewDocument, SessionDocument, StripeStatusDocument, UserDocument,
+  PolicyVersionDocument, ProductDocument, ReviewDocument, SessionDocument, StripeStatusDocument, UserDocument,
 } from './documents.ts'
 
 /** The collections with their types, and transactions. */
@@ -15,6 +18,7 @@ export class Database {
   readonly images: Collection<ImageDocument>
   readonly reviews: Collection<ReviewDocument>
   readonly orders: Collection<OrderDocument>
+  readonly policyVersions: Collection<PolicyVersionDocument>
   readonly mails: Collection<MailDocument>
   readonly counters: Collection<CounterDocument>
   readonly limits: Collection<LimitDocument>
@@ -34,6 +38,7 @@ export class Database {
     this.images = this.db.collection('images')
     this.reviews = this.db.collection('reviews')
     this.orders = this.db.collection('orders')
+    this.policyVersions = this.db.collection('policyVersions')
     this.mails = this.db.collection('mails')
     this.counters = this.db.collection('counters')
     this.limits = this.db.collection('limits')
@@ -42,13 +47,20 @@ export class Database {
     this.migrations = this.db.collection('migrations')
   }
 
-  static async connect(uri: string): Promise<Database> {
+  static async connect(uri: string, log: Logger): Promise<Database> {
     const client = new MongoClient(uri, {
       appName: 'webshop',
       serverSelectionTimeoutMS: 10_000,
+      // A new connection that gets no answer holds up a request this long, before the driver tries again. Its default is 30 seconds.
+      connectTimeoutMS: 5_000,
       // An order that was confirmed to a customer must survive the loss of a server.
       writeConcern: { w: 'majority' },
       ignoreUndefined: true,
+    })
+    // The driver keeps the error in the event, but not in its types. Without one, a connection that worked was closed: when the database
+    // stops, that happens to all of them at once, and the requests report it. The message of the error can hold the address.
+    client.on('connectionClosed', ({ connectionId, error }: ConnectionClosedEvent & { error?: Error | null }) => {
+      if (error) log.warn({ error: error.name, connectionId }, 'A new connection to the database failed')
     })
     await client.connect()
     return new Database(client)
@@ -70,8 +82,12 @@ export class Database {
     await this.counters.updateOne({ _id: `lock:${name}` }, { $inc: { value: 1 } }, { upsert: true, session })
   }
 
+  /**
+   * Fails when the database does not answer within 3 seconds, so before the health check of the Dockerfile gives up. The driver then
+   * closes the connection that was silent, and the next ping opens another one.
+   */
   async ping(): Promise<void> {
-    await this.db.command({ ping: 1 }, { timeoutMS: 3_000 })
+    await this.db.command({ ping: 1 }, { signal: AbortSignal.timeout(3_000) })
   }
 
   async close(): Promise<void> {

@@ -2,6 +2,7 @@ import type { OrderDTO } from '@webshop/shared'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { focusMain } from '../lib/focus.ts'
 import { formatTime } from '../lib/format.ts'
+import { openWithdrawal } from '../lib/withdrawal.ts'
 import { ButtonLink } from '../ui/controls.tsx'
 import { Section } from '../ui/page.tsx'
 import { HEADING } from '../ui/styles.ts'
@@ -56,6 +57,7 @@ function describe(order: OrderDTO): ReactNode {
         ? <>{lead('Your bank is working on the payment.')}<p>This can take a while. You can close this page: we send you an email when the payment is there.</p></>
         : <>{lead('This order is waiting for your payment.')}{reservedUntil && <p className="text-muted">We hold the products until {formatTime(reservedUntil)}.</p>}</>
     case 'paid':
+      if (openWithdrawal(order)) return lead('This order is not sent while the shop looks at your withdrawal.')
       if (!order.isToBeShipped) return lead('This order will not be shipped.')
       return <>{lead('Thank you. We received your payment.')}<p>We send you an email when the parcel is on its way.</p></>
     case 'shipped':

@@ -2,12 +2,13 @@ import type { CancelReason, PaidWithDTO, PaymentDTO } from '@webshop/shared'
 import { ObjectId } from 'mongodb'
 import type Stripe from 'stripe'
 import type { Database } from '../database/database.ts'
-import type { OrderDocument } from '../database/documents.ts'
+import type { OrderDocument, PolicyVersionDocument } from '../database/documents.ts'
 import { AppError, Errors } from '../errors.ts'
 import type { Logger } from '../log.ts'
 import type { AlertService } from '../mail/alert.service.ts'
 import type { MailService } from '../mail/mail.service.ts'
 import type { MailTemplates } from '../mail/templates.ts'
+import type { PolicyService } from '../shop/policy.service.ts'
 import type { RateLimiter } from '../shop/rateLimiter.ts'
 import type { DisputeService } from './dispute.service.ts'
 import { addEvent, type OrderStore } from './order.store.ts'
@@ -64,6 +65,7 @@ export class PaymentService {
   private readonly gateway: StripeGateway
   private readonly disputes: DisputeService
   private readonly refunds: RefundService
+  private readonly policies: PolicyService
   private readonly alerts: AlertService
   private readonly mails: MailService
   private readonly templates: MailTemplates
@@ -76,6 +78,7 @@ export class PaymentService {
     gateway: StripeGateway
     disputes: DisputeService
     refunds: RefundService
+    policies: PolicyService
     alerts: AlertService
     mails: MailService
     templates: MailTemplates
@@ -87,6 +90,7 @@ export class PaymentService {
     this.gateway = services.gateway
     this.disputes = services.disputes
     this.refunds = services.refunds
+    this.policies = services.policies
     this.alerts = services.alerts
     this.mails = services.mails
     this.templates = services.templates
@@ -291,6 +295,7 @@ export class PaymentService {
     // Before the transaction, which must not wait for Stripe. Only an order that still waits can become paid, so a repeated report does not ask again.
     const paidWith = intent.status === 'succeeded' && order.status === 'pendingPayment' ? await this.readPaidWith(id, intent) : null
     if (intent.status === 'succeeded' && !hasAmountOf(order, intent)) await this.noteWrongAmount(id)
+    const policyTexts = intent.status === 'succeeded' && order.status === 'pendingPayment' ? await this.readPolicies(order) : []
     const changed = await this.store.change(id, async (current, session) => {
       if (current.status !== 'pendingPayment') return false
       // The version before opened the payment.
@@ -309,7 +314,7 @@ export class PaymentService {
         addEvent(current, 'paid')
         // Refunds or a dispute can have been reported before.
         settleMoney(current)
-        await this.mails.queue(current.customer.email, this.templates.orderPaid(current), session)
+        await this.mails.queue(current.customer.email, this.templates.orderPaid(current, policyTexts), session)
         return
       }
       if (intent.status === 'processing') {
@@ -355,6 +360,16 @@ export class PaymentService {
       return paidWithOf(await this.gateway.getCharge(chargeId))
     } catch (error) {
       this.log.warn({ err: error, orderId, intentId: intent.id }, 'How an order was paid could not be read. It becomes paid without it')
+      return null
+    }
+  }
+
+  /** Only for the email. Null when they could not be read: then it has links to them, and the order becomes paid all the same. */
+  private async readPolicies(order: OrderDocument): Promise<PolicyVersionDocument[] | null> {
+    try {
+      return await this.policies.findForOrder(order.policies)
+    } catch (error) {
+      this.log.warn({ err: error, orderId: order._id }, 'The terms of an order could not be read. Its email gets links to them instead of the texts')
       return null
     }
   }

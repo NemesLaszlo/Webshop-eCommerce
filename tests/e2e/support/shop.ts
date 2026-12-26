@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { expect, type APIRequestContext } from '@playwright/test'
 import { api, toSlug, type AddressDTO, type AdminProductDTO, type CartItemDTO, type CreateProductDTO, type Endpoint, type OrderDTO, type RequestOf, type ResponseOf, type UserRole } from '@webshop/shared'
 import { ObjectId } from 'mongodb'
-import { createLog, createServices, Database, openFileStore, readConfig, type OrderDocument, type Services } from './app.ts'
+import { createLog, createServices, Database, openCache, openFileStore, readConfig, type OrderDocument, type Services } from './app.ts'
 import { CONTROL_URL, shopSettings } from './settings.ts'
 import { setPayment, type PaymentStatus } from './stripe.ts'
 
@@ -26,8 +26,10 @@ export class Shop {
     const { mongoUri, stripeUrl } = (await (await fetch(`${CONTROL_URL}/addresses`)).json()) as { mongoUri: string; stripeUrl: string }
     const config = readConfig(shopSettings(mongoUri, stripeUrl, 'whsec_unused'))
     const files = await openFileStore(config.storage)
-    const database = await Database.connect(config.mongoUri)
-    return new Shop(database, createServices({ database, files, config, log: createLog(config) }))
+    const log = createLog(config)
+    const cache = await openCache(config, log)
+    const database = await Database.connect(config.mongoUri, log)
+    return new Shop(database, createServices({ database, files, cache, config, log }))
   }
 
   async close(): Promise<void> {
@@ -71,6 +73,11 @@ export class Shop {
     await this.services.oldOrders.removePersonalData()
   }
 
+  /** As if the open statement of the customer had arrived so many days ago. */
+  async ageWithdrawal(orderId: string, days: number): Promise<void> {
+    await this.database.orders.updateOne({ _id: new ObjectId(orderId), 'withdrawals.isOpen': true }, { $set: { 'withdrawals.$.statedAt': new Date(Date.now() - days * 24 * 60 * 60 * 1_000) } })
+  }
+
   async setRole(email: string, role: UserRole): Promise<void> {
     await this.database.users.updateOne({ email }, { $set: { role } })
   }
@@ -80,6 +87,11 @@ export class Shop {
     const order = await this.database.orders.findOne({ 'customer.email': email }, { sort: { createdAt: -1 } })
     if (!order) throw new Error(`${email} has no order`)
     return order
+  }
+
+  /** The texts of all emails with this subject, the oldest first. The server stores them before it answers, so there is nothing to wait for. */
+  async mailsTo(email: string, subject: string): Promise<string[]> {
+    return (await this.database.mails.find({ to: email, subject: { $regex: `^${subject}` } }, { sort: { _id: 1 } }).toArray()).map(({ text }) => text)
   }
 
   /** The text of an email that waits to be sent. */

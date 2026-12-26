@@ -1,6 +1,6 @@
 # Running the shop
 
-![A proxy with HTTPS in front of the shop, MongoDB and a volume with the files behind it, Stripe and a mail server outside](diagrams/deployment.png)
+![A proxy with HTTPS in front of the shop, MongoDB, a volume with the files and, if you want it, Redis behind it, Stripe and a mail server outside](diagrams/deployment.png)
 
 ## On one server
 
@@ -27,7 +27,7 @@ MAIL_FROM=My shop <shop@example.com>
 - `TRUST_PROXY` is the number of proxies in front of the shop. With 0 behind a proxy, all visitors share one address and block each other when
   they sign in. With a number that is too high, somebody can invent addresses and get around the limits.
 - Without `SMTP_HOST`, no email leaves the shop, and nobody can register: an account needs the link from an email. [Email](#email) explains the mail settings.
-- Leave out `PORT`, `MONGODB_URI` and `STORAGE_FOLDER`. The Compose file sets them.
+- Leave out `PORT`, `MONGODB_URI`, `STORAGE_FOLDER` and `REDIS_URL`. The Compose file sets them.
 
 ```bash
 docker compose up -d --build --wait
@@ -61,7 +61,8 @@ After a change in `.env`, run `docker compose up -d --wait`. `docker compose res
 
 To see it with demo products first, follow [Try it](../README.md#try-it) on your computer. The password of the demo accounts is public, so never
 put that database online: `docker compose down --volumes` deletes it, with the pictures. As a safety net, `seed` refuses to run for a shop with
-a real address, and a shop that starts with one blocks the demo accounts and all admins that still have this password.
+a real address, and a shop that starts with one blocks the demo accounts and all admins that still have this password. It also hides the demo texts of the
+[pages that admins write](guide.md#pages).
 
 ## Settings
 
@@ -108,6 +109,8 @@ docker compose exec shop node backend/dist/cli.js test-email you@example.com
   about it: `NODE_EXTRA_CA_CERTS=/path/to/authority.pem`. In Docker, the file has to be in the container, so mount it as a volume.
 - `localhost`, `127.0.0.1`, `::1` and `mailbox` count as a test mailbox. For a real mail server on the same computer, set `SMTP_PORT` and `SMTP_SECURITY` too.
   A shop that looks real, with a public address, live keys or `SMTP_USER`, writes a warning to its log when it starts with one of these names.
+- When the mail server does not answer, or refuses an email, the shop tries again after 1, 2, 4 minutes and so on. After ten tries, about eight and a
+  half hours, it gives the email up, and nothing sends it later. See [Watching it](#watching-it).
 
 ### Server
 
@@ -188,10 +191,24 @@ at most 100 times, in `15m` to `24h`. `LIMIT_ORDER` and `LIMIT_PAYMENT` only sav
 | `LIMIT_PASSWORD_RESET_ADDRESS` | `20/1h` | 100 | asking for a new password for any address, from one network |
 | `LIMIT_PASSWORD_RESET_ACCOUNT` | `3/1h` | 100 | emails for a new password to one account |
 | `LIMIT_RESET_TOKEN` | `20/1h` | 100 | setting a new password with a link, from one network |
+| `LIMIT_WITHDRAWAL` | `10/15m` | 100 | withdrawing from an order, from one network or by one customer who is signed in |
 | `LIMIT_ORDER` | `30/1h` | 100000 | orders of one customer |
 | `LIMIT_PAYMENT` | `60/1m` | 100000 | how often one customer or admin can make the shop ask Stripe |
 
 After a change of the number, what was counted still counts. After a change of the time, counting starts from zero.
+
+### Cache of the catalog
+
+| Name | Default | What |
+|---|---|---|
+| `CACHE` | `memory` | where the server remembers pages of the catalog: `memory` for one server, `redis` for several, `none` for no cache |
+| `CACHE_MAX_SIZE` | `64mb` | only for `memory`: about how much memory the cache may take, from `1mb` to `1gb`, with `kb`, `mb` or `gb` |
+| `REDIS_URL` | none, in Compose the Redis of the Compose file | needed for `redis`: `redis://` or, with TLS, `rediss://`, with the user if there is one, such as `redis://shop@redis.example.com:6379` |
+| `REDIS_PASSWORD` | none | the password of Redis, as it is. In `REDIS_URL`, special characters have to be encoded, such as `%40` for `@`. Use only one of the two places |
+| `REDIS_PREFIX` | `webshop:` with the host of `PUBLIC_URL` | the start of every key in Redis: up to 64 letters without accents, digits, dots, `-` or `_`, and between them also colons. Give each shop its own |
+| `CACHE_CATALOG_LIFETIME` | `30s` | how old the stock in the catalog can be after an order, from `0s` to `1h`. `0s` is the same as `CACHE=none` |
+
+[Cache](#cache) says what it does and when to use Redis, with examples.
 
 ## Old orders
 
@@ -203,8 +220,9 @@ personal data from them, for good. `SHOP_KEEP_ORDER_DATA_YEARS` counts full cale
   and the reasons that admins typed for refunds.
 - **Kept:** the number of the order, the products, all amounts, the tax, the dates, the country, the id of the payment, and which admin did what. In the
   history also what the shop or Stripe wrote about a cancellation, a refund that failed and a dispute, such as `lost`.
+  Of a withdrawal, the times, the items and the admin who closed it stay, without the name and the email address.
 - **Left alone:** orders of accounts that exist, however old they are. Also orders that wait for their payment, that have to be shipped, or that have an open
-  dispute, or a refund that is on its way or owed. They follow when that is over.
+  dispute, a refund that is on its way or owed, or a withdrawal that is still to be paid back or closed. They follow when that is over.
 
 A job looks for such orders every six hours. A new number of years holds from the next start of the shop. What is removed already does not come
 back with a higher number.
@@ -259,6 +277,62 @@ AZURE_STORAGE_CONNECTION_STRING=DefaultEndpointsProtocol=https;AccountName=...
 
 **Moving to another storage.** Nothing moves the pictures by itself. Stop the shop, copy all files with their names (`images/...`), for example with
 [rclone](https://rclone.org/), change the settings and start the shop again.
+
+## Cache
+
+The server remembers pages of the catalog, products and categories for 30 seconds, so many visitors cause few questions to the database. The checkout
+always reads the real price and the real stock from the database, so nobody pays an old price or buys something that is sold out.
+
+| What changes | When the catalog shows it |
+|---|---|
+| a product or its stock, by an admin, and a rating | at the next visit |
+| the stock, by an order, also when goods go back because it is canceled or refunded, by an admin too | after `CACHE_CATALOG_LIFETIME` at the latest |
+| anything through a command, directly in the database, or on another server with `CACHE=memory` | the same |
+
+A page that is open in a browser keeps what it has loaded for up to 30 seconds more.
+
+**One server** needs no Redis. Its own memory is faster, and there is nothing to run. You do not have to write anything. This is the default:
+
+```ini
+CACHE=memory
+CACHE_MAX_SIZE=64mb
+```
+
+64 MB is enough for about 8,000 pages with 12 products. When it is full, the cache forgets what was not used for the longest time. An answer that is larger than all of
+it is not kept. The size is a guess from the length of the answers, because Node cannot say what something takes in memory. It is more often too high than too low.
+
+**Several servers** also work with `memory`, but a new price can take 30 seconds to show on the others. With Redis, all of them show it at once. To use the one in the
+Compose file, write this into `.env`, and then run `docker compose up -d --wait`:
+
+```ini
+CACHE=redis
+COMPOSE_PROFILES=redis
+```
+
+It has no volume and needs no backup. It holds at most 128 MB, and forgets what was not used for the longest time. It needs no password, because it has no open port. If you
+set `REDIS_PASSWORD`, it takes that one.
+
+**A Redis of your own**, with TLS and a password. Leave `COMPOSE_PROFILES` out:
+
+```ini
+CACHE=redis
+REDIS_URL=rediss://shop@redis.example.com:6380
+REDIS_PASSWORD='a#b$c@d'
+REDIS_PREFIX=my-shop
+```
+
+Leave `shop@` out if Redis only has a password and no users. Give it a limit too, with `maxmemory` and `maxmemory-policy allkeys-lru`, because visitors can ask for any
+range of prices, and each one is an entry until its time is over.
+
+- When Redis is away, the shop goes on and reads from the database. The log has one line when it goes, "Redis is away", and one when it is back. `/health/ready` stays as it is.
+- When an admin changes a product while Redis is away, hangs or is full, the server that made the change does not read from the cache until it could clear it, and does that as
+  soon as Redis is back. Until then, other servers can show the old product, for `CACHE_CATALOG_LIFETIME` at the longest. The same goes for all servers when that one stops
+  before it could clear. The log says "The cache could not be cleared".
+- During the update from a version without a cache, a change through a server that still runs the old one shows after `CACHE_CATALOG_LIFETIME` at the latest.
+- Leave `readPreference` out of `MONGODB_URI`. With one that reads from secondaries, the server can load an old product right after a change, and keep it for that time.
+- Shops with different addresses can share one Redis. The host in `PUBLIC_URL` keeps them apart. A copy for tests with the same address needs a `REDIS_PREFIX` of its own. Two shops
+  with the same one would show each other's products. All servers of one shop need the same one.
+- Nothing personal gets into it: no accounts, orders or reviews, and not what somebody searches for.
 
 ## Updating
 
@@ -327,7 +401,8 @@ backup is back, until the job runs again. Accounts that were deleted after the b
 
 Payments go on while the shop is stopped. After it starts again, it asks Stripe about every waiting order whose time is over, before it cancels
 one. It also asks for the events of Stripe since the backup, up to 30 days, so refunds and
-disputes from that time come back. Orders that were made after the backup are missing, but their payments are in the Stripe Dashboard, with the number of the order.
+disputes from that time come back. The shop does not know any more which of them the webhook brought, so one warning about events that did not arrive can be
+wrong. Orders that were made after the backup are missing, but their payments are in the Stripe Dashboard, with the number of the order.
 
 This is for the database and the folder of the Compose file. With a hosted database, S3 or Azure, use the backup of the provider, for example
 versions of the files in the bucket. Without one, a picture that is deleted by mistake is gone.
@@ -339,9 +414,12 @@ versions of the files in the bucket. Without one, a picture that is deleted by m
 - The log is JSON, one line for each request and event. Every error answer has a `requestId`, which is `req.id` in the log.
 - When customers say that they cannot register, look for "An email could not be sent". New accounts need the link in it. [`test-email`](#email) tries the mail
   server out.
+- When the mail server was gone for more than eight hours, look for "An email could not be sent and is given up". Nothing sends these emails again. Then
+  look at the withdrawals of these hours: they are on the orders, with the time, the items and the address, but the customer has no confirmation. Send it yourself.
 - Set `SHOP_ALERT_EMAIL`, and the shop writes to you when a refund failed or the events of Stripe do not arrive. When the mail server fails, this email waits too,
   so look at the log all the same.
 - [`check-stripe`](payments.md#checking-the-setup) says whether the keys, the webhook and the account at Stripe are right. Run it after each change of them.
+- "Redis is away", "Redis did not do what the cache asked for" and "The cache could not be cleared" are warnings. The shop works, only without its [cache](#cache).
 - Look for `"level":50`: a refund that Stripe refused, an email that was given up, or a picture that the storage did not return.
 
 ```bash
@@ -352,4 +430,4 @@ docker compose logs shop --no-log-prefix | grep '"level":50'
 
 Run as many as you like against one MongoDB. Sessions, limits and jobs are shared through it. Use a replica set with three members, or a
 hosted one such as Atlas, and set `MONGODB_URI`. All of them need the same pictures: use S3, Azure, or a folder on a share that is mounted on
-every server.
+every server. Set `CACHE=redis`, so that a change by an admin shows on all of them at once. See [Cache](#cache).

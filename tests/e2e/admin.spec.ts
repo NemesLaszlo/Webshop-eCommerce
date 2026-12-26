@@ -1,10 +1,10 @@
 import { readFile } from 'node:fs/promises'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { PICTURE } from './support/app.ts'
 import { api, type AdminPaymentDTO, type ImageDTO } from '@webshop/shared'
 import { call, payOrder, placeOrder, placePaidOrder, unique, type Shop } from './support/shop.ts'
 import { readPayment, reportDispute, setDispute, setPayment, setRefunds, tellShop } from './support/stripe.ts'
-import { changeSettings, expect, signIn, signUp, signUpAdmin, test } from './support/test.ts'
+import { changeSettings, changeWebhook, expect, signIn, signUp, signUpAdmin, test } from './support/test.ts'
 
 test('an admin adds a product with a picture, and customers see it', async ({ page, openOther, shop }) => {
   await signUpAdmin(page, shop)
@@ -131,6 +131,45 @@ test('an admin sees on the overview that a payment is disputed, and finds the or
   await link.click()
   await expect(page).toHaveURL(new RegExp(`/admin/orders/${disputed.id}$`))
   await expect(page.getByText('Dispute opened')).toBeVisible()
+})
+
+test('the overview says when the events of Stripe do not reach the shop, and what to do', async ({ page, shop }) => {
+  await signUpAdmin(page, shop)
+  const title = page.getByRole('heading', { name: 'Check the connection to Stripe' })
+  const catchesUp = page.getByText('Orders catch up by themselves')
+  const [before, after] = ['2026-12-20T10:00:00.000Z', '2026-12-22T10:00:00.000Z']
+  const open = async (webhook: Parameters<typeof changeWebhook>[1]) => {
+    await page.unrouteAll({ behavior: 'wait' })
+    await changeWebhook(page, webhook)
+    await page.goto('/admin')
+    await expect(page.getByRole('heading', { name: 'Revenue', exact: true })).toBeVisible()
+  }
+
+  await test.step('an event with the payload style Thin, after the last one that arrived', async () => {
+    await open({ acceptedAt: before, refusedAt: after, refusedReason: 'thin', missedAt: null })
+    await expect(title).toBeVisible()
+    await expect(page.getByText(/^On Dec 22, 2026, .* Make the endpoint in the Stripe Dashboard again with the payload style Snapshot, and put its new secret into STRIPE_WEBHOOK_SECRET\.$/)).toBeVisible()
+    await expect(catchesUp).toBeVisible()
+  })
+  await test.step('an event that the shop could not handle', async () => {
+    await open({ acceptedAt: before, refusedAt: after, refusedReason: 'failed', missedAt: null })
+    await expect(page.getByText(/^On Dec 22, 2026, .* The log of the server says why\./)).toBeVisible()
+    await expect(page.getByText('an order may not be up to date')).toBeVisible()
+    await expect(catchesUp).toHaveCount(0)
+  })
+  await test.step('an event that did not arrive', async () => {
+    await open({ acceptedAt: before, refusedAt: null, refusedReason: null, missedAt: after })
+    await expect(page.getByText(/^An event of Dec 22, 2026, .* did not arrive\. .* npm run cli -- check-stripe tells more\.$/)).toBeVisible()
+    await expect(catchesUp).toBeVisible()
+  })
+  await test.step('nothing for a new shop, one that works, and the version before', async () => {
+    for (const webhook of [
+      { acceptedAt: null, refusedAt: null, refusedReason: null, missedAt: null }, { acceptedAt: after, refusedAt: null, refusedReason: null, missedAt: null }, undefined,
+    ]) {
+      await open(webhook)
+      await expect(title).toHaveCount(0)
+    }
+  })
 })
 
 test('an admin changes the stock, and an old answer does not bring the old number back', async ({ page, shop }) => {
@@ -301,6 +340,9 @@ test('an admin sees what to do about a dispute and until when, and what the bank
   const { customer, email, order, paymentId } = await openPaidOrder({ page, openOther, shop })
   const refund = page.getByRole('button', { name: 'Refund' })
   const disputeId = `dp_${unique()}`
+  const ship = page.getByRole('button', { name: 'Mark as shipped' })
+  const colorOf = (button: Locator) => button.evaluate((element) => getComputedStyle(element).backgroundColor)
+  expect(await colorOf(ship), 'the main button').not.toBe(await colorOf(refund))
 
   // The bank only asks. A refund still works.
   await reportDispute(disputeId, paymentId, 'warning_needs_response')
@@ -308,6 +350,8 @@ test('an admin sees what to do about a dispute and until when, and what the bank
   await expect(page.getByText("The customer's bank asks about this payment")).toBeVisible()
   await expect(page.getByText(/Answer in the Stripe Dashboard by Jan 1[45], 2027/)).toBeVisible()
   await expect(page.getByText('A full refund can end it too.')).toBeVisible()
+  await expect(page.getByText('Do not ship the order until this is over.')).toBeVisible()
+  expect(await colorOf(ship), 'nothing invites to ship it').toBe(await colorOf(refund))
   await refund.click()
 
   // Now it wants the money back, while somebody fills in a refund. The page says why that does not work any more.
@@ -433,6 +477,30 @@ test('owed money waits while the bank decides, also when the shop did not know o
   await expect(customer.getByText('we still owe you')).toHaveCount(0)
 })
 
+test('a dispute that ended without a report blocks nothing any more when an admin opens the order', async ({ page, openOther, shop }) => {
+  const { order, paymentId } = await openPaidOrder({ page, openOther, shop })
+  const disputeId = `dp_${unique()}`
+  await reportDispute(disputeId, paymentId, 'needs_response')
+  let count = 0
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === `/api/admin/orders/${order.id}`) count++
+  })
+  await page.reload()
+  const payment = page.getByRole('region', { name: 'Payment' })
+  await expect(payment.getByText('€34.90').first()).toBeVisible()
+  await expect(page.getByText('The customer disputes this payment')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Refund' })).toHaveCount(0)
+  // The order is read once more after the payment, and then it is quiet.
+  await expect.poll(() => count).toBe(2)
+  await page.waitForLoadState('networkidle')
+  expect(count).toBe(2)
+
+  await setDispute(disputeId, paymentId, 'won')
+  await payment.getByRole('button', { name: 'Refresh' }).click()
+  await expect(page.getByRole('button', { name: 'Refund' })).toBeVisible()
+  await expect(page.getByText('The customer disputes this payment')).toHaveCount(0)
+})
+
 test('while the bank only asks, an admin is warned before money goes back another way', async ({ page, openOther, shop }) => {
   const { paymentId } = await openOwedOrder({ page, openOther, shop })
   const settle = page.getByRole('button', { name: 'Paid back another way' })
@@ -449,6 +517,44 @@ test('while the bank only asks, an admin is warned before money goes back anothe
   await dialog.getByLabel('Reason').fill('Bank transfer')
   await dialog.getByRole('button', { name: 'Record €34.90' }).click()
   await expect(page.getByText('It is recorded. Now send €34.90 to the customer.')).toBeVisible()
+})
+
+test('an order with test money offers no payback in a shop with live keys', { tag: '@everywhere' }, async ({ page, openOther, shop }) => {
+  const { customer, email, order, paymentId } = await openPaidOrder({ page, openOther, shop })
+  await setRefunds(paymentId, 'failed')
+  const params = { id: order.id }
+  await call(page.request, api.admin.refundOrder, { params, body: { refundId: crypto.randomUUID(), amount: 1_000, reason: 'Broken', restock: false } })
+  await call(customer.request, api.orders.withdraw, { params, body: { productIds: null } })
+
+  // With test keys, all orders are tests. So nothing says it, and all of it can be tried.
+  const paybacks = page.getByRole('button', { name: /^(Refund|Paid back another way)$/ })
+  const badge = page.getByRole('main').getByText('Test', { exact: true })
+  await page.reload()
+  await expect(paybacks).toHaveCount(2)
+  await expect(page.getByText('The customer is still owed €10.00')).toBeVisible()
+  await expect(page.getByText(/^Pay back by/)).toBeVisible()
+  await expect(badge).toHaveCount(0)
+
+  await changeSettings(page, { stripePublishableKey: 'pk_live_browser_tests' })
+  await page.reload()
+  await expect(page.getByText('This is a test order', { exact: true })).toBeVisible()
+  await expect(page.getByText('npm run cli -- delete-test-orders')).toBeVisible()
+  await expect(badge).toBeVisible()
+  await expect(page.getByText('This is a test order, so there is nothing to pay back.')).toBeVisible()
+  await expect(page.getByText(/still owed|Pay back by|Start a new one/)).toHaveCount(0)
+  await expect(paybacks).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Open in the Stripe Dashboard' })).toHaveAttribute('href', `https://dashboard.stripe.com/test/payments/${paymentId}`)
+
+  // The request can still be closed, or the overview would count it until the order is deleted.
+  await expect(page.getByText('Do not ship it.')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Close the request' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Close the request' }).click()
+  await expect(page.getByText('The request is closed.')).toBeVisible()
+  await expect(page.getByText('Do not ship it.')).toBeVisible()
+  await expect(paybacks).toHaveCount(0)
+
+  await page.goto(`/admin/orders?search=${encodeURIComponent(email)}`)
+  await expect(page.getByRole('row').filter({ hasText: order.number }).getByText('Test', { exact: true })).toBeVisible()
 })
 
 test('nothing is recorded while Stripe does not answer', async ({ page, openOther, shop }) => {

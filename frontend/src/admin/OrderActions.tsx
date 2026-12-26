@@ -9,10 +9,11 @@ import { useSentIds } from '../lib/useSentIds.ts'
 import { ConfirmDialog } from '../ui/ConfirmDialog.tsx'
 import { Button, ErrorNote, Note } from '../ui/controls.tsx'
 import { BUTTON_ICON } from '../ui/styles.ts'
-import { canRefund, canSettle } from './refundable.ts'
+import { canRefund, canSettle, settledText } from './refundable.ts'
 import { RefundDialog } from './RefundDialog.tsx'
 import { SettleDialog } from './SettleDialog.tsx'
 import { ShipDialog } from './ShipDialog.tsx'
+import { useIsTestAmongReal } from './testOrder.ts'
 
 /** What to say about a refund depends on its status, which can change while the page is open. */
 type Result = { text: string; isError?: boolean } | { refundId: string }
@@ -31,6 +32,9 @@ export function OrderActions({ order }: { order: AdminOrderDTO }) {
   const client = useQueryClient()
   const refresh = useRefresh()
   const money = useMoney(order.currency)
+  const isTest = useIsTestAmongReal(order)
+  // The server refuses both for a test order: no real money was paid.
+  const [hasRefund, hasSettle] = [!isTest && canRefund(order), !isTest && canSettle(order)]
   const [open, setOpen] = useState<'ship' | 'deliver' | 'refund' | 'settle'>()
   const [result, setResult] = useState<Result>()
   const resultPlace = useRef<HTMLDivElement>(null)
@@ -62,14 +66,15 @@ export function OrderActions({ order }: { order: AdminOrderDTO }) {
   const deliver = async () => show(await call(api.admin.deliverOrder, { params }).catch(failed), { text: 'The order is delivered.' })
 
   /** For a refund and for a payback without Stripe. */
-  const payBack = async (refundId: string, request: Promise<AdminOrderDTO>, next: Result) => {
+  const payBack = async (refundId: string, request: Promise<AdminOrderDTO>, resultOf: (changed: AdminOrderDTO) => Result) => {
     try {
-      await show(await request, next)
+      const changed = await request
+      await show(changed, resultOf(changed))
     } catch (error) {
       if (hasCode(error, 'offline')) {
         // Perhaps only the answer was lost.
         const latest = await call(api.admin.order, { params }).catch(() => null)
-        if (latest?.refunds.some(({ id }) => id === refundId)) return show(latest, next)
+        if (latest?.refunds.some(({ id }) => id === refundId)) return show(latest, resultOf(latest))
         throw error
       }
       // The order is not any more what the dialog was opened for. Why is to be read on the page.
@@ -79,12 +84,11 @@ export function OrderActions({ order }: { order: AdminOrderDTO }) {
   }
   const refund = (input: Omit<RefundOrderDTO, 'refundId'>) => {
     const refundId = sentRefunds.idOf([input.amount, input.reason, input.restock])
-    return payBack(refundId, call(api.admin.refundOrder, { params, body: { refundId, ...input } }), { refundId })
+    return payBack(refundId, call(api.admin.refundOrder, { params, body: { refundId, ...input } }), () => ({ refundId }))
   }
   const settle = (input: Omit<SettleRefundDTO, 'refundId'>) => {
     const refundId = sentRefunds.idOf(['outside', input.amount, input.reason])
-    const text = `It is recorded. Now send ${money(input.amount)} to the customer.${order.personalDataRemovedAt ? '' : ' They get an email that it comes another way.'}`
-    return payBack(refundId, call(api.admin.settleRefund, { params, body: { refundId, ...input } }), { text })
+    return payBack(refundId, call(api.admin.settleRefund, { params, body: { refundId, ...input } }), (changed) => ({ text: settledText(order, changed, money(input.amount)) }))
   }
   const openPayback = (dialog: 'refund' | 'settle') => {
     // The refunds that arrived are done. The same amount for the same reason is a second refund from now on.
@@ -99,12 +103,13 @@ export function OrderActions({ order }: { order: AdminOrderDTO }) {
       <div ref={resultPlace} tabIndex={-1} className="outline-none">
         {shown && <div className="mb-4">{shown.isError ? <ErrorNote>{shown.text}</ErrorNote> : <Note isSuccess>{shown.text}</Note>}</div>}
       </div>
-      {(order.isToBeShipped || order.status === 'shipped' || canRefund(order) || canSettle(order)) && (
+      {(order.isToBeShipped || order.status === 'shipped' || hasRefund || hasSettle) && (
         <div className="mb-6 flex flex-wrap gap-2">
-          {order.isToBeShipped && <Button look="primary" onClick={() => setOpen('ship')}><Truck size={BUTTON_ICON} aria-hidden />Mark as shipped</Button>}
+          {/* During a dispute and for a test order, a notice above says not to ship it. */}
+          {order.isToBeShipped && <Button look={order.isDisputed || isTest ? 'plain' : 'primary'} onClick={() => setOpen('ship')}><Truck size={BUTTON_ICON} aria-hidden />Mark as shipped</Button>}
           {order.status === 'shipped' && <Button look="primary" onClick={() => setOpen('deliver')}><PackageCheck size={BUTTON_ICON} aria-hidden />Mark as delivered</Button>}
-          {canRefund(order) && <Button onClick={() => openPayback('refund')}><Undo2 size={BUTTON_ICON} aria-hidden />Refund</Button>}
-          {canSettle(order) && <Button onClick={() => openPayback('settle')}><HandCoins size={BUTTON_ICON} aria-hidden />Paid back another way</Button>}
+          {hasRefund && <Button onClick={() => openPayback('refund')}><Undo2 size={BUTTON_ICON} aria-hidden />Refund</Button>}
+          {hasSettle && <Button onClick={() => openPayback('settle')}><HandCoins size={BUTTON_ICON} aria-hidden />Paid back another way</Button>}
         </div>
       )}
       {open === 'ship' && <ShipDialog onShip={ship} onClose={() => setOpen(undefined)} />}

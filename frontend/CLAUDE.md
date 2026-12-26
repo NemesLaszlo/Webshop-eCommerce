@@ -28,13 +28,15 @@ repository; the look and how to check it are in `.claude/agents/frontend-develop
   what belonged to the last person is forgotten.
 - **A link from an email** has its token behind the `#`. `useLinkToken` takes it and removes it from the address. `EmailLink` (`account/`) asks the server once whether it
   still works, because every question counts as a try.
+- **Texts of admins** for whole pages (terms, returns) go through `parsePolicyText` and `PolicyText`, which make elements and never HTML. The versions that an order sends are
+  those of `usePolicyVersions`, which only loads again after a change or a refusal, so that nobody accepts a text that was not linked on their page.
 - **After leaving a page:** `navigate()` is over before the old page is gone. `usePageGone` waits for that.
 - **Payment:** the form of Stripe is a frame that CSS does not reach; `useStripeAppearance` (`orders/stripe.ts`) hands it the tokens of `index.css`. What it answers is never shown as "paid": the page asks the server.
 
 ## Controls
 
-`ui/` has `Button`, `ButtonLink`, `TextLink`, `OutsideLink`, `IconButton`, `TextField`, `PasswordField`, `TextArea`, `Checkbox`, `QuantityField`, `Select`, `CategoryField`, `Dialog`, `ConfirmDialog`, and for pages
-`PageHeading`, `Section`, `Loaded`, `Empty`, `Pagination`, `Notice`, `Note` and `ErrorNote`. `Badge`, `StatusBadge`, `Disc` and `StockBadge` put a color and an icon next to a word. Use them, and extend one before writing another. Colors are tokens in `index.css`, with a value for light and one
+`ui/` has `Button`, `ButtonLink`, `TextLink`, `OutsideLink`, `MailLink`, `IconButton`, `TextField`, `PasswordField`, `TextArea`, `Checkbox`, `QuantityField`, `Select`, `CategoryField`, `Dialog`, `ConfirmDialog`, and for pages
+`PageHeading`, `Section`, `Loaded`, `Empty`, `Pagination`, `Notice`, `Note`, `ErrorNote` and `WriteToUs`. `Badge`, `StatusBadge`, `Disc` and `StockBadge` put a color and an icon next to a word. Use them, and extend one before writing another. Colors are tokens in `index.css`, with a value for light and one
 for dark; a page never names a color of its own, it takes a `Tone`. The color of the header is also in `index.html`, for the bar of a phone's browser.
 
 ## Tests

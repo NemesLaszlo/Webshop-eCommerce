@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import {
-  calculateTotals, MAX_AMOUNT, type AdminOrderSummaryDTO, type CartItemDTO, type CreateOrderDTO, type OrderSummaryDTO, type PageDTO,
-  type QueryAdminOrdersDTO, type QueryOrdersDTO, type QuoteDTO, type ShipOrderDTO,
+  calculateTotals, MAX_AMOUNT, ORDER_POLICY_SLUGS, type AdminOrderSummaryDTO, type CartItemDTO, type CreateOrderDTO, type OrderPoliciesDTO,
+  type OrderSummaryDTO, type PageDTO, type QueryAdminOrdersDTO, type QueryOrdersDTO, type QuoteDTO, type ShipOrderDTO,
 } from '@webshop/shared'
 import { ObjectId, type ClientSession, type Filter } from 'mongodb'
 import type { SignedInUser } from '../accounts/session.service.ts'
@@ -15,9 +15,13 @@ import type { Logger } from '../log.ts'
 import type { MailService } from '../mail/mail.service.ts'
 import type { MailTemplates } from '../mail/templates.ts'
 import type { ShopSettings } from '../settings/shop.ts'
+import type { PolicyService } from '../shop/policy.service.ts'
 import type { RateLimiter } from '../shop/rateLimiter.ts'
 import { toAdminOrderSummaryDTO, toOrderSummaryDTO } from './order.mapper.ts'
-import { addEvent, HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_TO_BE_SHIPPED, isToBeShipped, type OrderStore } from './order.store.ts'
+import {
+  addEvent, HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_TO_BE_SHIPPED, HAS_WITHDRAWAL_TO_PAY_BACK, isToBeShipped, type OrderStore,
+} from './order.store.ts'
+import { keepsMoney } from './orderMoney.ts'
 import { MAX_FAILED_TRIES, type PaymentService } from './payment.service.ts'
 
 const FIRST_NUMBER = 100_000
@@ -43,6 +47,7 @@ export class OrderService {
   private readonly shop: ShopSettings
   private readonly store: OrderStore
   private readonly payments: PaymentService
+  private readonly policies: PolicyService
   private readonly users: UserService
   private readonly mails: MailService
   private readonly templates: MailTemplates
@@ -54,6 +59,7 @@ export class OrderService {
     shop: ShopSettings
     store: OrderStore
     payments: PaymentService
+    policies: PolicyService
     users: UserService
     mails: MailService
     templates: MailTemplates
@@ -64,6 +70,7 @@ export class OrderService {
     this.shop = services.shop
     this.store = services.store
     this.payments = services.payments
+    this.policies = services.policies
     this.users = services.users
     this.mails = services.mails
     this.templates = services.templates
@@ -91,7 +98,11 @@ export class OrderService {
     if (!this.shop.countries.includes(input.shippingAddress.country)) throw Errors.countryNotServed()
 
     const checkoutHash = hashCheckout(input)
-    return (await this.findCheckout(customer, input.checkoutId, checkoutHash)) ?? this.place(customer, input, checkoutHash)
+    const existing = await this.findCheckout(customer, input.checkoutId, checkoutHash)
+    if (existing) return existing
+    // Before `place` closes the older checkout: somebody who is refused because of new terms can still pay for that one.
+    await this.checkPolicies(input.policies)
+    return this.place(customer, input, checkoutHash)
   }
 
   queryOwn(customer: SignedInUser, input: QueryOrdersDTO): Promise<PageDTO<OrderSummaryDTO>> {
@@ -101,7 +112,7 @@ export class OrderService {
   query(input: QueryAdminOrdersDTO): Promise<PageDTO<AdminOrderSummaryDTO>> {
     const conditions: Filter<OrderDocument>[] = []
     if (input.status) conditions.push({ status: input.status })
-    if (input.needsAttention) conditions.push({ $or: [HAS_OPEN_DISPUTE, HAS_OWED_REFUND] })
+    if (input.needsAttention) conditions.push({ $or: [HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_WITHDRAWAL_TO_PAY_BACK] })
     if (input.toShip) conditions.push(HAS_TO_BE_SHIPPED)
     if (input.search) {
       const text = containsText(input.search)
@@ -125,7 +136,8 @@ export class OrderService {
     return this.store.change(orderId, async (order, session) => {
       if (order.status !== 'paid') throw Errors.orderWrongStatus()
       if (order.isRestocked) throw Errors.orderWrongStatus('The goods of this order are back in the stock.')
-      if (!isToBeShipped(order)) throw Errors.orderWrongStatus('The money of this order went back or is going back.')
+      if (!keepsMoney(order)) throw Errors.orderWrongStatus('The money of this order went back or is going back.')
+      if (!isToBeShipped(order)) throw Errors.orderWrongStatus('The customer withdrew from this order. Pay it back or close the request first.')
       order.status = 'shipped'
       order.shipment = { ...input, shippedAt: new Date() }
       addEvent(order, 'shipped', by, [input.carrier, input.trackingNumber].filter(Boolean).join(' '))
@@ -178,6 +190,8 @@ export class OrderService {
     })
     const totals = calculateTotals(lines, this.shop)
     if (totals.total !== input.expectedTotal) throw Errors.totalChanged()
+    // Once more, because the terms can have changed since the look in `create`.
+    await this.checkPolicies(input.policies, session)
 
     await this.store.takeStock(lines, session)
     const now = new Date()
@@ -190,6 +204,7 @@ export class OrderService {
       checkoutHash,
       lines,
       shippingAddress: input.shippingAddress,
+      policies: input.policies ?? null,
       currency: this.shop.currency,
       totals,
       taxPercent: this.shop.taxPercent,
@@ -211,6 +226,7 @@ export class OrderService {
       lostAmount: 0,
       isRestocked: false,
       disputes: [],
+      withdrawals: [],
       events: [],
       personalDataRemovedAt: null,
       createdAt: now,
@@ -219,6 +235,16 @@ export class OrderService {
     addEvent(order, 'created', customer.name)
     await this.database.orders.insertOne(order, { session })
     return order
+  }
+
+  /**
+   * So the versions on an order are those that its customer had in front of them, and nobody can order under terms that are no longer valid.
+   * A page of the version before sends none, and its order says so.
+   */
+  private async checkPolicies(seen: OrderPoliciesDTO | undefined, session?: ClientSession): Promise<void> {
+    if (!seen) return
+    const current = await this.policies.currentForOrder(session)
+    if (ORDER_POLICY_SLUGS.some((slug) => seen[slug] !== current[slug])) throw Errors.policiesChanged()
   }
 
   /** Returns the orders that stay open although they are not paid. None of them is a reason to refuse a new one. */
@@ -263,7 +289,10 @@ const toLine = (product: ProductDocument, quantity: number): OrderLine => ({
   productId: product._id, slug: product.slug, name: product.name, imageId: product.imageIds[0] ?? null, unitPrice: product.price, quantity,
 })
 
-/** The same for the same order, in whatever order its items are. */
+/**
+ * The same for the same order, in whatever order its items are. Without the policies: when the answer of the first try was lost and the terms
+ * have changed since, the second try still has to find its order.
+ */
 const hashCheckout = ({ items, shippingAddress, expectedTotal }: CreateOrderDTO): string => {
   const sorted = items.map((item) => `${item.productId}:${item.quantity}`).sort()
   const address = Object.entries(shippingAddress).sort(([a], [b]) => (a < b ? -1 : 1))

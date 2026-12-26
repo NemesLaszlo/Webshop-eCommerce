@@ -4,7 +4,7 @@ import type Stripe from 'stripe'
 import type { Database } from '../database/database.ts'
 import type { StripeStatusDocument } from '../database/documents.ts'
 import type { EventProblem } from '../mail/templates.ts'
-import { CHECK_PURPOSE } from './stripe.gateway.ts'
+import { CHECK_PURPOSE, CLOCK_TOLERANCE } from './stripe.gateway.ts'
 
 const ID = 'webhook'
 const DAY = 24 * 60 * 60_000
@@ -25,9 +25,11 @@ export class StripeStatus {
   async accept({ type, created, data: { object } }: Stripe.Event): Promise<void> {
     const objectId = 'id' in object && typeof object.id === 'string' ? object.id : null
     const isCheck = object.object === 'payment_intent' && object.metadata.purpose === CHECK_PURPOSE
+    // A shop with test keys and without a secret takes events from anybody. A time in the far future would hide for ever that events are missing.
+    const eventCreated = new Date(Math.min(toDate(created).getTime(), Date.now() + CLOCK_TOLERANCE))
     await this.database.stripeStatus.updateOne({ _id: ID }, {
       $set: { 'accepted.type': type, 'accepted.objectId': objectId, ...(isCheck && { check: { paymentIntentId: object.id, at: new Date() } }) },
-      $max: { 'accepted.at': new Date(), 'accepted.eventCreated': toDate(created) },
+      $max: { 'accepted.at': new Date(), 'accepted.eventCreated': eventCreated },
     }, { upsert: true })
   }
 
@@ -40,7 +42,7 @@ export class StripeStatus {
   }
 
   async setCaughtUp(until: Date): Promise<void> {
-    await this.database.stripeStatus.updateOne({ _id: ID }, { $set: { caughtUpTo: until } }, { upsert: true })
+    await this.database.stripeStatus.updateOne({ _id: ID }, { $set: { caughtUpTo: until }, $min: { watchedSince: until } }, { upsert: true })
   }
 
   /**

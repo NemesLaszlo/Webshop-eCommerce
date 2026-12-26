@@ -25,6 +25,10 @@ and the cart stays.
 Prices and stock are checked again when the order is sent. If something has changed, the page says what, and nothing is ordered before the
 customer agrees.
 
+When the shop has terms, the line above the button links them, together with the pages about returns and privacy. They open in a new tab, so the address
+stays. If the terms change while somebody is at the checkout, the first press orders nothing and the page links the new ones. The page of the order leads to the terms that it was placed under, and
+the email about the payment has their whole text.
+
 The page "Payment and shipping", linked at the bottom of every page, says how to pay, who sees which data, how refunds work, what shipping costs, where
 the shop ships to and how much tax is in the prices. Shipping costs, countries and tax come from the settings.
 
@@ -42,6 +46,23 @@ may ask for an approval. An order that is not paid in time is canceled and costs
 
 The page of the order shows its state, the address and what happened when. When the way it was paid is known, it is there too, for example "Visa ending in
 4242". Emails arrive when it is paid, shipped or refunded, and when it was canceled because nobody paid.
+
+### Withdrawing from an order
+
+"Withdraw from contract here" is on the page of every order that is paid, until you withdrew from all of it or all of its money went back. It is also at the bottom of
+every page.
+
+- **From the order,** signed in: tick the items and confirm. An item is taken with its whole quantity.
+- **From the bottom of a page,** also without an account: type your name, the number of the order and its email address, or the one that your account has now. This form
+  is always for the whole order.
+
+An email confirms what you stated, with the date and the time. The form says the same whether it found the order or not, so look for the email. When none comes,
+check the number and the address and send the form again.
+
+You can add items as long as the shop has not closed the request. What you stated cannot be taken back in the shop, so write to it if it was a mistake. An order that is
+not paid yet can be canceled on its page. While a bank is still working on the payment, write to the shop.
+
+The page of the order shows your latest statement, and when the shop closed the request. An order that is not on its way yet is not sent until the shop has decided.
 
 ### Making an account
 
@@ -77,15 +98,16 @@ The first admin is made on the [command line](deployment.md#on-one-server). Admi
 
 ![Paid orders to ship, products that run out, and the revenue of 30 days](images/admin-overview.webp)
 
-What has to be shipped, what runs out, and the revenue of the last 30 days without refunds and lost disputes. In a shop with live keys, test orders are not in the revenue. When a customer disputes a payment, a bank
-asks about one, or a refund failed, a box at the top says so and leads to these orders.
+What has to be shipped, what runs out, which [pages](#pages) customers cannot read, and the revenue of the last 30 days without refunds and lost disputes. In a shop with live keys, test orders are not in the revenue. When a
+customer disputes a payment, a bank asks about one, a refund failed, or a customer [withdrew](#when-a-customer-withdraws), a box at the top says so and leads to these orders. The same box names the pages that customers cannot read.
 
 ### Orders
 
 ![The list of orders with search and filters](images/admin-orders.webp)
 
 Search by number, name or email address, or show only what has to be shipped or needs attention. Open an order to mark it as shipped, with the
-carrier and, if there is one, the tracking number, and later as delivered. The customer gets an email when it is shipped.
+carrier and, if there is one, the tracking number, and later as delivered. The customer gets an email when it is shipped. Under "Dates" are also the versions of Terms
+and Returns that it was placed under.
 
 The order shows its payment as Stripe has it when you open the page: status, payment method, what was charged and refunded, the Stripe fee, the net
 amount, the risk and the receipt. "Refresh" reads it once more, for example when the fee was not there yet. When a part is missing, the page says why, and the
@@ -99,12 +121,35 @@ way it was paid. Refunds that are made in the Stripe Dashboard appear here too.
 When something is wrong with the money, the order says it at the top:
 
 - **The customer disputes the payment, or their bank asks about it.** You see until when to answer, with a link to the payment in the Stripe Dashboard. While a dispute is
-  open, nothing can be paid back. Do not ship the order until it is over.
+  open, nothing can be paid back. When the bank only asks, you can still refund, and a full refund can end it. Do not ship the order until it is over.
 - **The bank took the money back.** The order says how much. If the goods came back, add them to the stock under "Products".
 - **The customer is still owed money,** because a refund failed. Start a new one. If that fails too, choose "Paid back another way", record the amount, and only then send the
   money yourself, for example by bank transfer. The customer gets an email.
 
 More about it is in [Payments](payments.md#disputes).
+
+### When a customer withdraws
+
+The overview counts these orders, and they have the mark "Withdrawn" in the list. The order says at the top what the customer withdrew from, when, and until when to pay
+back: 14 days after the statement. When the customer added items later, the days count from the first statement of the request.
+
+**Nothing happens by itself.** You decide, and you act by that day:
+
+| The order | What to do |
+|---|---|
+| Not shipped, all of it withdrawn | "Refund" the whole amount, and tick that all items go back into the stock |
+| Not shipped, a part withdrawn | "Refund" the amount for these items, add them to the stock under "Products", then "Close the request". After that, the rest can be shipped |
+| Shipped or delivered | you may wait until the goods are back or the customer shows that they sent them. Then "Refund". Put into the stock what came back. If money of the order is left, "Close the request" |
+| The customer has no right to withdraw | "Close the request", and write to the customer. The shop sends no email about it |
+
+- "Refund" suggests all that is left of the payment. For a part, type the amount yourself. The shop does not calculate it, and does not know what you have to pay back
+  of the shipping costs.
+- A refund of a part does not close the request. The order needs attention until you close it or all of its money went back.
+- A closed request cannot be opened again, but the customer can withdraw again.
+- While a payment is disputed, nothing can be paid back. The bank decides first.
+
+**What the shop does not know.** It does not check the 14 days that a customer has to withdraw. It takes the statement for every paid order, however old. It does not know which products come without this right,
+such as goods made to order. Whether all of this is enough for the law of your country is a question for somebody who knows that law.
 
 ### Products
 
@@ -114,6 +159,33 @@ More about it is in [Payments](payments.md#disputes).
 - The stock is changed by adding and taking away, so that an order that arrives in the same moment is not lost.
 - A product cannot be deleted, because orders refer to it. Set it to inactive, and customers do not see it any more.
 - When two admins edit the same product, the second one is told and nothing is overwritten.
+
+### Pages
+
+Four pages are yours to write: Contact, Terms, Returns and Privacy. The shop does not write these texts and does not check them. Ask somebody who knows the law of
+your country. Stripe also looks for them on the website of a shop, before and after it takes real money.
+
+A page with a text is linked at the bottom of every page. One without a text has no link and no address. The preview shows the page as customers will see it. Nothing is
+saved until you publish, so keep a draft in a file of your own.
+
+| You type | Customers see |
+|---|---|
+| `# Returns by post` | a heading |
+| `## Costs` | a smaller heading |
+| `- within 14 days` | an item of a list |
+| an empty line | a new paragraph |
+| `**important**` | bold text |
+| `https://example.com/form` | a link that shows its address and opens in a new tab |
+| `help@example.com` | a link that opens the mail program |
+
+Everything else stays as you type it, also numbers such as "3.2" and HTML. A text has at most 30,000 characters, which is about ten printed pages.
+
+- **Terms and Returns** are part of an order. New orders refer to the text that you publish, and it goes into the email about the payment. Each version stays readable
+  under its number for good, also after you changed or emptied the page. So write nothing private in it.
+- **Contact and Privacy** have only one version. The text before is deleted.
+- **An empty text** takes the page away.
+- When two admins write the same page, the second one is told and nothing is overwritten.
+- The texts of the demo data are only for trying the shop. A shop that is online hides them until you publish your own.
 
 ### Users
 

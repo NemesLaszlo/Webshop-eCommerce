@@ -8,7 +8,7 @@
  * the decimals (ISK, UGX) are left out on purpose.
  */
 export const CURRENCY_DECIMALS = {
-  aud: 2, bgn: 2, cad: 2, chf: 2, czk: 2, dkk: 2, eur: 2, gbp: 2, huf: 2, jpy: 0, nok: 2, nzd: 2, pln: 2, ron: 2, sek: 2, usd: 2,
+  aud: 2, cad: 2, chf: 2, czk: 2, dkk: 2, eur: 2, gbp: 2, huf: 2, jpy: 0, nok: 2, nzd: 2, pln: 2, ron: 2, sek: 2, usd: 2,
 } as const
 export type Currency = keyof typeof CURRENCY_DECIMALS
 export const CURRENCIES = Object.keys(CURRENCY_DECIMALS) as [Currency, ...Currency[]]

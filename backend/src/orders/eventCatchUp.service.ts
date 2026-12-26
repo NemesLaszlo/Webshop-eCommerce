@@ -5,12 +5,12 @@ import type { OrderDocument } from '../database/documents.ts'
 import type { Logger } from '../log.ts'
 import type { AlertService } from '../mail/alert.service.ts'
 import { HANDLED_EVENTS, isHandled, type HandledEvent, type PaymentService } from './payment.service.ts'
-import { isMissingRight, isTemporary, stripeProblemOf, type StripeGateway } from './stripe.gateway.ts'
+import { CLOCK_TOLERANCE, clockProblemOf, isMissingRight, isTemporary, stripeProblemOf, type StripeGateway } from './stripe.gateway.ts'
 import { toDate, type StripeStatus } from './stripeStatus.ts'
 
 const MINUTE = 60_000
-/** Covers a clock that is a little off. One that is further off also fails every signature of the webhook. */
-const OVERLAP = 5 * MINUTE
+/** Covers a clock that is a little off. With one that is further off, a run ends before it changes anything. */
+const OVERLAP = CLOCK_TOLERANCE
 /** An event that the webhook did not bring for so long counts as missed. */
 const LATE = 15 * MINUTE
 const KEPT_BY_STRIPE = 30 * 24 * 60 * MINUTE
@@ -57,21 +57,24 @@ export class EventCatchUpService {
     this.log = services.log
   }
 
-  /** What could not be asked because Stripe or the database was away is asked again in the next run. */
+  /**
+   * What could not be asked because Stripe or the database was away is asked again in the next run. It throws when the clock of this server is wrong,
+   * because the events between the two times would be lost.
+   */
   async run(): Promise<void> {
     const startedAt = Date.now()
     const oldest = startedAt - KEPT_BY_STRIPE
-    const { caughtUpTo } = await this.stripeStatus.read()
+    const { caughtUpTo, watchedSince } = await this.stripeStatus.read()
+    const from = caughtUpTo ? Math.max(oldest, Math.min(caughtUpTo.getTime(), startedAt) - OVERLAP) : oldest
+    // Before everything else, because it finds out whether the clock is right.
+    const found = await this.list(from, startedAt)
     const isAwayTooLong = caughtUpTo !== undefined && caughtUpTo.getTime() < oldest
     if (isAwayTooLong) {
       this.log.error({ since: caughtUpTo, until: new Date(oldest) }, 'Stripe was not asked for so long that it has forgotten events. Look at that time in the Stripe Dashboard')
       await this.alerts.aboutEvents({ kind: 'away', since: caughtUpTo, until: new Date(oldest) })
     }
-    const from = caughtUpTo ? Math.max(oldest, Math.min(caughtUpTo.getTime(), startedAt) - OVERLAP) : oldest
-    const found = await this.list(from, startedAt)
     if (!found) return
-    // Before the first run, nobody wrote down what the webhook brought.
-    if (caughtUpTo) await this.checkWebhook(found.newestLate)
+    if (watchedSince && found.newestLate && found.newestLate > watchedSince) await this.checkWebhook(found.newestLate)
     if (await this.apply(found.events)) await this.stripeStatus.setCaughtUp(new Date(startedAt))
   }
 
@@ -88,14 +91,17 @@ export class EventCatchUpService {
       if (created.getTime() < from || !isHandled(event)) return
       byObject.set(event.data.object.id, event)
     }
+    let clockLead: number
     try {
-      await this.gateway.forEachEvent(HANDLED_EVENTS, new Date(Math.max(now - KEPT_BY_STRIPE, from - LATE)), collect)
+      clockLead = await this.gateway.forEachEvent(HANDLED_EVENTS, new Date(Math.max(now - KEPT_BY_STRIPE, from - LATE)), collect)
     } catch (error) {
       if (isMissingRight(error)) this.log.warn('The Stripe key lacks the right "Events: read", so the shop cannot find out what the webhook did not bring')
       else if (isTemporary(error)) this.log.warn(stripeProblemOf(error), 'Stripe did not tell its events. The shop asks again')
       else throw error
       return null
     }
+    const wrongClock = clockProblemOf(clockLead)
+    if (wrongClock) throw new Error(`${wrongClock} Until then, the shop does not look for events that the webhook did not bring`)
     return { events: await this.withoutDone([...byObject.values()]), newestLate }
   }
 
@@ -106,9 +112,12 @@ export class EventCatchUpService {
     return events.filter(({ data }) => data.object.object !== 'payment_intent' || open.has(data.object.id))
   }
 
-  /** Both times are Stripe's, so the clock of this computer does not matter. A shop that is not online has no webhook, or one that comes and goes. */
-  private async checkWebhook(newestLate: Date | null): Promise<void> {
-    if (!this.isOnline || !newestLate) return
+  /**
+   * It compares two times of Stripe. The clock of this server only decides what is late, and it is right enough for that when this runs. A shop that is
+   * not online has no webhook, or one that comes and goes.
+   */
+  private async checkWebhook(newestLate: Date): Promise<void> {
+    if (!this.isOnline) return
     const { accepted } = await this.stripeStatus.read()
     if (accepted && accepted.eventCreated >= newestLate) return
     this.log.warn({ eventCreated: newestLate }, 'Stripe has an event that the webhook did not bring. Look at the endpoint in the Stripe Dashboard, and at STRIPE_WEBHOOK_SECRET')

@@ -127,12 +127,16 @@ export class StripeStandIn {
   downMessage = 'Out of order'
   /** Which kinds of objects cannot be read, such as `charges`, and with which status: 403 for a key without the right, 500 for an outage, 0 for no connection. */
   readonly failing = new Map<string, number>()
+  /** Stripe's documentation does not say how it lists the refunds and disputes of a payment that it does not know, so tests try both. */
+  unknownPaymentIsEmpty = false
   /** The status that new refunds get. */
   refundStatus = 'succeeded'
   /** When set, refunds are refused with this message. */
   refundRefusal: string | null = null
   /** The status that the refunds of one payment get, by the id of the payment. */
   readonly refundStatusOf = new Map<string, string>()
+  /** By how many milliseconds the clock of Stripe is ahead of the one here. */
+  clockLead = 0
   /** Runs before an answer is sent, to put something in between. */
   beforeAnswer: ((request: string) => Promise<void>) | null = null
   private readonly answers = new Map<string, { text: string; body: unknown }>()
@@ -244,7 +248,8 @@ export class StripeStandIn {
     if (text) this.inputs.push(text)
     const send = (status: number, body: unknown) => {
       // Without this header, the package of Stripe would try again and make the tests slow.
-      res.writeHead(status, { 'content-type': 'application/json', 'stripe-should-retry': 'false' }).end(JSON.stringify(body))
+      const date = new Date(Date.now() + this.clockLead).toUTCString()
+      res.writeHead(status, { 'content-type': 'application/json', date, 'stripe-should-retry': 'false' }).end(JSON.stringify(body))
     }
     if (this.isDown) return send(this.downStatus, { error: { type: 'api_error', message: this.downMessage } })
     const key = req.headers['idempotency-key']
@@ -351,6 +356,10 @@ export class StripeStandIn {
       return transaction ? [200, transaction] : refuse('No such balance_transaction', 404, 'resource_missing')
     }
 
+    const listedFor = searchParams.get('payment_intent')
+    if (['refunds', 'disputes'].includes(resource) && !id && listedFor && !this.intents.has(listedFor) && !this.unknownPaymentIsEmpty) {
+      return refuse('No such payment_intent', 404, 'resource_missing')
+    }
     if (resource === 'refunds') {
       if (method === 'POST') {
         const intent = this.intents.get(input.get('payment_intent') ?? '')
@@ -370,7 +379,7 @@ export class StripeStandIn {
         return [200, refund]
       }
       if (!id) {
-        const data = [...this.refunds.values()].filter((refund) => refund.payment_intent === searchParams.get('payment_intent'))
+        const data = [...this.refunds.values()].filter((refund) => refund.payment_intent === listedFor)
         return [200, { object: 'list', url: '/v1/refunds', has_more: false, data }]
       }
       const refund = this.refunds.get(id)
@@ -385,7 +394,7 @@ export class StripeStandIn {
       return [200, { object: 'list', url: '/v1/events', has_more: end < all.length, data: all.slice(start, end) }]
     }
     if (resource === 'disputes' && !id) {
-      const data = [...this.disputes.values()].filter((dispute) => dispute.payment_intent === searchParams.get('payment_intent'))
+      const data = [...this.disputes.values()].filter((dispute) => dispute.payment_intent === listedFor)
       return [200, { object: 'list', url: '/v1/disputes', has_more: false, data }]
     }
     if (resource === 'disputes') {

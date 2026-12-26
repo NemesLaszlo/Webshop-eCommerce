@@ -1,6 +1,6 @@
 import { toOneLine } from '@webshop/shared'
 import { Minus, Plus } from 'lucide-react'
-import { useId, useState, type InputHTMLAttributes, type ReactNode } from 'react'
+import { useId, useState, type InputHTMLAttributes, type ReactNode, type Ref } from 'react'
 import type { FieldProps } from '../lib/useForm.ts'
 import { BUTTON_ICON, FIELD } from './styles.ts'
 
@@ -59,27 +59,36 @@ export function PasswordField(props: Omit<TextFieldProps, 'type' | 'isSecret' | 
   )
 }
 
-export function TextArea({ label, hint, error, value, onChange, name, rows = 4 }: FieldProps<string> & {
+export function TextArea({ label, hint, error, value, onChange, name, rows = 4, fieldRef }: FieldProps<string> & {
   label: string
   hint?: ReactNode
   rows?: number
+  /** For a page that has to give the focus back to it. */
+  fieldRef?: Ref<HTMLTextAreaElement>
 }) {
   return (
     <FieldFrame label={label} hint={hint} error={error}>
       {(id, describedBy) => (
         <textarea
-          id={id} name={name} rows={rows} value={value} aria-invalid={Boolean(error)} aria-describedby={describedBy}
-          onChange={(event) => onChange(event.target.value)} className={FIELD}
+          ref={fieldRef} id={id} name={name} rows={rows} value={value} aria-invalid={Boolean(error)} aria-describedby={describedBy}
+          onChange={(event) => onChange(event.target.value)} className={`${FIELD} block`}
         />
       )}
     </FieldFrame>
   )
 }
 
-export function Checkbox({ label, value, onChange }: { label: ReactNode; value: boolean; onChange: (value: boolean) => void }) {
+export function Checkbox({ label, value, onChange, errorId, className = 'w-fit py-1.5' }: {
+  label: ReactNode
+  value: boolean
+  onChange: (value: boolean) => void
+  /** Where it stands what is wrong with it, or with the group that it belongs to. */
+  errorId?: string | undefined
+  className?: string
+}) {
   return (
-    <label className="flex w-fit items-center gap-2.5 py-1.5 text-sm">
-      <input type="checkbox" checked={value} onChange={(event) => onChange(event.target.checked)} />
+    <label className={`flex items-center gap-2.5 text-sm ${className}`}>
+      <input type="checkbox" checked={value} aria-invalid={errorId ? true : undefined} aria-describedby={errorId} onChange={(event) => onChange(event.target.checked)} />
       {label}
     </label>
   )

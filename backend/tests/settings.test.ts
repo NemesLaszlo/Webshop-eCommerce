@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseEnv } from 'node:util'
+import { createClient } from '@redis/client'
 import { describe, expect, it } from 'vitest'
 import { readConfig, type Config } from '../src/config.ts'
 import { MAIL_TABLE, PASSWORDS } from './support/mailSettings.ts'
@@ -59,6 +60,56 @@ describe('settings', () => {
     expect(() => readConfig({ ...stripe, ...env })).toThrow(/^(?!.*my-secret)/s)
   })
 
+  it('keep the cache in memory, in the Redis of REDIS_URL, or nowhere', () => {
+    expect(read({}).cache.redis).toBeNull()
+    expect(read({ CACHE: '', REDIS_URL: '', REDIS_PASSWORD: '', REDIS_PREFIX: '' }).cache.redis).toBeNull()
+    // What is not used can be wrong, and Docker Compose always passes an address.
+    for (const CACHE of ['memory', 'none']) {
+      for (const REDIS_URL of ['redis://:x@redis:6379', 'nonsense']) expect(read({ CACHE, REDIS_URL, REDIS_PASSWORD: 'x' }).cache.redis).toBeNull()
+    }
+    expect(read({ CACHE: 'none', CACHE_CATALOG_LIFETIME: '1h' }).cache.catalogLifetime).toBe(0)
+    expect(() => read({ CACHE: 'off' })).toThrow('CACHE: Write memory, redis or none.')
+    for (const url of ['redis://localhost', 'rediss://shop:p%40ss@redis.example.com:6380/2', 'redis://[::1]:6379/']) {
+      expect(read({ CACHE: 'redis', REDIS_URL: url }).cache.redis).toEqual({ url, prefix: null })
+      // The package takes it too. It would throw here.
+      createClient({ url })
+    }
+  })
+
+  it.each([undefined, '', 'my-secret', 'http://my-secret', 'redis://', 'redis://:my-secret%@localhost', 'redis://localhost/my-secret'])(
+    'refuse %j as the address of Redis', (url) => {
+      expect(messageOf({ CACHE: 'redis', ...(url !== undefined && { REDIS_URL: url }) })).toMatch(/REDIS_URL: CACHE=redis needs the whole address/)
+      expect(messageOf({ CACHE: 'redis', REDIS_URL: url ?? '' })).not.toContain('my-secret')
+    })
+
+  it.each(['', 'shop@'])('put REDIS_PASSWORD into the address redis://%slocalhost, where it means the same to the package', async (user) => {
+    for (const password of ['simple', 'a@b:c/d?e#f%41 g', `$HOME "x" 'y' \\ ő!()*`]) {
+      const url = read({ CACHE: 'redis', REDIS_URL: `redis://${user}localhost:6379/1`, REDIS_PASSWORD: password }).cache.redis?.url ?? ''
+      const { credentialsProvider, database, socket } = createClient({ url }).options ?? {}
+      expect(credentialsProvider?.type === 'async-credentials-provider' && await credentialsProvider.credentials()).toEqual({ username: user ? 'shop' : undefined, password })
+      expect({ database, ...socket }).toMatchObject({ database: 1, host: 'localhost', port: 6379 })
+    }
+  })
+
+  it('refuse a password of Redis in two places, without repeating it', () => {
+    for (const other of ['my-secret', 'my-secret-2']) {
+      const message = messageOf({ CACHE: 'redis', REDIS_URL: 'redis://:my-secret@localhost', REDIS_PASSWORD: other })
+      expect(message).toMatch(/\n {2}REDIS_PASSWORD: REDIS_URL has a password too\./)
+      expect(message).not.toContain('my-secret')
+    }
+    // Only the wrong address is told, because it cannot say whether it has a password.
+    expect(messageOf({ CACHE: 'redis', REDIS_URL: 'http://:my-secret@localhost', REDIS_PASSWORD: 'my-secret' })).toMatch(/^Wrong settings:\n {2}REDIS_URL: [^\n]+$/)
+  })
+
+  it('take a start for the keys in Redis that is safe', () => {
+    for (const prefix of ['a', 'my-shop', 'shops:first_1.test', 'x'.repeat(64)]) {
+      expect(read({ CACHE: 'redis', REDIS_URL: 'redis://localhost', REDIS_PREFIX: prefix }).cache.redis?.prefix).toBe(prefix)
+    }
+    for (const prefix of ['my shop', 'shop:', ':shop', 'a::b', 'shop*', '{shop}', 'bögre', 'shop\n', 'x'.repeat(65)]) {
+      expect(() => read({ REDIS_PREFIX: prefix }), prefix).toThrow('REDIS_PREFIX: Write')
+    }
+  })
+
   it('take a made-up secret of the webhook with test keys, and a real one with live keys', () => {
     expect(readConfig({ ...stripe, STRIPE_WEBHOOK_SECRET: 'whsec_none' }).stripe.webhookSecret).toBe('whsec_none')
     const live = { STRIPE_SECRET_KEY: 'sk_live_1', STRIPE_PUBLISHABLE_KEY: 'pk_live_1', STRIPE_WEBHOOK_SECRET: `whsec_${'a'.repeat(32)}` }
@@ -88,6 +139,7 @@ describe('settings', () => {
       PICTURE_MAX_MB: 'my-secret', PICTURE_MAX_MEGAPIXELS: 'my-secret', PICTURES_PER_PRODUCT: 'my-secret',
       SESSION_LIFETIME: 'my-secret', RESET_LINK_LIFETIME: 'my-secret', EMAIL_LINK_LIFETIME: 'my-secret',
       ...Object.fromEntries(Object.keys(LIMITS).map((name) => [name, 'my-secret'])),
+      CACHE: 'my-secret', CACHE_MAX_SIZE: 'my-secret', REDIS_PREFIX: 'my-secret:', CACHE_CATALOG_LIFETIME: 'my-secret',
     }
     const message = messageOf(wrong)
     const named = [...message.matchAll(/^ {2}(\w+): .+\.$/gm)].map(([, name]) => name)
@@ -169,6 +221,7 @@ describe('the mail server', () => {
 })
 
 const [SECOND, MINUTE, HOUR, DAY] = [1_000, 60_000, 60 * 60_000, 24 * 60 * 60_000]
+const MEGABYTE = 1024 * 1024
 
 describe('a setting with a range', () => {
   it.each<[string, (config: Config) => number, { standard: number; border: [string, number][]; wrong: string[] }]>([
@@ -180,6 +233,8 @@ describe('a setting with a range', () => {
     ['PICTURE_MAX_MEGAPIXELS', ({ pictures }) => pictures.maxMegapixels, { standard: 50, border: [['1', 1], ['100', 100]], wrong: ['0', '101'] }],
     ['PICTURES_PER_PRODUCT', ({ pictures }) => pictures.perProduct, { standard: 8, border: [['1', 1], ['30', 30]], wrong: ['0', '31'] }],
     ['SHOP_RESERVATION_MINUTES', ({ shop }) => shop.reservationMinutes, { standard: 30, border: [['5', 5], ['120', 120]], wrong: ['4', '121', '30m'] }],
+    ['CACHE_MAX_SIZE', ({ cache }) => cache.maxSize, { standard: 64 * MEGABYTE, border: [['1mb', MEGABYTE], ['1024kb', MEGABYTE], ['1gb', 1024 * MEGABYTE]], wrong: ['1023kb', '1025mb', '64', '64 mb', '64m', '1.5gb', '-1mb'] }],
+    ['CACHE_CATALOG_LIFETIME', ({ cache }) => cache.catalogLifetime, { standard: 30 * SECOND, border: [['0s', 0], ['1h', HOUR]], wrong: ['0', '61m', '-1s'] }],
     ['SHOP_LOW_STOCK', ({ shop }) => shop.lowStock, { standard: 5, border: [['0', 0], ['1000', 1_000]], wrong: ['-1', '1001'] }],
   ])('%s has its default, takes the borders and refuses the rest', (name, valueOf, { standard, border, wrong }) => {
     expect(valueOf(read({}))).toBe(standard)
@@ -202,6 +257,7 @@ const LIMITS: Record<string, [keyof Config['limits'], limit: number, window: num
   LIMIT_PASSWORD_RESET_ADDRESS: ['passwordResetAddress', 20, HOUR, 100],
   LIMIT_PASSWORD_RESET_ACCOUNT: ['passwordResetAccount', 3, HOUR, 100],
   LIMIT_RESET_TOKEN: ['resetToken', 20, HOUR, 100],
+  LIMIT_WITHDRAWAL: ['withdrawal', 10, 15 * MINUTE, 100],
   LIMIT_ORDER: ['order', 30, HOUR, 100_000],
   LIMIT_PAYMENT: ['payment', 60, MINUTE, 100_000],
 }

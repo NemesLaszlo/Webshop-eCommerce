@@ -56,6 +56,11 @@ export const Errors = {
     'order.too_many_unpaid', 'Too many of your orders from the last 24 hours were never paid. Please try again tomorrow. Your cart stays as it is.',
   ),
 
+  policiesChanged: () => new AppError('order.policies_changed', 'Our terms have changed. Please read them and continue.'),
+
+  pageNotFound: () => new AppError('page.not_found', 'This page does not exist.'),
+  pageChanged: () => new AppError('page.changed_meanwhile', 'Somebody else changed this page. Load it again before you publish.'),
+
   /** The cause is for the log. It shows only errors, so a text becomes one. */
   paymentUnavailable: (cause?: unknown) =>
     new AppError('payment.unavailable', 'The payment service does not answer. Please try again in a minute.', { cause: typeof cause === 'string' ? new Error(cause) : cause }),

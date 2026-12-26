@@ -6,7 +6,7 @@ import type { OrderDocument } from '../src/database/documents.ts'
 import { openPayments } from '../src/orders/eventCatchUp.service.ts'
 import { givenUpOrdersOf } from '../src/orders/order.service.ts'
 import { oldOrdersWithoutAccount } from '../src/orders/oldOrder.service.ts'
-import { HAS_OPEN_DISPUTE, HAS_OWED_REFUND } from '../src/orders/order.store.ts'
+import { HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_WITHDRAWAL_TO_PAY_BACK } from '../src/orders/order.store.ts'
 import { ADDRESS, TestShop } from './support/shop.ts'
 
 let shop: TestShop
@@ -27,7 +27,9 @@ it('finds the orders that wait for something without reading all of them', async
   expect(await indexesFor(orders, { paymentIntentId: 'pi_1' })).toEqual(['paymentIntentId_1'])
   expect(await indexesFor(orders, openPayments(['pi_1', 'pi_2']))).toEqual(['paymentIntentId_1'])
   expect(await indexesFor(orders, { 'refunds.status': 'pending' })).toEqual(['refunds.status_1'])
-  expect((await indexesFor(orders, { $and: [{ $or: [HAS_OPEN_DISPUTE, HAS_OWED_REFUND] }] })).sort()).toEqual(['disputes.isOpen_1', 'owedAmount_1'])
+  expect(await indexesFor(orders, HAS_WITHDRAWAL_TO_PAY_BACK)).toEqual(['withdrawals.isOpen_1'])
+  expect((await indexesFor(orders, { $and: [{ $or: [HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_WITHDRAWAL_TO_PAY_BACK] }] })).sort())
+    .toEqual(['disputes.isOpen_1', 'owedAmount_1', 'withdrawals.isOpen_1'])
 })
 
 it('counts the orders that a customer gave up without reading those of others or older ones', async () => {
@@ -66,6 +68,18 @@ it('finds old orders of deleted accounts without reading the newer ones', async 
 it('finds the links to an address and those of an account without reading all of them', async () => {
   expect(await indexesFor(shop.database.emailLinks, { email: 'a@example.com' })).toEqual(['email_1'])
   expect(await indexesFor(shop.database.emailLinks, { userId: new ObjectId() })).toEqual(['userId_1'])
+})
+
+it('finds the newest version of a page without reading or sorting the others', async () => {
+  const { policyVersions } = shop.database
+  await policyVersions.insertMany(Array.from({ length: 50 }, (_, index) => ({
+    _id: new ObjectId(), slug: index % 2 ? 'terms' as const : 'returns' as const, version: index + 1, text: 'Text', isDemo: false, publishedAt: new Date(), publishedBy: 'Admin',
+  })))
+  const { executionStats } = (await policyVersions.find({ slug: 'terms' }).sort({ version: -1 }).limit(1).explain('executionStats')) as {
+    executionStats: { totalDocsExamined: number }
+  }
+  expect(executionStats.totalDocsExamined).toBe(1)
+  expect(await indexesFor(policyVersions, { slug: 'terms', version: 2 })).toEqual(['slug_1_version_1'])
 })
 
 it('can find the review of a customer with the index that allows only one', async () => {

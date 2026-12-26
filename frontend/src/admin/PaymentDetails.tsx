@@ -6,6 +6,7 @@ import { Notice, OutsideLink } from '../ui/controls.tsx'
 import { Badge } from '../ui/toned.tsx'
 import { STATUS_LOOKS, type Look } from '../ui/tones.ts'
 import { DetailRow } from './DetailRow.tsx'
+import { useIsTestAmongReal } from './testOrder.ts'
 
 const STATES: Record<PaymentState, { name: string; look: Look; text?: string }> = {
   none: {
@@ -21,6 +22,8 @@ const STATES: Record<PaymentState, { name: string; look: Look; text?: string }> 
   succeeded: { name: STATUS_NAMES.paid, look: STATUS_LOOKS.paid },
   cancelled: { name: STATUS_NAMES.cancelled, look: STATUS_LOOKS.cancelled },
 }
+/** Live keys never find a test payment, so nothing is wrong. */
+const TEST_NOT_FOUND = { name: 'Not found', look: { tone: 'gray', icon: CircleHelp }, text: 'This payment was made with test keys, and the live keys of the shop cannot read it.' } as const
 const RISKS: Record<RiskLevel, { name: string; look: Look }> = {
   normal: { name: 'Normal', look: { tone: 'green', icon: ShieldCheck } },
   elevated: { name: 'Elevated', look: { tone: 'amber', icon: ShieldAlert } },
@@ -41,7 +44,8 @@ const NOT_READ: Record<NotRead['part'], Record<NotRead['reason'], string>> = {
 /** What Stripe says about the payment of an order, and what is missing in it. */
 export function PaymentDetails({ order, payment: { state, charge, fee, left, notRead } }: { order: AdminOrderDTO; payment: AdminPaymentDTO }) {
   const money = useMoney(order.currency)
-  const { name, look, text } = STATES[state]
+  const isTest = useIsTestAmongReal(order)
+  const { name, look, text } = state === 'unknown' && isTest ? TEST_NOT_FOUND : STATES[state]
   // Also when Stripe does not tell now: the shop keeps it since the order was paid.
   const paidWith = charge?.paidWith ?? order.paidWith
   const isCharged = charge !== null && charge.charged > 0

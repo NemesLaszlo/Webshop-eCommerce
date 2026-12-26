@@ -2,21 +2,25 @@ import type { AdminOrderDTO, DisputeDTO } from '@webshop/shared'
 import { CircleAlert, Clock, Gavel, Landmark, PackageMinus } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useMoney } from '../lib/format.ts'
-import { Notice } from '../ui/controls.tsx'
+import { Code, Notice } from '../ui/controls.tsx'
 import type { Look } from '../ui/tones.ts'
 import { answerText, disputedAmount } from './disputeTexts.ts'
 import { canRefund, remainingOf } from './refundable.ts'
 import { StripeLink } from './StripeLink.tsx'
+import { TEST_LOOK, useIsTestAmongReal } from './testOrder.ts'
 
 /** The words of Stripe for a dispute that the bank decided for the customer. The history has them as they are. */
 const LOST: (string | null)[] = ['lost', 'prevented']
 
 /** What is not as usual with the money of an order: what the bank asks for or took, and what the customer is still owed. */
 export function MoneyNotices({ order }: { order: AdminOrderDTO }) {
+  const isTest = useIsTestAmongReal(order)
   // The version before sends no disputes. It can still answer while the shop is being updated.
   const { disputes = [], moneyBack: { owed, reversed } } = order
   // Only the history still knows that a dispute was lost before it was won.
   const isWonLater = disputes.some(({ state }) => state === 'won') && !order.isDisputed && order.events.some(({ type, note }) => type === 'disputeClosed' && LOST.includes(note))
+  // What the others ask for would be wrong: there is no money to pay back, and no bank to answer.
+  if (isTest) return <div className="mb-4"><TestOrder order={order} /></div>
   return (
     <div className="mb-4 space-y-3 empty:hidden">
       {disputes.map((dispute) => (dispute.state === 'open' || dispute.state === 'inquiry') && <OpenDispute key={dispute.id} order={order} dispute={dispute} />)}
@@ -38,7 +42,18 @@ const OrderNotice = ({ look, title, children }: { look: Look; title: string; chi
   </Notice>
 )
 
-const InStripe = ({ order: { paymentIntentId } }: { order: AdminOrderDTO }) => paymentIntentId && <p><StripeLink paymentIntentId={paymentIntentId} className="text-inherit!" /></p>
+const InStripe = ({ order }: { order: AdminOrderDTO }) => order.paymentIntentId && <p><StripeLink order={order} className="text-inherit!" /></p>
+
+const TestOrder = ({ order }: { order: AdminOrderDTO }) => (
+  <OrderNotice look={TEST_LOOK} title="This is a test order">
+    <p>
+      No real money was paid for it, so there is nothing to pay back.
+      {order.isDisputed && ' Its dispute is a test too.'}
+      {order.isToBeShipped && ' Do not ship it.'}
+    </p>
+    <p>To delete all test orders, run <Code>npm run cli -- delete-test-orders</Code> on the server. Without <Code>--yes</Code>, it only says what it would delete.</p>
+  </OrderNotice>
+)
 
 function OpenDispute({ order, dispute }: { order: AdminOrderDTO; dispute: DisputeDTO }) {
   const isInquiry = dispute.state === 'inquiry'

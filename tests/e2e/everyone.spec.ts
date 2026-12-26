@@ -5,7 +5,7 @@ import { api, type AdminPaymentDTO, type ImageDTO } from '@webshop/shared'
 import { PICTURE } from './support/app.ts'
 import { ADDRESS, call, PASSWORD, payOrder, placeOrder, placePaidOrder, unique } from './support/shop.ts'
 import { CARDS, reportDispute, setRefunds } from './support/stripe.ts'
-import { askForLink, changeSettings, expect, fillCart, finishAccount, holdBack, linkTo, menu, signUp, signUpAdmin, test } from './support/test.ts'
+import { askForLink, changeSettings, changeWebhook, expect, fillCart, finishAccount, holdBack, linkTo, menu, signUp, signUpAdmin, test } from './support/test.ts'
 
 /** A page, with something that is there only when all of it has arrived, and what has to be opened first. */
 interface View { path: string; ready: (page: Page) => Locator; open?: (page: Page) => Promise<void> }
@@ -58,6 +58,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
         { path: `/products/${product.slug}`, ready: (on) => on.getByText('No reviews yet.') },
         { path: `/products/${soldOut.slug}`, ready: (on) => on.getByText('Sold out') },
         { path: '/payment-and-shipping', ready: heading('Payment and shipping') },
+        { path: '/terms', ready: heading('Your order') },
+        { path: '/terms?version=1', ready: (on) => on.getByText('This is version 1') },
+        { path: '/returns', ready: heading('Returns by post') },
+        { path: '/withdraw', ready: (on) => on.getByLabel('Order number') },
         { path: '/login', ready: heading('Sign in') },
         { path: '/register', ready: heading('Create an account') },
         { path: '/register/confirm', ready: (on) => on.getByText('Open the link from the email again.') },
@@ -75,6 +79,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Send link' }).click()
       await expect(page.getByRole('status').filter({ hasText: email })).toBeVisible()
       await checkNow(page, 'registering, after the link was sent')
+      await page.goto('/withdraw')
+      await page.getByRole('textbox', { name: 'Name' }).fill(LONG)
+      await page.getByRole('textbox', { name: 'Order number' }).fill('1'.repeat(12))
+      await page.getByRole('textbox', { name: 'Email' }).fill(email)
+      await page.getByRole('button', { name: 'Confirm withdrawal' }).click()
+      await expect(page.getByRole('heading', { name: 'Look for our email' })).toBeVisible()
+      await checkNow(page, 'withdrawing, after the form was sent')
     })
 
     test('after a link from an email', async ({ page }) => {
@@ -187,6 +198,40 @@ for (const colorScheme of ['light', 'dark'] as const) {
       ])
     })
 
+    test('with a withdrawal, for the customer and the admin', async ({ page, openOther, shop }) => {
+      await signUp(page, LONG)
+      const items = []
+      for (let i = 0; i < 2; i++) items.push({ productId: (await shop.product({ name: `${LONG} ${unique()}` })).id, quantity: 1 })
+      const order = await placePaidOrder(page.request, items)
+      const state = (id: string, productIds: string[] | null) => call(page.request, api.orders.withdraw, { params: { id }, body: { productIds } })
+      await check(page, [{ path: `/withdraw?order=${order.id}`, ready: (on) => on.getByRole('checkbox') }])
+      await page.getByRole('checkbox').first().uncheck()
+      await page.getByRole('checkbox').last().uncheck()
+      await page.getByRole('button', { name: 'Confirm withdrawal' }).click()
+      await expect(page.getByText('Choose at least one item.')).toBeVisible()
+      await checkNow(page, 'withdrawing from nothing')
+      await state(order.id, items.slice(0, 1).map(({ productId }) => productId))
+      await check(page, [
+        { path: `/withdraw?order=${order.id}`, ready: (on) => on.getByText('Already withdrawn') },
+        { path: `/orders/${order.id}`, ready: (on) => on.getByText('You withdrew from a part of this order') },
+      ])
+
+      const admin = await openOther()
+      await signUpAdmin(admin, shop)
+      const notice = (on: Page) => on.getByText('The customer withdrew from a part of this order')
+      const late = await placePaidOrder(page.request, items)
+      await state(late.id, null)
+      await shop.ageWithdrawal(late.id, 15)
+      await check(admin, [
+        { path: `/admin/orders/${order.id}`, ready: notice },
+        { path: `/admin/orders/${order.id}`, ready: notice, open: click('Refund') },
+        { path: `/admin/orders/${order.id}`, ready: notice, open: click('Close the request') },
+        { path: `/admin/orders/${late.id}`, ready: (on) => on.getByText('The day to pay back is over.') },
+        { path: '/admin', ready: (on) => on.getByText('with a withdrawal') },
+        { path: '/admin/orders?needsAttention=true', ready: (on) => on.getByText('Withdrawn') },
+      ])
+    })
+
     test('and show the focus on the dark header', async ({ page }) => {
       await signUp(page)
       await page.goto('/')
@@ -250,14 +295,27 @@ for (const colorScheme of ['light', 'dark'] as const) {
         { path: '/admin/products/new', ready: heading('Add product') },
         { path: `/admin/products/${product.id}`, ready: (on) => on.getByRole('textbox', { name: 'Name' }) },
         { path: '/admin/users', ready: heading('Users') },
+        { path: '/admin/pages', ready: (on) => on.getByRole('link', { name: 'Terms' }) },
+        { path: '/admin/pages/terms', ready: heading('Preview') },
+        { path: '/admin/pages/returns', ready: heading('Preview'), open: async (on) => {
+          await on.getByRole('textbox', { name: 'Text' }).fill(LONG)
+          await on.getByRole('button', { name: 'Publish' }).click()
+        } },
       ])
 
       const { id } = await (await page.request.post('/api/admin/images', { data: await readFile(PICTURE), headers: { 'content-type': 'image/jpeg' } })).json() as ImageDTO
       const full = await shop.product({ imageIds: [id], stock: 0 })
       await changeSettings(page, { picturesPerProduct: 1, lowStock: 0 })
+      const now = new Date().toISOString()
+      await changeWebhook(page, { acceptedAt: null, refusedAt: now, refusedReason: 'thin', missedAt: now })
       await check(page, [
         { path: '/admin', ready: heading('Sold-out products') },
         { path: `/admin/products/${full.id}`, ready: (on) => on.getByText('To add another, remove one first.') },
+      ])
+      await changeSettings(page, { stripePublishableKey: 'pk_live_browser_tests' })
+      await check(page, [
+        { path: '/admin/orders', ready: (on) => on.getByText('Test', { exact: true }) },
+        { path: `/admin/orders/${owed.id}`, ready: (on) => on.getByText('This is a test order') },
       ])
     })
   })
@@ -273,7 +331,9 @@ test('the shop fits on a phone, with nothing to scroll sideways', { tag: '@every
   for (const [path, last] of [
     ['/', page.getByRole('article').first()], [`/products/${product.slug}`, page.getByText('No reviews yet.')], ['/cart', page.getByRole('link', { name: 'Checkout' })],
     ['/checkout', page.getByRole('button', { name: 'Continue to payment' })], [`/orders/${order.id}`, page.getByLabel('Card number')],
-    ['/payment-and-shipping', page.getByRole('heading', { name: 'Tax' })], ['/account', page.getByRole('button', { name: 'Delete account' })],
+    ['/payment-and-shipping', page.getByRole('heading', { name: 'Tax' })], ['/terms', page.getByRole('heading', { name: 'Prices' })],
+    ['/withdraw', page.getByRole('button', { name: 'Confirm withdrawal' })],
+    ['/account', page.getByRole('button', { name: 'Delete account' })],
   ] as const) {
     await page.goto(path)
     await expect(last).toBeVisible()
@@ -394,7 +454,7 @@ test('an order that waits for the money shows the payment first', async ({ page,
   await page.goto(`/orders/${(await placeOrder(page.request, items)).id}`)
   await expect(parts).toHaveText(['Status', 'Progress', 'Shipping address', 'Items'])
   await page.goto(`/orders/${(await placePaidOrder(page.request, items)).id}`)
-  await expect(parts).toHaveText(['Progress', 'Status', 'Shipping address', 'Items'])
+  await expect(parts).toHaveText(['Progress', 'Status', 'Withdrawal', 'Shipping address', 'Items'])
 })
 
 test('nothing moves for somebody who asked for that', async ({ page, shop }) => {

@@ -3,7 +3,7 @@ import type { Currency } from '@webshop/shared'
 import { isLocal } from '../settings/server.ts'
 import { isLive } from '../settings/stripe.ts'
 import { HANDLED_EVENTS } from './payment.service.ts'
-import { stripeProblemOf, type ListName, type StripeGateway, type StripeProblem } from './stripe.gateway.ts'
+import { clockProblemOf, stripeProblemOf, type ListName, type StripeGateway, type StripeProblem } from './stripe.gateway.ts'
 import type { StripeStatus } from './stripeStatus.ts'
 
 export interface CheckLine {
@@ -56,6 +56,7 @@ export class StripeCheck {
     const key = await this.checkKey()
     yield key
     if (key.result === 'problem') return
+    yield await this.checkClock()
     for (const right of RIGHTS) yield await this.checkRight(right)
 
     const { refused } = await this.stripeStatus.read()
@@ -77,6 +78,16 @@ export class StripeCheck {
     if (problem && !isRefusedRight(problem)) return { name, result: 'problem', text: `Stripe did not answer as expected (${wordsOf(problem)}). Try again later.` }
     const kind = this.secretKey.startsWith('sk_') ? 'A secret key, which may do everything. A restricted key is safer.' : 'A restricted key.'
     return { name, result: 'ok', text: `${kind} It is for ${modeOf(isLive(this.secretKey))} mode.` }
+  }
+
+  private async checkClock(): Promise<CheckLine> {
+    const name = 'Clock'
+    const { value: lead, problem } = await attempt(() => this.gateway.readOne('paymentIntents'))
+    if (lead === undefined) return unread(name, problem, 'Payment Intents', 'Whether the clock of this server is right is not known.')
+    const wrong = clockProblemOf(lead)
+    return wrong
+      ? { name, result: 'problem', text: `${wrong} The webhook can refuse every event, and the shop does not look for those that got lost.` }
+      : { name, result: 'ok', text: 'The clock of this server is right.' }
   }
 
   private async checkRight({ list, right, name, loss }: (typeof RIGHTS)[number]): Promise<CheckLine> {

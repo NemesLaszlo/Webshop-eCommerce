@@ -11,7 +11,8 @@ look.
 3. The customer pays in the form of Stripe. The bank may ask for an approval (3-D Secure).
 4. Something tells the server that there is news: the webhook, the browser that comes back, or a job.
 5. The server asks Stripe for the state of the payment.
-6. The order becomes paid, once, together with its email.
+6. The order becomes paid, once, together with its email. The email holds the terms that the order was placed under. When they cannot be read, it has links to them, and the
+   order becomes paid all the same.
 
 So it makes no difference when a webhook is lost, late, repeated or in the wrong order.
 
@@ -62,6 +63,7 @@ Whoever opens an order as an admin sees its payment as Stripe has it at that mom
 - **Receipt**, a page of Stripe that you can send to a customer.
 
 None of this decides anything in the shop. When Stripe does not answer, or the key may not read a part, the page says so and the rest works.
+Only a dispute that is open here is read again too, in case Stripe's report that it ended got lost. If the bank decided for you, the order can be paid back again at once.
 
 ## When something goes wrong
 
@@ -79,7 +81,7 @@ None of this decides anything in the shop. When Stripe does not answer, or the k
 | Stripe does not know a payment, for example after the keys changed | the order is canceled, and the log has a warning |
 | A payment arrives for a canceled order | it is paid back, and the order stays canceled |
 | The server stops after a refund was requested | the job finishes it, and looks at Stripe first so that nothing is paid back twice |
-| Somebody makes a refund in the Stripe Dashboard | the order takes it over |
+| Somebody makes a refund in the Stripe Dashboard | the order takes it over. When it is more than what is left of the order, it is not counted but gets a line in the history, and it is counted when a refund that was in its way fails later. An older order where this already went wrong corrects itself when an admin tries "Paid back another way", or when a refund of it fails |
 | A refund fails | the order returns to its state before, and the order and the overview of the admins show what is owed until it is paid back |
 | It fails again, for example because the card is closed | an admin pays the money another way and records it: see [Paid back another way](#paid-back-another-way) |
 | A refund failed here, but Stripe says that it succeeded or is on its way | it stays failed, and the order tells the admins to look at the payment in the Dashboard before they pay anything back |
@@ -110,11 +112,29 @@ When a refund failed, "Paid back another way" on the order records that you pay 
 1. Record it first. The shop asks Stripe for the refunds and disputes of the payment, and refuses when nothing is owed any more or a dispute is open.
 2. Send the money only after that worked. From then on, the amount counts as paid back, and the shop never asks Stripe to pay it too.
 
-When the payment belongs to another Stripe account, because the live keys were changed, the shop cannot ask. It records the amount all the same, and the history of the order says
+When the payment belongs to another Stripe account, because the keys were changed, the shop cannot ask. It records the amount all the same, and the history of the order says
 that nobody checked it. Look in the old account yourself before you send the money.
 
 The customer gets an email that the money comes another way, without the reason that you typed. While a bank only asks about the payment, the shop warns you but lets you
 record it: the bank could still take the payment back, and the customer would have the money twice. A refund through Stripe is the safe way when it works.
+
+## When a customer withdraws
+
+A customer can withdraw from a paid order, or from some of its items. The order keeps the statement, and Stripe is not asked anything. It is no refund.
+
+| | What a withdrawal does |
+|---|---|
+| Money | nothing. An admin makes the refund by hand, as any other. The shop suggests no amount for the withdrawn items |
+| Stock | nothing. With the refund, an admin can put all items back. While only a part is withdrawn, the shop refuses that, because the customer keeps the rest. Add the items of the part under "Products" |
+| Shipping | a paid order cannot be marked as shipped until an admin has closed the request. When all of the money went back, it is not shipped either |
+| State of the order | nothing. It stays paid, shipped or delivered until all of its money went back |
+
+- **To pay back** is an order with an open request and with money that is left. A refund that is on its way counts as paid. When it fails, the order is to be paid back again.
+- **A refund closes no request.** After one for a part, an admin closes it. After one for all that was left, nothing is to be done.
+- **A dispute comes first.** While one is open, Stripe pays nothing back, but the day to pay back stays the same. When the bank only asks, a refund works. When the
+  bank gave all of the money to the customer, nothing is left to pay back.
+
+What an admin has to do, and by when, is in the [guide](guide.md#when-a-customer-withdraws).
 
 ## Setting up Stripe
 
@@ -141,8 +161,8 @@ An order remembers whether its payment was a test or real money. After you chang
 
 | Order | With the keys of the other kind |
 |---|---|
-| A test order in a shop with live keys | does not count as revenue, and cannot be refunded. A refund on its way stays as it is. When nobody paid it, it is canceled |
-| An order with real money in a shop with test keys | cannot be refunded, canceled or paid until the live keys are back, and its goods stay reserved |
+| A test order in a shop with live keys | does not count as revenue, and cannot be refunded or recorded as paid back another way. Close a withdrawal from it. A refund on its way stays as it is. When nobody paid it, it is canceled |
+| An order with real money in a shop with test keys | cannot be refunded, recorded as paid back another way, canceled or paid until the live keys are back, and its goods stay reserved |
 
 The shop does not know this for orders from before the end of December 2026. The next paragraph is about them, and about another account of the same kind.
 
@@ -193,6 +213,7 @@ docker compose exec shop node backend/dist/cli.js check-stripe
 It prints a line for each check, with `ok`, `PROBLEM` or `not checked`, and ends with the exit code 1 when there is a problem:
 
 - Stripe takes the secret key, and the key may read what the shop needs. For each right that is missing, it says what the shop loses.
+- The clock of the server is at most 5 minutes off.
 - A payment can be opened, with a text for the bank statement as an order has it, and the publishable key belongs to the same account.
 - The event of this payment arrives at the webhook. This takes up to 30 seconds.
 - The webhook endpoint gets all twelve events, the domain is registered for Apple Pay, Google Pay and Link, and the account can take payments and pay out.
@@ -213,9 +234,12 @@ Dashboard or a dispute is found although its event was lost. What the shop knows
 
 - Stripe keeps events for 30 days. When the shop was away for longer, the log has an error with the time to look at in the Dashboard.
 - When Stripe does not answer, the next run starts at the same place again.
+- When the clock of the server is more than 5 minutes off, the run ends with an error in the log that says so, and nothing is lost: once the clock is right, the
+  next run starts at the same place. With a clock that is ahead, the webhook refuses every event until then.
 - An event that can never be handled, for example because Stripe does not know its object, is in the log and does not stop the others. After you gave a
   restricted key a right that it lacked, look at the payments of that time in the Dashboard, because those events are not read again.
-- A shop that is online notices when Stripe has an event that is older than 15 minutes and the webhook brought neither this one nor a newer one.
+- A shop that is online notices when Stripe has an event that is older than 15 minutes and the webhook brought neither this one nor a newer one. This
+  starts with the first run, so events from before an update do not count.
 
 ### Emails when something is wrong
 

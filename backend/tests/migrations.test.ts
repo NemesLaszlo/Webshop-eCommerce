@@ -163,6 +163,21 @@ it('gives orders of the version before a mode that is not known, and no failed t
   }
 })
 
+it('makes the collection for the events of Stripe, and keeps what is in it', async () => {
+  const { db, stripeStatus, migrations } = shop.database
+  await stripeStatus.drop()
+  const migrateAgain = async () => {
+    await migrations.deleteOne({ _id: '2026-12-26-stripe-status' })
+    await migrate(shop.database, shop.files, log)
+  }
+  await migrateAgain()
+  expect(await db.listCollections({ name: 'stripeStatus' }).toArray()).toHaveLength(1)
+  const caughtUpTo = new Date('2026-12-26')
+  await shop.services.stripeStatus.setCaughtUp(caughtUpTo)
+  await migrateAgain()
+  expect(await shop.services.stripeStatus.read()).toMatchObject({ caughtUpTo })
+})
+
 it('starts to count what banks took, and the database refuses to give away more than was paid', async () => {
   const customer = await shop.customer()
   const items = [{ productId: (await shop.product()).id, quantity: 1 }]
@@ -193,4 +208,44 @@ it('starts to count what banks took, and the database refuses to give away more 
   // An order of the version before, while both run.
   expect((await orders.updateOne({ _id: old }, { $unset: { lostAmount: 1 } })).modifiedCount).toBe(1)
   await expect(orders.updateOne({ _id: old }, { $set: { refundedAmount: total + 1 } })).rejects.toMatchObject(refused)
+})
+
+it('says of old orders that nobody withdrew, leaves the others alone, and makes the index', async () => {
+  const customer = await shop.customer()
+  const items = [{ productId: (await shop.product()).id, quantity: 1 }]
+  const old = new ObjectId((await shop.placeOrder(customer, items)).order.id)
+  const withdrawn = new ObjectId((await shop.placeOrder(customer, items)).order.id)
+  const { migrations, orders } = shop.database
+  const withdrawals = [{ statedAt: usedAt, name: 'Anna Kiss', email: 'a@example.com', isSignedIn: true, productIds: null, isOpen: true, closedAt: null, closedBy: null }]
+  await orders.updateOne({ _id: old }, { $unset: { withdrawals: 1 } })
+  await orders.updateOne({ _id: withdrawn }, { $set: { withdrawals } })
+  await orders.dropIndex('withdrawals.isOpen_1')
+  const before = await orders.findOne({ _id: old })
+  for (let i = 0; i < 2; i++) {
+    await migrations.deleteOne({ _id: '2026-12-26-order-withdrawals' })
+    await migrate(shop.database, shop.files, log)
+    expect(await orders.findOne({ _id: old })).toEqual({ ...before, withdrawals: [] })
+    expect(await orders.findOne({ _id: withdrawn })).toHaveProperty('withdrawals', withdrawals)
+    expect((await orders.indexes()).find(({ name }) => name === 'withdrawals.isOpen_1')).toMatchObject({
+      partialFilterExpression: { 'withdrawals.isOpen': true, status: { $in: ['paid', 'shipped', 'delivered'] } },
+    })
+  }
+})
+
+it('makes room for the versions of the pages, and says of old orders that none were recorded', async () => {
+  const customer = await shop.customer()
+  const items = [{ productId: (await shop.product()).id, quantity: 1 }]
+  const old = new ObjectId((await shop.placeOrder(customer, items)).order.id)
+  const withVersions = new ObjectId((await shop.placeOrder(customer, items)).order.id)
+  const { migrations, orders, policyVersions } = shop.database
+  await orders.updateOne({ _id: old }, { $unset: { policies: 1 } })
+  await orders.updateOne({ _id: withVersions }, { $set: { policies: { terms: 2, returns: null } } })
+  await policyVersions.drop()
+  for (let i = 0; i < 2; i++) {
+    await migrations.deleteOne({ _id: '2026-12-26-policy-versions' })
+    await migrate(shop.database, shop.files, log)
+    expect(await policyVersions.indexes()).toMatchObject([{ name: '_id_' }, { name: 'slug_1_version_1', unique: true }])
+    expect(await orders.findOne({ _id: old })).toHaveProperty('policies', null)
+    expect(await orders.findOne({ _id: withVersions })).toHaveProperty('policies', { terms: 2, returns: null })
+  }
 })

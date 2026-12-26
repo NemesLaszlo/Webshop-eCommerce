@@ -128,6 +128,33 @@ const MIGRATIONS: Migration[] = [
     },
   },
   {
+    name: '2026-12-26-policy-versions',
+    // Makes the collection too, which the version before does not know. It still makes orders without `policies`, and they count as null.
+    run: async ({ orders, policyVersions }) => {
+      // Unique, so that two admins who publish at the same moment cannot both have the next version.
+      await policyVersions.createIndex({ slug: 1, version: 1 }, { unique: true })
+      await orders.updateMany({ policies: { $exists: false } }, { $set: { policies: null } })
+    },
+  },
+  {
+    name: '2026-12-26-stripe-status',
+    // Its only document is found by the id and needs no index. The version before does not know the collection.
+    run: async ({ db }) => {
+      if (!(await db.listCollections({ name: 'stripeStatus' }).hasNext())) await db.createCollection('stripeStatus')
+    },
+  },
+  {
+    name: '2026-12-26-order-withdrawals',
+    // The version before still makes orders without the field, which count as orders without a statement. It keeps the field of the others.
+    run: async ({ orders }) => {
+      await orders.updateMany({ withdrawals: { $exists: false } }, { $set: { withdrawals: [] } })
+      // A refund ends no statement, so a refunded order can keep an open one for good. With the status, only the orders that wait for an admin are in it.
+      await orders.createIndex(
+        { 'withdrawals.isOpen': 1 }, { partialFilterExpression: { 'withdrawals.isOpen': true, status: { $in: ['paid', 'shipped', 'delivered'] } } },
+      )
+    },
+  },
+  {
     name: '2026-12-26-order-mode-and-tries',
     // Only Stripe knows the mode of an order that is there already. The version before makes orders without both fields, which means the same.
     run: async ({ orders }) => {

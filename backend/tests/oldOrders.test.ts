@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { OrderDocument } from '../src/database/documents.ts'
 import { createLog } from '../src/log.ts'
 import { startOfKeptYears } from '../src/orders/oldOrder.service.ts'
+import { SHOP_REASONS } from '../src/orders/refund.service.ts'
 import { createJobs, createServices } from '../src/services.ts'
 import { PASSWORD, TestShop, type TestClient } from './support/shop.ts'
 
@@ -32,9 +33,9 @@ const runJob = async (services = shop.services) => {
 }
 /** The same shop with another number of years, and with a log that the test can read. */
 const servicesWith = ({ years = 8, lines = [] as string[] }) => {
-  const { database, files, config } = shop
+  const { database, files, cache, config } = shop
   const log = createLog({ logLevel: 'info', isProduction: true }, { write: (line: string) => { lines.push(line) } })
-  return createServices({ database, files, log, config: { ...config, shop: { ...config.shop, keepOrderDataYears: years } } })
+  return createServices({ database, files, cache, log, config: { ...config, shop: { ...config.shop, keepOrderDataYears: years } } })
 }
 
 const stored = (id: ObjectId) => shop.services.store.get(id)
@@ -88,7 +89,12 @@ describe('what is removed', () => {
     await shop.stripe.sendEvent(shop.url, 'refund.created', inDashboard)
     await shop.stripe.sendEvent(shop.url, 'charge.dispute.created', shop.stripe.setDispute('dp_old', intentId, 'needs_response'))
     await shop.stripe.sendEvent(shop.url, 'charge.dispute.closed', shop.stripe.setDispute('dp_old', intentId, 'lost'))
-    await change(id, { $set: { 'shippingAddress.line2': 'Door 4', 'shippingAddress.state': 'Pest' } })
+    await change(id, { $set: { 'shippingAddress.line2': 'Door 4', 'shippingAddress.state': 'Pest', policies: { terms: 2, returns: null } } })
+    const withdrawal = { statedAt: TOO_OLD, name: 'Anna Kiss', email: customer.email, isOpen: false, closedAt: TOO_OLD, closedBy: 'Shop Admin' }
+    const withdrawals = [
+      { ...withdrawal, isSignedIn: true, productIds: [new ObjectId()] }, { ...withdrawal, isSignedIn: false, productIds: null },
+    ]
+    await change(id, { $set: { withdrawals } })
     await deleteAccount(customer)
     const before = await stored(id)
     expect(before.paidWith).toEqual({ type: 'card', brand: 'visa', last4: '4242' })
@@ -113,6 +119,7 @@ describe('what is removed', () => {
       shipment: { carrier: 'GLS', trackingNumber: '', shippedAt: before.shipment?.shippedAt },
       refunds: before.refunds.map((entry, index) => ({ ...entry, reason: ['', '', 'Made in the Stripe Dashboard'][index] })),
       events: before.events.map(({ at }, index) => ({ type: events[index]?.[0], at, by: events[index]?.[1], note: events[index]?.[2] })),
+      withdrawals: withdrawals.map((entry) => ({ ...entry, name: '', email: '' })),
       personalDataRemovedAt: expect.any(Date) as Date,
       updatedAt: expect.any(Date) as Date,
     })
@@ -177,6 +184,23 @@ describe('what is removed', () => {
     expect(JSON.stringify(after)).not.toMatch(/kiss/i)
   })
 
+  it('is not the note that the shop could not check at Stripe what was paid back another way', async () => {
+    const { customer, id, intentId } = await oldOrder()
+    shop.stripe.refundRefusal = 'The card is closed.'
+    await refund(id, 1_000)
+    // It was paid with the live keys of another account.
+    await shop.database.orders.updateOne({ _id: id }, { $set: { isLive: true } })
+    shop.stripe.intents.delete(intentId)
+    const { stripe } = shop.config
+    const { refunds } = createServices({ ...shop, config: { ...shop.config, stripe: { ...stripe, secretKey: 'sk_live_other' } }, log: createLog(shop.config) })
+    await refunds.recordOutside(id, { refundId: crypto.randomUUID(), amount: 1_000, reason: 'To the account of Anna Kiss' }, 'Shop Admin')
+    await deleteAccount(customer)
+    await runJob()
+    const { events, personalDataRemovedAt } = await stored(id)
+    expect(personalDataRemovedAt).toEqual(expect.any(Date))
+    expect(events.slice(-2)).toMatchObject([{ type: 'refundRequested', note: SHOP_REASONS.unchecked }, { type: 'refundSucceeded', note: '' }])
+  })
+
   it('also goes when a refund failed and the bank took all of the money, because then nothing is owed', async () => {
     const { customer, id, intentId } = await oldOrder()
     shop.stripe.refundRefusal = 'The card is closed.'
@@ -186,6 +210,19 @@ describe('what is removed', () => {
     expect(await stored(id)).toMatchObject({ owedAmount: 1_000, personalDataRemovedAt: null })
     await runJob()
     expect((await stored(id)).personalDataRemovedAt).toBeInstanceOf(Date)
+  })
+
+  it('is also what the form needs to find the order, so nobody can withdraw from it any more', async () => {
+    const { customer, id } = await oldOrderWithoutAccount()
+    const { number: orderNumber } = await stored(id)
+    const send = async (email: string) =>
+      (await shop.visitor().call(api.orders.withdrawByNumber, { body: { name: 'Anna Kiss', orderNumber, email } })).status
+    await runJob()
+    const after = await stored(id)
+    // What stands on the order now is no address, so nobody can send it.
+    expect([await send(customer.email), await send(after.customer.email), await send(after.customer.name)]).toEqual([204, 400, 400])
+    expect(await stored(id)).toEqual(after)
+    expect(after.withdrawals).toEqual([])
   })
 
   it('is also the note of an event that the job does not know', async () => {
@@ -245,19 +282,22 @@ describe('what stays as it is', () => {
     ['still owes a part after the bank took the rest', {
       owedAmount: 5_990, lostAmount: 5_989, disputes: [{ id: 'dp_1', isOpen: false, status: 'lost', amount: 5_989, currency: 'eur', dueBy: null, isRefundable: false }],
     }],
+    ['is to be paid back after its customer withdrew', {
+      withdrawals: [{ statedAt: TOO_OLD, name: 'Anna Kiss', email: 'a@example.com', isSignedIn: true, productIds: null, isOpen: true, closedAt: null, closedBy: null }],
+    }],
     ['has a refund on its way', {
       refundedAmount: 1, refunds: [{ id: 'r1', stripeRefundId: 're_1', amount: 1, status: 'pending', reason: 'Broken', createdAt: TOO_OLD }],
     }],
   ])('is an order that %s', async (_, open) => {
     const { id } = await oldOrderWithoutAccount()
-    const { status, disputes, owedAmount, lostAmount = 0, refundedAmount, refunds } = await stored(id)
+    const { status, disputes, owedAmount, lostAmount = 0, refundedAmount, refunds, withdrawals = [] } = await stored(id)
     await change(id, { $set: open })
     const before = await stored(id)
     await runJob()
     expect(await stored(id)).toEqual(before)
 
     // The same order when nothing is open any more, so it was this that kept it.
-    await change(id, { $set: { status, disputes, owedAmount, lostAmount, refundedAmount, refunds } })
+    await change(id, { $set: { status, disputes, owedAmount, lostAmount, refundedAmount, refunds, withdrawals } })
     await runJob()
     expect((await stored(id)).personalDataRemovedAt).toBeInstanceOf(Date)
   })

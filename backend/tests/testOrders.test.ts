@@ -1,4 +1,4 @@
-import { api } from '@webshop/shared'
+import { api, ORDER_POLICY_SLUGS } from '@webshop/shared'
 import { ObjectId } from 'mongodb'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OrderDocument } from '../src/database/documents.ts'
@@ -109,7 +109,9 @@ describe('the mode of an order', () => {
   it.each([['a test order in a live shop', pay, live, /test order/], ['a real order in a test shop', payForReal, () => shop.services, /real money/]] as const)(
     'stops a refund of %s, before anything is written or asked', async (_, make, services, words) => {
       const { id } = await make()
-      await set(id, { owedAmount: 100 })
+      // With an open dispute, which would be read again for an order of the same mode.
+      const dispute = { id: 'dp_1', isOpen: true, status: 'needs_response', amount: 100, currency: 'eur', dueBy: null, isRefundable: false }
+      await set(id, { owedAmount: 100, disputes: [dispute] })
       const before = await stored(id)
       shop.stripe.requests.length = 0
       await expect(refund(services(), id)).rejects.toMatchObject({ code: 'order.wrong_status', message: expect.stringMatching(words) as string })
@@ -238,6 +240,42 @@ describe('delete-test-orders', () => {
     const [paid, waiting] = [await pay(), await place()]
     expect((await run(true, live())).deleted).toEqual([paid.number, waiting.number])
     expect(await waiting.stock()).toBe(10)
+  })
+
+  it('deletes an order that a customer withdrew from, with its statement, and keeps the pages that it names', async () => {
+    const { services, database } = shop
+    const admin = await shop.admin()
+    for (const slug of ORDER_POLICY_SLUGS) await services.policies.publish(slug, { text: `The page ${slug}.`, baseVersion: 0 }, 'Admin')
+    const [unsent, shipped] = [await pay(), await pay()]
+    const policies = await services.policies.currentForOrder()
+    for (const { id } of [unsent, shipped]) await set(id, { policies })
+    await admin.call(api.admin.shipOrder, { params: { id: shipped.id }, body: { carrier: 'GLS' } })
+    for (const { id, customer } of [unsent, shipped]) {
+      expect((await customer.call(api.orders.withdraw, { params: { id }, body: { productIds: null } })).status).toBe(200)
+    }
+    const pages = await database.policyVersions.find().toArray()
+    expect(pages.length).toBeGreaterThan(0)
+    expect((await services.overview.get()).withdrawalCount).toBe(2)
+
+    // In a live shop they cannot be paid back, but an admin can close the statement.
+    const { withdrawals: [statement] = [] } = await stored(shipped.id)
+    const closed = await live().withdrawals.close(new ObjectId(shipped.id), { statedAt: statement?.statedAt.toISOString() ?? '' }, 'Admin')
+    expect(closed.withdrawals).toMatchObject([{ isOpen: false, closedBy: 'Admin' }])
+
+    expect(await run()).toMatchObject({ deleted: [unsent.number, shipped.number], restocked: [unsent.number] })
+    expect([await unsent.stock(), await shipped.stock()]).toEqual([10, 7])
+    expect((await services.overview.get()).withdrawalCount).toBe(0)
+    expect(await database.policyVersions.find().toArray()).toEqual(pages)
+  })
+
+  it('never deletes a real order that a customer withdrew from', async () => {
+    const { id, number, customer } = await payForReal()
+    await customer.call(api.orders.withdraw, { params: { id }, body: { productIds: null } })
+    const before = await stored(id)
+    expect(await run(true, live())).toMatchObject({ deleted: [], realCount: 1 })
+    expect(await run()).toMatchObject({ deleted: [], realCount: 1 })
+    expect(await numbers()).toEqual([number])
+    expect(await stored(id)).toEqual(before)
   })
 
   it('leaves an order alone that a bank works on', async () => {

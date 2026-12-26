@@ -1,4 +1,6 @@
-import type { AddressDTO, CancelReason, Currency, OrderEventType, OrderStatus, PaidWithDTO, RefundStatus, TotalsDTO, UserRole, WebhookRefusal } from '@webshop/shared'
+import type {
+  AddressDTO, CancelReason, Currency, OrderEventType, OrderPoliciesDTO, OrderStatus, PaidWithDTO, PolicySlug, RefundStatus, TotalsDTO, UserRole, WebhookRefusal,
+} from '@webshop/shared'
 import type { ObjectId } from 'mongodb'
 
 /** What is stored. Fields that can be empty are null and not missing, so that a query for them finds every document. */
@@ -107,7 +109,7 @@ export interface OrderRefund {
   createdAt: Date
   /** An admin paid it another way than through Stripe, and `stripeRefundId` stays null. Missing in a refund of the version before, which means no. */
   isOutsideStripe?: boolean
-  /** It failed here, but Stripe says that it succeeded. It still does not count as paid back: a person has to look. Missing means no. */
+  /** It failed here, but Stripe says that it succeeded or is still on its way. It still does not count as paid back: a person has to look. Missing means no. */
   isSucceededAtStripe?: boolean
 }
 
@@ -130,6 +132,24 @@ export interface OrderDispute {
   isRefundable?: boolean
 }
 
+/** A customer said that they withdraw from the contract. It moves no money and changes no status: an admin decides. See `WithdrawalService`. */
+export interface OrderWithdrawal {
+  /** When the server received it. */
+  statedAt: Date
+  /** As typed in the form without a sign-in, or the name of the account. Empty once the personal data was removed, like `email`. */
+  name: string
+  /** Where the confirmation went. For the form, also to the address of the account when that is another one. */
+  email: string
+  /** Through the account, or through the form without a sign-in. */
+  isSignedIn: boolean
+  /** Whole lines of the order, with those of the statement that it replaced. Null is all of it. */
+  productIds: ObjectId[] | null
+  /** At most the last one is open. False once an admin closed it, or once a statement with more items replaced it. `closedBy` is null for the second. */
+  isOpen: boolean
+  closedAt: Date | null
+  closedBy: string | null
+}
+
 export interface OrderEvent {
   type: OrderEventType
   at: Date
@@ -147,6 +167,8 @@ export interface OrderDocument {
   checkoutHash: string
   lines: OrderLine[]
   shippingAddress: AddressDTO
+  /** The versions of Terms and Returns that it was placed under. Null when nobody recorded them. Missing in an order that the version before made while both ran. */
+  policies?: OrderPoliciesDTO | null
   currency: Currency
   totals: TotalsDTO
   taxPercent: number
@@ -182,11 +204,28 @@ export interface OrderDocument {
   isRestocked: boolean
   /** By Stripe's id. One payment can have several, and the end of one can be reported before its start. */
   disputes: OrderDispute[]
+  /** The oldest first. Only the last one can be open. Missing in an order that the version before made while both ran. */
+  withdrawals?: OrderWithdrawal[]
   events: OrderEvent[]
   /** Since then the name, the addresses and every text that could lead to the person are gone, for good. Null while they are there. See `OldOrderService`. */
   personalDataRemovedAt: Date | null
   createdAt: Date
   updatedAt: Date
+}
+
+/** One version of a page that admins write. It never changes. See `PolicyService`. */
+export interface PolicyVersionDocument {
+  _id: ObjectId
+  slug: PolicySlug
+  /** Counts from 1 for each page. The highest one is current. */
+  version: number
+  /** As it was typed. Empty when an admin took the page away. */
+  text: string
+  /** Comes from the demo data, so it counts as empty while the shop is online. */
+  isDemo: boolean
+  publishedAt: Date
+  /** The name of the admin. Only admins see it. */
+  publishedBy: string
 }
 
 /** An email that waits. It is deleted when the mail server has taken it, or a month after the last try. */
@@ -234,6 +273,8 @@ export interface StripeStatusDocument {
   refused?: { at: Date; reason: WebhookRefusal; type: string }
   /** Everything that Stripe had until then was looked at. See `EventCatchUpService`. */
   caughtUpTo?: Date
+  /** The first `caughtUpTo`. Of older events, nobody wrote down whether the webhook brought them. */
+  watchedSince?: Date
   /** Stripe's time of the newest event that the webhook should have brought and did not. */
   missedAt?: Date
   /** When the last email about each problem was written, so that there is one a day. One for all could hide the only one that `away` gets. */

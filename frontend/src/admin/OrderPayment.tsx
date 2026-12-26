@@ -2,7 +2,8 @@ import { api, type AdminOrderDTO, type Currency, type RefundDTO, type RefundStat
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { CircleAlert, Clock, CreditCard, HandCoins } from 'lucide-react'
 import { useState } from 'react'
-import { read } from '../api/queries.ts'
+import { call } from '../api/client.ts'
+import { read, useRefresh } from '../api/queries.ts'
 import { formatDateTime, REFUND_NAMES, useMoney } from '../lib/format.ts'
 import { paidWithText } from '../lib/paidWith.ts'
 import { Button, ErrorNote } from '../ui/controls.tsx'
@@ -22,10 +23,17 @@ const OUTSIDE_LOOK: Look = { ...STATUS_LOOKS.refunded, icon: HandCoins }
 /** The payment as Stripe has it now, and every refund of it. */
 export function OrderPayment({ order }: { order: AdminOrderDTO }) {
   const request = { params: { id: order.id } }
+  const refreshOrder = useRefresh()
   const payment = useQuery({
     ...read(api.admin.orderPayment, request),
     // Whatever changes the payment, such as a refund, is also an event of the order. Then it is read again.
     queryKey: [api.admin.orderPayment.path, request, order.events.length],
+    queryFn: async ({ signal }) => {
+      const answer = await call(api.admin.orderPayment, request, signal)
+      // The server has asked Stripe for the open dispute too, and it can be over. Then what can be done with the order is another thing now.
+      if (order.isDisputed) void refreshOrder(api.admin.order, api.admin.orders, api.admin.overview)
+      return answer
+    },
     placeholderData: keepPreviousData,
     // Read each time the page is opened, but not each time its window gets the focus: that would be up to three requests to Stripe.
     staleTime: 0,
@@ -55,7 +63,7 @@ export function OrderPayment({ order }: { order: AdminOrderDTO }) {
         {/* Not `payment.error`: that is gone while it is read again, and the focus would go with the button. */}
         {(order.paymentIntentId || payment.errorUpdateCount > 0) && (
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t border-line pt-3">
-            {order.paymentIntentId && <StripeLink paymentIntentId={order.paymentIntentId} />}
+            <StripeLink order={order} />
             <Button isBusy={payment.isFetching} onClick={() => void refresh()}>Refresh</Button>
           </div>
         )}

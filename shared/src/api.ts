@@ -10,9 +10,10 @@ import {
 import { idParams, pageOf, pageQuery } from './common.ts'
 import { defineEndpoint } from './endpoint.ts'
 import {
-  adminOrderDTO, adminOrderSummaryDTO, adminPaymentDTO, createOrderDTO, orderDTO, orderSummaryDTO, overviewDTO, paymentDTO, queryAdminOrdersDTO, queryOrdersDTO,
-  quoteCartDTO, quoteDTO, refundOrderDTO, settleRefundDTO, shipOrderDTO, shopConfigDTO,
+  adminOrderDTO, adminOrderSummaryDTO, adminPaymentDTO, closeWithdrawalDTO, createOrderDTO, orderDTO, orderSummaryDTO, overviewDTO, paymentDTO, queryAdminOrdersDTO,
+  queryOrdersDTO, quoteCartDTO, quoteDTO, refundOrderDTO, settleRefundDTO, shipOrderDTO, shopConfigDTO, withdrawByNumberDTO, withdrawOrderDTO,
 } from './orders.ts'
+import { adminPolicyDTO, adminPolicySummaryDTO, policyDTO, policyParams, policySummaryDTO, publishPolicyDTO, queryPolicyDTO } from './pages.ts'
 
 const slugParams = z.object({ slug: z.string().max(120) })
 
@@ -25,6 +26,17 @@ export const api = {
     config: defineEndpoint({
       method: 'get', path: '/api/config', access: 'public', summary: 'The settings of the shop that the pages need',
       response: shopConfigDTO,
+    }),
+  },
+
+  pages: {
+    list: defineEndpoint({
+      method: 'get', path: '/api/pages', access: 'public', summary: 'The pages of the shop that have a text, such as its terms',
+      response: z.array(policySummaryDTO),
+    }),
+    get: defineEndpoint({
+      method: 'get', path: '/api/pages/:slug', access: 'public', summary: 'The text of a page. Terms and Returns also in the older version that an order names',
+      params: policyParams, query: queryPolicyDTO, response: policyDTO, errors: ['page.not_found'],
     }),
   },
 
@@ -114,6 +126,7 @@ export const api = {
       errors: [
         'product.not_available', 'product.insufficient_stock', 'order.total_changed', 'order.checkout_reused', 'order.country_not_served',
         'order.too_many_unpaid', 'generic.too_many_requests',
+        'order.policies_changed',
       ],
     }),
     list: defineEndpoint({
@@ -140,9 +153,31 @@ export const api = {
       params: idParams, response: orderDTO,
       errors: ['order.not_found', 'order.wrong_status', 'payment.in_progress', 'payment.unavailable', 'generic.too_many_requests'],
     }),
+    withdraw: defineEndpoint({
+      method: 'post', path: '/api/orders/:id/withdrawal', access: 'customer',
+      summary: 'Takes the statement that the customer withdraws from an order or from some of its products, and confirms it by email. It moves no money',
+      params: idParams, body: withdrawOrderDTO, response: orderDTO, errors: ['order.not_found', 'order.wrong_status', 'generic.too_many_requests'],
+    }),
+    withdrawByNumber: defineEndpoint({
+      method: 'post', path: '/api/withdrawals', access: 'public',
+      summary: 'The same without a sign-in, for a whole order. Answers the same when there is no such order',
+      body: withdrawByNumberDTO, errors: ['generic.too_many_requests'],
+    }),
   },
 
   admin: {
+    pages: defineEndpoint({
+      method: 'get', path: '/api/admin/pages', access: 'admin', summary: 'All pages that an admin can write, the empty ones too',
+      response: z.array(adminPolicySummaryDTO),
+    }),
+    page: defineEndpoint({
+      method: 'get', path: '/api/admin/pages/:slug', access: 'admin', summary: 'The newest text of a page. Version 0 with an empty text when there was never one',
+      params: policyParams, response: adminPolicyDTO,
+    }),
+    publishPage: defineEndpoint({
+      method: 'put', path: '/api/admin/pages/:slug', access: 'admin', summary: 'Publishes a new version of a page. An empty text takes the page away. The same text again changes nothing',
+      params: policyParams, body: publishPolicyDTO, response: adminPolicyDTO, errors: ['page.changed_meanwhile'],
+    }),
     overview: defineEndpoint({
       method: 'get', path: '/api/admin/overview', access: 'admin', summary: 'Revenue, orders to ship or to look after, and products that run out',
       response: overviewDTO,
@@ -206,6 +241,11 @@ export const api = {
       summary: 'Records that owed money is paid back another way than through Stripe, and tells the customer. It moves no money',
       params: idParams, body: settleRefundDTO, response: adminOrderDTO,
       errors: ['order.not_found', 'order.wrong_status', 'refund.too_high', 'refund.disputed', 'payment.unavailable'],
+    }),
+    closeWithdrawal: defineEndpoint({
+      method: 'post', path: '/api/admin/orders/:id/withdrawal/close', access: 'admin',
+      summary: 'Closes the withdrawal of a customer, when nothing more will be paid back for it. The customer gets no email, and can withdraw again',
+      params: idParams, body: closeWithdrawalDTO, response: adminOrderDTO, errors: ['order.not_found', 'order.wrong_status'],
     }),
     users: defineEndpoint({
       method: 'get', path: '/api/admin/users', access: 'admin', summary: 'The accounts, the newest first',

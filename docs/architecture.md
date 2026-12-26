@@ -1,9 +1,9 @@
 # Architecture
 
 One Node.js process serves the pages and the API. It needs MongoDB, Stripe, a mail server and a place for pictures, which can be a folder. No
-Redis, no queue. Several processes can run side by side, because everything they share is in the database and in that place.
+queue, and Redis only if you want its cache to be shared. Several processes can run side by side, because everything that matters is in the database and in that place.
 
-![The browser, the server with its modules, and Stripe, the mail server, MongoDB and the storage for files around it](diagrams/architecture.png)
+![The browser, the server with its modules, and Stripe, the mail server, MongoDB, the storage for files and, if you want it, Redis around it](diagrams/architecture.png)
 
 ## One description of the API
 
@@ -32,11 +32,14 @@ cancel: defineEndpoint({
 | Which orders `delete-test-orders` may delete | `backend/src/orders/testOrder.service.ts` |
 | What `check-stripe` looks at | `backend/src/orders/stripeCheck.ts` |
 | What a refund or a dispute does to the money of an order | `backend/src/orders/orderMoney.ts` |
+| What happens when a customer withdraws | `backend/src/orders/withdrawal.service.ts`, `takesWithdrawal` in `shared/src/orders.ts` |
 | What admins see of a payment | `backend/src/orders/adminPayment.service.ts` |
 | Shipping cost and tax | `shared/src/money.ts` |
 | A collection or an index | a new migration in `backend/src/database/migrations.ts` |
 | An email | `backend/src/mail/templates.ts` |
+| The pages that admins write, such as the terms | `shared/src/pages.ts`, `backend/src/shop/policy.service.ts`, `frontend/src/lib/policyText.ts` |
 | Where files are kept | `backend/src/storage/` |
+| What the catalog remembers, and what clears it | `backend/src/catalog/catalogCache.ts`, and `backend/src/cache/` for where |
 | A setting | the file of its topic in `backend/src/settings/`, `.env.example` and [Settings](deployment.md#settings) |
 | A page | `frontend/src/routes.tsx` |
 | A control or a color | `frontend/src/ui/`, `frontend/src/index.css` |
@@ -109,8 +112,8 @@ There is one exception. Some years after the order, `OldOrderService` removes th
 once, by the index on `createdAt`, and changes each one in a transaction of its own that looks at the order again. So a refund that starts at the same moment wins,
 and a run that was stopped leaves the rest to the next one. `personalDataRemovedAt` says when it happened.
 
-`stripeStatus` has one document. It says when the webhook took an event the last time, when it refused one, and until when the events of Stripe were looked at. The
-events themselves are not kept, because every one is only a reason to ask Stripe.
+`stripeStatus` has one document. It says when the webhook took an event the last time, when it refused one, and since when and until when the events
+of Stripe were looked at. The events themselves are not kept, because every one is only a reason to ask Stripe.
 
 Migrations run when the server starts. Each one runs once, and other servers wait for it.
 
@@ -139,6 +142,56 @@ when the change is asked for, while a new password can still stop it, and anothe
   account does not get, and a link that was sent before for another address ends in both cases.
 - An account from before the shop sent these links counts as confirmed.
 
+### Pages that admins write
+
+Contact, Terms, Returns and Privacy are texts of the shop, not of the code. `PolicyService` keeps them in `policyVersions`. Publishing adds a version, and
+the one with the highest number is current. An empty text is a version too, and takes the page away from customers.
+
+| Endpoint | For | What |
+|---|---|---|
+| `GET /api/pages` | everybody | the pages that have a text, for the footer and the checkout |
+| `GET /api/pages/:slug` | everybody | a text. Terms and Returns also with `version`, for the one that an order names |
+| `GET /api/admin/pages` | admins | all four, with who published them and when |
+| `GET /api/admin/pages/:slug` | admins | the newest text |
+| `PUT /api/admin/pages/:slug` | admins | publishes a text |
+
+- **Two admins.** The request says which version the admin started from. When it is not the current one, nothing is written. The index on page and version is unique,
+  so two requests at the same moment cannot both make the next one. The same text again makes no new version.
+- **An order names the versions of Terms and Returns** that its customer had on the page. The browser sends them, and the server accepts only the current
+  ones, as it does with the total. A page of the shop from before this existed sends none, and then `policies` is null.
+- **Old versions.** Those of Terms and Returns stay for good, because orders name them. Those of Contact and Privacy are deleted.
+- **The email about a paid order holds the texts of its versions**, because a page can change and an email stays. They are read before the
+  transaction that marks the order as paid. When the database gives no answer within three seconds, the email has links instead, and the order becomes paid all the same.
+- **The texts of the demo** count as empty while the shop is online.
+- **No HTML.** The server stores and sends what was typed. `parsePolicyText` makes typed parts of it, and `PolicyText` makes elements of those. A lint rule forbids
+  `dangerouslySetInnerHTML`.
+
+### Withdrawals
+
+A customer who withdraws from the contract leaves a statement on the order. `WithdrawalService` takes it. It changes no money, no stock and no status:
+see [Payments](payments.md#when-a-customer-withdraws).
+
+| Endpoint | For | What |
+|---|---|---|
+| `POST /api/orders/:id/withdrawal` | the customer of the order | withdraws from the whole order, or from the products in `productIds` |
+| `POST /api/withdrawals` | everybody | the form with a name, the number of the order and an email address, always for the whole order |
+| `POST /api/admin/orders/:id/withdrawal/close` | admins | closes the statement with the time in `statedAt`, and no newer one |
+
+`withdrawals` on the order holds all statements: when the server received each one, the name, the email address, whether it came through the account, the products or null for
+the whole order, and when and by whom it was closed.
+
+- **At most one is open.** One that adds items holds those of the open one too and takes its place. The one before is then closed by nobody. A statement
+  that adds nothing changes nothing, so a second click or a lost answer does no harm.
+- **The day to pay back** counts from the oldest statement since the last one that an admin closed.
+- **The email is written in the same transaction** as the statement, so there is never one without the other. The time in it is the one when the request arrived.
+  When the statement adds items, the email also says what was withdrawn before, and when.
+- **The form tells nobody whether an order exists.** It answers 204 whether there is one or not. The email goes to the typed address, which has to be the one of the order or of its account. When the
+  account has another one, it goes there too.
+- **The name in the form is typed by a stranger** and is in that email, so its rule lets no web address, email address or number through.
+- **The limit** `LIMIT_WITHDRAWAL` counts for each network at the form, and for each customer who is signed in. It counts before the order is looked up.
+- **The index** on `withdrawals.isOpen` holds only orders with an open statement that are paid, shipped or delivered. The overview and the list of what needs attention use it.
+  `HAS_WITHDRAWAL_TO_PAY_BACK` is the rule for the database, and `hasWithdrawalToPayBack` the same one for an order that is loaded.
+
 ### Pictures
 
 Pictures are files in the storage that `STORAGE` names. `FileStore` has one class for each of them, and all pass the same tests. The
@@ -149,6 +202,26 @@ database only knows that a picture exists and when it was last used.
 - The job marks a picture before it deletes the files, and no product can be saved with a marked one.
 - A request to S3 or Azure ends after six seconds. Then this one picture is missing on the page, the error is in the log, and the shop goes on.
 - The server tries its storage out when it starts, and does not start when it cannot write, read and delete a file there.
+
+### Cache
+
+`CatalogService` reads through `CatalogCache`: pages of products, one product, and the categories. These are the same for every visitor. `Cache` has two
+classes, one in the memory of the server and one for Redis, and both pass the same tests.
+
+- **Never cached:** what somebody searches for, because it is different every time and can be about a person. Reviews, because they hold names, and a deleted account
+  has to disappear at once. Accounts, sessions, limits, orders, everything for admins. The checkout reads the products from the database.
+- **Cleared** by `ProductService` and `ReviewService`, after the change is committed. A review clears only when it changes the rating. Not by orders: they would empty the cache exactly when most people buy, and
+  the code of the money would depend on it. So stock that an order moves can be 30 seconds old in the catalog.
+- **By version.** In Redis, each group of entries has a random id that is a part of its keys, and a clear writes a new one. A slow read that began before the
+  change saves its old value under the old id, where nobody looks. In memory, a clear also takes out what
+  is being loaded, with the same effect.
+- **The memory has a limit in bytes** and none for the number of entries. Each entry counts as two bytes for each character of its JSON and a fixed part, so many empty pages
+  cannot fill the memory either.
+- **Two versions of the shop** during an update do not read each other's answers: the key holds a hash of what the answers look like. A clear reaches both.
+- **Redis is a help and never needed.** Nothing waits for its connection. A command that takes half a second is given up, and then the shop leaves Redis alone for five
+  seconds. A clear that fails is tried again, by the server that made the change: before its next read, and when Redis is back. Until then that server reads from the
+  database. Another server can show the old value until then, or until the lifetime is over.
+- Many visitors who ask for the same thing at the same moment cause one read on each server.
 
 ## Security
 
@@ -161,9 +234,10 @@ database only knows that a picture exists and when it was last used.
 | Stolen database | passwords are hashed with scrypt; the tokens of sessions and of links in emails are stored as hashes. Only an email that is not sent yet holds its link |
 | Stolen cookie | not readable by scripts, only sent over HTTPS, ended by signing out, by a new password and by blocking the account |
 | Requests from other sites | `SameSite` cookies, and a check of the origin for everything that changes something |
-| Script injection | React escapes text, and a strict content security policy allows scripts only from the shop and from Stripe |
+| Script injection | React escapes text, also that of the pages that admins write, and a strict content security policy allows scripts only from the shop and from Stripe |
 | Guessing passwords | limits for each account and address, counted in the database |
 | Finding out who is a customer | registering and changing the address answer the same for every address; only its mailbox gets to know more. See [Accounts](#accounts) |
+| Finding out who ordered what | the form to withdraw without an account answers the same for every number and address; only the mailbox of the customer gets to know more. See [Withdrawals](#withdrawals) |
 | An account with the address of somebody else | it is made, or gets a new address, only with a link that was sent there |
 | Flooding a mailbox | by default, at most three emails an hour for a new password for one account, and three to confirm an address. The last link stays valid. The [settings](deployment.md#limits) have a fixed maximum |
 | Holding the stock without paying | one unpaid order at a time, except while a bank is still working on the payment or Stripe does not answer; after ten in 24 hours that were given up, the customer has to wait |
@@ -183,6 +257,8 @@ database only knows that a picture exists and when it was last used.
   all storages behave alike. The price is that they pass through the server. Browsers keep them for a year, and a proxy or a CDN in front
   can do the same.
 - **The packages of Amazon and Microsoft** sign the requests, because that is nothing to write ourselves. Only the one that is needed is loaded.
+- **The cache is in memory, and Redis is a choice.** For one server, memory is faster and one part less. Redis is for several servers, so that a new price shows on all of
+  them at once. Sessions and limits stay in the database: with an empty cache, everybody would be signed out and the limits against guessing would be gone.
 - **Node.js runs the TypeScript as it is** during development and in tests. For production, esbuild joins it into a few files.
 
 ## Limits
@@ -192,5 +268,9 @@ database only knows that a picture exists and when it was last used.
 - New customers need an email that arrives. When the mail server fails, nobody can register until it works again.
 - The search looks for words in name, brand and category, and reads all products for it. That is fine for some thousand products; for more,
   use a search index.
-- Pages are drawn in the browser, so search engines that run no scripts see an empty page.
+- Pages are drawn in the browser, so search engines that run no scripts see an empty page. Whether the review of Stripe runs them, when it looks for your terms and
+  contact details, is not known.
+- The shop writes no legal texts and checks none, and does not know whether an email with the terms is enough for the law of a country.
+- The shop takes a withdrawal for every paid order. It does not check the 14 days, and does not know which products come without this right. Whether the way it
+  does it is enough for the law is for somebody who knows the law.
 - Invoices are not made. The Stripe Dashboard can send receipts.
