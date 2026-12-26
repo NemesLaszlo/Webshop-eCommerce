@@ -6,7 +6,7 @@ import helmet from 'helmet'
 import { pinoHttp } from 'pino-http'
 import { addAccountEndpoints } from '../accounts/account.controller.ts'
 import { addCatalogEndpoints } from '../catalog/catalog.controller.ts'
-import { createImageRouter } from '../catalog/image.router.ts'
+import { createImageRouter, createImageUploadRouter } from '../catalog/image.router.ts'
 import type { Config } from '../config.ts'
 import type { Database } from '../database/database.ts'
 import { Errors } from '../errors.ts'
@@ -62,8 +62,9 @@ export function createApp({ database, config, services, log, webRoot }: Options)
   // Before the check of the origin and the JSON parser: Stripe is no browser, and its signature needs the raw body.
   app.use(createWebhookRouter(services, log))
 
-  app.use('/api', createOriginCheck(config.publicUrl), services.sessions.middleware)
   app.use(createImageRouter(services))
+  app.use('/api', createOriginCheck(config.publicUrl), services.sessions.middleware)
+  app.use(createImageUploadRouter(services))
   app.use('/api', express.json({ limit: '100kb' }))
 
   const router = new ApiRouter()

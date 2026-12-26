@@ -25,6 +25,14 @@ interface Refund {
   metadata: Record<string, string>
 }
 
+interface Dispute {
+  id: string
+  object: 'dispute'
+  payment_intent: string
+  status: string
+  reason: string
+}
+
 export const WEBHOOK_SECRET = 'whsec_stand_in'
 /** Also `processing`: Stripe allows it for direct debits, for as long as the bank does. */
 const CANCELABLE = ['requires_payment_method', 'requires_confirmation', 'requires_action', 'processing']
@@ -39,6 +47,7 @@ const MIN_AMOUNT = 50
 export class StripeStandIn {
   readonly intents = new Map<string, Intent>()
   readonly refunds = new Map<string, Refund>()
+  readonly disputes = new Map<string, Dispute>()
   /** Every request that arrived, such as "POST /v1/refunds". */
   readonly requests: string[] = []
   /** While true, every request fails as if Stripe had an outage. */
@@ -80,6 +89,13 @@ export class StripeStandIn {
     intent.amount_received = status === 'succeeded' ? intent.amount : 0
     intent.last_payment_error = error ? { message: error } : null
     return intent
+  }
+
+  /** What the bank of the customer does. */
+  setDispute(id: string, intentId: string, status: string): Dispute {
+    const dispute: Dispute = { id, object: 'dispute', payment_intent: intentId, status, reason: 'fraudulent' }
+    this.disputes.set(id, dispute)
+    return dispute
   }
 
   /** Sends an event to the webhook of the shop, signed like the real ones. */
@@ -164,6 +180,10 @@ export class StripeStandIn {
       }
       const refund = this.refunds.get(id)
       return refund ? [200, refund] : refuse('No such refund', 404, 'resource_missing')
+    }
+    if (resource === 'disputes') {
+      const dispute = this.disputes.get(id)
+      return dispute ? [200, dispute] : refuse('No such dispute', 404, 'resource_missing')
     }
     return refuse('Unrecognized request URL', 404)
   }

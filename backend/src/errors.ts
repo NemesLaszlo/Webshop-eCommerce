@@ -52,6 +52,9 @@ export const Errors = {
   checkoutReused: () => new AppError('order.checkout_reused', 'This checkout was already used for another order.'),
   orderWrongStatus: (message = 'The order is no longer in a state where this is possible.') => new AppError('order.wrong_status', message),
   countryNotServed: () => new AppError('order.country_not_served', 'We do not ship to this country.'),
+  tooManyUnpaid: () => new AppError(
+    'order.too_many_unpaid', 'Too many of your orders from the last 24 hours were never paid. Please try again tomorrow. Your cart stays as it is.',
+  ),
 
   paymentUnavailable: (cause?: unknown) => new AppError('payment.unavailable', 'The payment service does not answer. Please try again in a minute.', { cause }),
   paymentInProgress: () => new AppError('payment.in_progress', 'The bank is still working on this payment.'),

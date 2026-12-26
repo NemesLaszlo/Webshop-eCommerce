@@ -38,6 +38,7 @@ export const ERROR_STATUS = {
   'order.checkout_reused': 409,
   'order.wrong_status': 409,
   'order.country_not_served': 400,
+  'order.too_many_unpaid': 429,
 
   'payment.unavailable': 502,
   'payment.in_progress': 409,

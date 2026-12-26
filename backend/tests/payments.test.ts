@@ -174,7 +174,7 @@ describe('the webhook', () => {
     const { order, intentId } = await shop.placeOrder(customer, [{ productId: (await shop.product()).id, quantity: 1 }])
     await shop.pay(intentId)
     const report = async (what: 'created' | 'closed', id: string, status: string) => {
-      await shop.stripe.sendEvent(shop.url, `charge.dispute.${what}`, { id, payment_intent: intentId, reason: 'fraudulent', status })
+      await shop.stripe.sendEvent(shop.url, `charge.dispute.${what}`, shop.stripe.setDispute(id, intentId, status))
       return (await admin.call(api.admin.order, { params: { id: order.id } })).data.isDisputed
     }
     expect(await report('created', 'dp_first', 'needs_response')).toBe(true)
@@ -183,7 +183,8 @@ describe('the webhook', () => {
     expect(await report('closed', 'dp_second', 'lost')).toBe(false)
     // The end is reported before the start.
     expect(await report('closed', 'dp_third', 'won')).toBe(false)
-    expect(await report('created', 'dp_third', 'needs_response')).toBe(false)
+    expect(await report('created', 'dp_third', 'won')).toBe(false)
+    // An answer of Stripe that was on its way for a long time.
     expect(await report('created', 'dp_second', 'needs_response')).toBe(false)
     const { events } = await shop.services.store.get(new ObjectId(order.id))
     expect(events.slice(2).map(({ type, note }) => [type, note])).toEqual([
@@ -195,10 +196,23 @@ describe('the webhook', () => {
     const customer = await shop.customer()
     const { order, intentId } = await shop.placeOrder(customer, [{ productId: (await shop.product()).id, quantity: 1 }])
     await shop.pay(intentId)
-    await shop.stripe.sendEvent(shop.url, 'charge.dispute.created', { id: 'dp_1', payment_intent: intentId, reason: 'fraudulent', status: 'needs_response' })
+    await shop.stripe.sendEvent(shop.url, 'charge.dispute.created', shop.stripe.setDispute('dp_1', intentId, 'needs_response'))
     expect((await shop.services.store.get(new ObjectId(order.id))).disputes).toEqual([{ id: 'dp_1', isOpen: true }])
-    await shop.stripe.sendEvent(shop.url, 'charge.dispute.closed', { id: 'dp_1', payment_intent: intentId, reason: 'fraudulent', status: 'won' })
+    await shop.stripe.sendEvent(shop.url, 'charge.dispute.closed', shop.stripe.setDispute('dp_1', intentId, 'won'))
     expect((await shop.services.store.get(new ObjectId(order.id))).disputes).toEqual([{ id: 'dp_1', isOpen: false }])
+  })
+
+  it('believes what Stripe says about a dispute, and not the event', async () => {
+    const customer = await shop.customer()
+    const { order, intentId } = await shop.placeOrder(customer, [{ productId: (await shop.product()).id, quantity: 1 }])
+    await shop.pay(intentId)
+    const event = { id: 'dp_invented', object: 'dispute', payment_intent: intentId, reason: 'fraudulent', status: 'needs_response' }
+    const disputes = async () => (await shop.services.store.get(new ObjectId(order.id))).disputes
+    expect(await shop.stripe.sendEvent(shop.url, 'charge.dispute.created', event)).toBe(502)
+    expect(await disputes()).toEqual([])
+    shop.stripe.setDispute('dp_open', intentId, 'under_review')
+    await shop.stripe.sendEvent(shop.url, 'charge.dispute.closed', { ...event, id: 'dp_open', status: 'won' })
+    expect(await disputes()).toEqual([{ id: 'dp_open', isOpen: true }])
   })
 })
 

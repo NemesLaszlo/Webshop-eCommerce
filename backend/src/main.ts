@@ -1,5 +1,6 @@
 import { createServer } from 'node:http'
 import { resolve } from 'node:path'
+import { blockDemoAccounts } from './accounts/demoAccounts.ts'
 import { readConfig } from './config.ts'
 import { Database } from './database/database.ts'
 import { migrate } from './database/migrations.ts'
@@ -18,6 +19,7 @@ const database = await Database.connect(config.mongoUri)
 await migrate(database, log)
 
 const services = createServices(database, config, log)
+await blockDemoAccounts({ database, config, sessions: services.sessions, log })
 const webRoot = resolve(process.env.WEB_ROOT ?? resolve(import.meta.dirname, '../../frontend/dist'))
 const server = createServer(createApp({ database, config, services, log, webRoot }))
 const jobs = new JobRunner(database, log)

@@ -21,6 +21,8 @@ const RULES = {
   passwordReset: { limit: 5, minutes: 60 },
   /** One address and all accounts: nobody can fill the mailboxes of all customers. */
   passwordResetAddress: { limit: 20, minutes: 60 },
+  /** One account and all addresses: nobody can flood the mailbox of a customer from many networks. */
+  passwordResetAccount: { limit: 3, minutes: 60 },
   resetToken: { limit: 20, minutes: 60 },
   order: { limit: 30, minutes: 60 },
   /** Each of them can ask Stripe, which has a limit of its own for the whole shop. */
@@ -37,11 +39,16 @@ export class RateLimiter {
 
   /** Counts one try and throws when there were too many. */
   async check(rule: keyof typeof RULES, ...subject: string[]): Promise<void> {
+    if (!(await this.allows(rule, ...subject))) throw Errors.tooManyRequests()
+  }
+
+  /** Counts one try and tells whether it is within the limit, for callers that must not show it. */
+  async allows(rule: keyof typeof RULES, ...subject: string[]): Promise<boolean> {
     const { id, expiresAt } = currentWindow(rule, subject)
     const entry = await this.database.limits.findOneAndUpdate(
       { _id: id }, { $inc: { count: 1 }, $setOnInsert: { expiresAt } }, { upsert: true, returnDocument: 'after' },
     )
-    if (entry && entry.count > RULES[rule].limit) throw Errors.tooManyRequests()
+    return !entry || entry.count <= RULES[rule].limit
   }
 
   /** Starts counting from zero again. */

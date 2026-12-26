@@ -1,8 +1,9 @@
+import { DEMO_PASSWORD } from './accounts/demoAccounts.ts'
 import { readConfig } from './config.ts'
 import { Database } from './database/database.ts'
 import { migrate } from './database/migrations.ts'
 import { createLog } from './log.ts'
-import { DEMO_PASSWORD, seed } from './seed.ts'
+import { seed } from './seed.ts'
 import { createServices } from './services.ts'
 
 const HELP = `Commands for the shop:
@@ -23,7 +24,7 @@ const services = createServices(database, config, log)
 try {
   await migrate(database, log)
   if (command === 'seed') {
-    if (config.isProduction && !['localhost', '127.0.0.1'].includes(config.publicUrl.hostname)) {
+    if (config.isOnline) {
       throw new Error('The password of the demo accounts is public, so they are not for a shop that is online.')
     }
     await seed(database, services, config)

@@ -125,6 +125,22 @@ describe('pictures', () => {
     expect([response.status, ((await response.json()) as { code: string }).code]).toEqual([400, 'image.not_readable'])
   })
 
+  it('are read without the session, so that no cache can store the cookie of somebody', async () => {
+    const admin = await shop.admin()
+    const { id } = (await (await upload(admin, new Uint8Array(await picture().jpeg().toBuffer()))).json()) as { id: string }
+    // On its next request, this session would be renewed with a new cookie.
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60_000)
+    await shop.database.sessions.updateMany({ userId: new ObjectId(admin.id) }, { $set: { expiresAt } })
+    for (const address of [imageUrl(id, 'small'), imageUrl('0'.repeat(24), 'small')]) {
+      for (const cookie of [admin.cookie, 'session=unknown']) {
+        expect((await shop.visitor().fetch(address, { headers: { cookie } })).headers.getSetCookie()).toEqual([])
+      }
+    }
+    expect(await shop.database.sessions.findOne({ userId: new ObjectId(admin.id) })).toMatchObject({ expiresAt })
+    expect((await admin.fetch('/api/account/session')).headers.getSetCookie()).toHaveLength(1)
+    expect((await upload(shop.visitor() as typeof admin, new Uint8Array(1))).status).toBe(401)
+  })
+
   it('can be JPEG, PNG and WebP, which are the formats that the message names', async () => {
     const admin = await shop.admin()
     const file = picture()

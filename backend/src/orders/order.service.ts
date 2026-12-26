@@ -23,6 +23,20 @@ import type { PaymentService } from './payment.service.ts'
 /** How long the goods are held for somebody who has not paid. */
 const RESERVATION = 30 * 60_000
 const FIRST_NUMBER = 100_000
+const MAX_UNPAID = 10
+const UNPAID_WINDOW = 24 * 60 * 60_000
+
+/**
+ * The orders of the last 24 hours that this customer let go. Not those that the shop or Stripe ended, and not those whose money came
+ * too late and went back.
+ */
+export const givenUpOrdersOf = (customerId: ObjectId): Filter<OrderDocument> => ({
+  'customer.id': customerId,
+  createdAt: { $gte: new Date(Date.now() - UNPAID_WINDOW) },
+  status: 'cancelled',
+  cancelReason: { $ne: 'shop' },
+  refunds: { $size: 0 },
+})
 
 /** Carts, orders and the way of the parcel. Money is in `PaymentService` and `RefundService`. */
 export class OrderService {
@@ -134,6 +148,11 @@ export class OrderService {
    * one, and one person could reserve the whole stock.
    */
   private async place(customer: SignedInUser, input: CreateOrderDTO, checkoutHash: string): Promise<OrderDocument> {
+    // Otherwise a free account could hold the goods for ever, with a new order before each one ends. This comes before the older
+    // checkout is closed, so that somebody who is refused can still pay for it.
+    const givenUp = await this.database.orders.countDocuments(givenUpOrdersOf(customer.id), { limit: MAX_UNPAID })
+    if (givenUp === MAX_UNPAID) throw Errors.tooManyUnpaid()
+
     const stillOpen = await this.closeOlderCheckouts(customer, input.checkoutId)
     // A number is lost when the order fails. That is better than making all orders wait for each other.
     const number = await this.nextNumber()

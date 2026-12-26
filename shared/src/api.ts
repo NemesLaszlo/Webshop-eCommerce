@@ -101,7 +101,7 @@ export const api = {
       body: createOrderDTO, response: orderDTO,
       errors: [
         'product.not_available', 'product.insufficient_stock', 'order.total_changed', 'order.checkout_reused', 'order.country_not_served',
-        'generic.too_many_requests',
+        'order.too_many_unpaid', 'generic.too_many_requests',
       ],
     }),
     list: defineEndpoint({

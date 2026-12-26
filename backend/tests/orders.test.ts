@@ -109,6 +109,36 @@ describe('placing an order', () => {
     expect(await shop.stockOf(product.id)).toBe(0)
   })
 
+  it('is refused after ten that were given up, so that nobody holds the goods for ever', async () => {
+    const customer = await shop.customer()
+    const product = await shop.product({ price: 2_500 })
+    const order = () => customer.call(api.orders.create, checkout(product.id, 1, 3_490))
+    const own = { 'customer.id': new ObjectId(customer.id) }
+    for (let i = 0; i < 11; i++) expect((await order()).status).toBe(200)
+    expect(await shop.database.orders.countDocuments({ ...own, status: 'cancelled' })).toBe(10)
+
+    const { status, error } = await order()
+    expect([status, error?.code]).toEqual([429, 'order.too_many_unpaid'])
+    // The one that is still open can be paid.
+    const open = await shop.database.orders.findOne({ ...own, status: 'pendingPayment' })
+    expect((await customer.call(api.orders.startPayment, { params: { id: open?._id.toHexString() ?? '' } })).status).toBe(200)
+    // Others are not affected.
+    expect((await (await shop.customer()).call(api.orders.create, checkout(product.id, 1, 3_490))).status).toBe(200)
+
+    const one = { ...own, status: 'cancelled' } as const
+    const old = await shop.database.orders.findOneAndUpdate(one, { $set: { createdAt: new Date(Date.now() - 25 * 60 * 60_000) } })
+    expect((await order()).status).toBe(200)
+    // The new order has closed the open one, so there are ten again. Now one of them was the fault of the shop, and then one was paid too late.
+    expect((await order()).error?.code).toBe('order.too_many_unpaid')
+    const recent = { ...one, _id: { $ne: old?._id ?? new ObjectId() } }
+    await shop.database.orders.updateOne(recent, { $set: { cancelReason: 'shop' } })
+    expect((await order()).status).toBe(200)
+    expect((await order()).error?.code).toBe('order.too_many_unpaid')
+    const refund = { id: 'late', stripeRefundId: null, amount: 3_490, status: 'succeeded' as const, reason: '', createdAt: new Date() }
+    await shop.database.orders.updateOne({ ...recent, cancelReason: 'newCheckout' }, { $set: { refunds: [refund] } })
+    expect((await order()).status).toBe(200)
+  })
+
   it('leaves one unpaid order when several checkouts start at once', async () => {
     const customer = await shop.customer()
     const product = await shop.product({ price: 2_500 })

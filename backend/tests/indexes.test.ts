@@ -2,6 +2,8 @@ import { api } from '@webshop/shared'
 import type { Collection, Document, Filter } from 'mongodb'
 import { ObjectId } from 'mongodb'
 import { afterAll, beforeAll, expect, it } from 'vitest'
+import type { OrderDocument } from '../src/database/documents.ts'
+import { givenUpOrdersOf } from '../src/orders/order.service.ts'
 import { HAS_OPEN_DISPUTE, HAS_OWED_REFUND } from '../src/orders/order.store.ts'
 import { ADDRESS, TestShop } from './support/shop.ts'
 
@@ -23,6 +25,18 @@ it('finds the orders that wait for something without reading all of them', async
   expect(await indexesFor(orders, { paymentIntentId: 'pi_1' })).toEqual(['paymentIntentId_1'])
   expect(await indexesFor(orders, { 'refunds.status': 'pending' })).toEqual(['refunds.status_1'])
   expect((await indexesFor(orders, { $and: [{ $or: [HAS_OPEN_DISPUTE, HAS_OWED_REFUND] }] })).sort()).toEqual(['disputes.isOpen_1', 'owedAmount_1'])
+})
+
+it('counts the orders that a customer gave up without reading those of others', async () => {
+  // MongoDB tries the possible indexes for a moment, so there has to be a difference.
+  const cancelled = (id: ObjectId, index: number) => ({
+    _id: new ObjectId(), number: `x${index}`, checkoutId: String(index), customer: { id }, status: 'cancelled', cancelReason: 'expired', refunds: [],
+    createdAt: new Date(), totals: { total: 1 }, refundedAmount: 0,
+  }) as unknown as OrderDocument
+  const customerId = new ObjectId()
+  await shop.database.orders.insertMany(Array.from({ length: 300 }, (_, index) => cancelled(index < 3 ? customerId : new ObjectId(), index)))
+  expect(await indexesFor(shop.database.orders, givenUpOrdersOf(customerId))).toEqual(['customer.id_1_createdAt_-1'])
+  await shop.database.orders.deleteMany({})
 })
 
 it('can find the review of a customer with the index that allows only one', async () => {
