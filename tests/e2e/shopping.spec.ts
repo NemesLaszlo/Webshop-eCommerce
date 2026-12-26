@@ -1,7 +1,7 @@
 import { api } from '@webshop/shared'
 import { ADDRESS, call, PASSWORD, payOrder, placeOrder, placePaidOrder, unique } from './support/shop.ts'
 import { CARDS, readPayment, setPayment, setRefunds, tellShop } from './support/stripe.ts'
-import { checkOut, comeBack, expect, fillAddress, fillCart, loseNextOrder, pay, signIn, signUp, test } from './support/test.ts'
+import { checkOut, comeBack, expect, fillAddress, fillCart, holdBack, loseNextOrder, pay, signIn, signUp, test } from './support/test.ts'
 
 test('from the search to a paid order, with a new account on the way', { tag: '@everywhere' }, async ({ page, shop }) => {
   const [word, category] = [unique(), `Category ${unique()}`]
@@ -51,6 +51,15 @@ test('from the search to a paid order, with a new account on the way', { tag: '@
   expect(order).toMatchObject({ status: 'paid', totals: { items: 5_000, shipping: 990, total: 5_990 }, shippingAddress: ADDRESS })
   expect(await shop.stockOf(product.id)).toBe(8)
   expect(await shop.mailTo(email, `Your order ${order.number}`)).toContain('Total: €59.90')
+})
+
+test('a search for nothing but a space is no filter', async ({ page, shop }) => {
+  await shop.product()
+  await page.goto('/?search=%20')
+  await expect(page.getByText(/^\d+ products?$/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Clear filters' })).toHaveCount(0)
+  await page.goto(`/?search=${unique()}`)
+  await expect(page.getByRole('button', { name: 'Clear filters' })).toBeVisible()
 })
 
 test('a declined card can be followed by a good one', { tag: '@everywhere' }, async ({ page, shop }) => {
@@ -165,6 +174,26 @@ test('when the answer to an order gets lost, the next click finds the order', as
   expect((await shop.orderOf(email))._id).toEqual(first._id)
   expect(await shop.stockOf(id)).toBe(9)
   await expect(page.getByRole('link', { name: 'Cart', exact: true })).toBeVisible()
+})
+
+test('the checkout never says that the cart is empty while the page of the new order loads', async ({ page, shop }) => {
+  const { id } = await shop.product()
+  await signUp(page)
+  await fillCart(page, [{ productId: id, quantity: 1 }])
+  await page.goto('/checkout')
+  await fillAddress(page)
+  // It may be there for a moment only, so the page itself keeps watch.
+  await page.evaluate(() => {
+    new MutationObserver(() => { if (document.body.innerText.includes('Your cart is empty')) document.documentElement.dataset.wasEmpty = 'yes' })
+      .observe(document.body, { childList: true, subtree: true, characterData: true })
+  })
+  const file = await holdBack(page, '**/assets/OrderPage*.js')
+  await page.getByRole('button', { name: 'Continue to payment' }).click()
+  await file.isAsked
+  file.release()
+  await expect(page.getByLabel('Card number')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Cart', exact: true })).toBeVisible()
+  await expect(page.locator('html')).not.toHaveAttribute('data-was-empty')
 })
 
 test('an order that was lost and then canceled is placed again, but never one that was paid', async ({ page, shop }) => {

@@ -23,5 +23,9 @@ export const readFilters = (get: (name: string) => string): Filters => ({
   maxPrice: readAmount(get('maxPrice')),
 })
 
+/** Whether they leave out or move anything. It asks what was read, and not the address, where a filter can be a space or nonsense. */
+export const isFiltered = ({ order, ...others }: Filters): boolean =>
+  order !== 'newest' || Object.values(others).some((value) => value !== undefined && value !== '')
+
 /** Prices are in the smallest unit of the currency, as in the API. */
 const readAmount = (text: string) => (/^\d+$/.test(text) && Number(text) <= MAX_AMOUNT ? Number(text) : undefined)

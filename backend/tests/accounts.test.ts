@@ -269,9 +269,16 @@ describe('a forgotten password', () => {
     const { email } = await shop.customer()
     await shop.visitor().call(api.account.requestPasswordReset, { body: { email } })
     const body = { token: await resetToken(email), newPassword: 'a completely new one' }
-    const others = Promise.allSettled(Array.from({ length: 22 }, () => hashPassword('fills the queue')))
-    expect((await shop.visitor().call(api.account.resetPassword, { body })).error?.code).toBe('generic.too_many_requests')
+    // Whoever is done stands in line again before the server reads another request. So all places are taken until the answer is here.
+    let isOver = false
+    const stayInLine = async () => {
+      while (!isOver) await hashPassword('takes a place')
+    }
+    const others = Promise.all(Array.from({ length: 22 }, stayInLine))
+    const { error } = await shop.visitor().call(api.account.resetPassword, { body })
+    isOver = true
     await others
+    expect(error?.code).toBe('generic.too_many_requests')
     expect((await shop.visitor().call(api.account.resetPassword, { body })).status).toBe(204)
   })
 

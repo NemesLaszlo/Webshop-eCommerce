@@ -27,14 +27,18 @@ it('finds the orders that wait for something without reading all of them', async
   expect((await indexesFor(orders, { $and: [{ $or: [HAS_OPEN_DISPUTE, HAS_OWED_REFUND] }] })).sort()).toEqual(['disputes.isOpen_1', 'owedAmount_1'])
 })
 
-it('counts the orders that a customer gave up without reading those of others', async () => {
+it('counts the orders that a customer gave up without reading those of others or older ones', async () => {
   // MongoDB tries the possible indexes for a moment, so there has to be a difference.
-  const cancelled = (id: ObjectId, index: number) => ({
+  const cancelled = (id: ObjectId, index: number, createdAt = new Date()) => ({
     _id: new ObjectId(), number: `x${index}`, checkoutId: String(index), customer: { id }, status: 'cancelled', cancelReason: 'expired', refunds: [],
-    createdAt: new Date(), totals: { total: 1 }, refundedAmount: 0,
+    createdAt, totals: { total: 1 }, refundedAmount: 0,
   }) as unknown as OrderDocument
   const customerId = new ObjectId()
-  await shop.database.orders.insertMany(Array.from({ length: 300 }, (_, index) => cancelled(index < 3 ? customerId : new ObjectId(), index)))
+  const lastWeek = new Date(Date.now() - 7 * 24 * 60 * 60_000)
+  await shop.database.orders.insertMany([
+    ...Array.from({ length: 300 }, (_, index) => cancelled(index < 3 ? customerId : new ObjectId(), index)),
+    ...Array.from({ length: 300 }, (_, index) => cancelled(customerId, 300 + index, lastWeek)),
+  ])
   expect(await indexesFor(shop.database.orders, givenUpOrdersOf(customerId))).toEqual(['customer.id_1_createdAt_-1'])
   await shop.database.orders.deleteMany({})
 })

@@ -49,6 +49,14 @@ it('are blocked and signed out as soon as the shop is online, with a hint in the
   expect(await start(true)).toEqual([])
 })
 
+it('are also found when an admin has only changed the address', async () => {
+  await shop.database.users.updateOne({ email: admin.email }, { $set: { email: 'owner@shop.example' } })
+  const other = { _id: new ObjectId(), name: 'Admin', email: 'other@shop.example', role: 'admin' as const, isBlocked: false, lockCount: 0, createdAt: new Date() }
+  await shop.database.users.insertOne({ ...other, passwordHash: await hashPassword(PASSWORD) })
+  await start(true)
+  expect([await isBlocked('owner@shop.example'), await isBlocked(other.email)]).toEqual([true, false])
+})
+
 it('stay when their owner has set another password', async () => {
   await shop.database.users.updateOne({ email: anna.email }, { $set: { passwordHash: await hashPassword(PASSWORD) } })
   await start(true)
@@ -75,11 +83,14 @@ it('are blocked by the server before it opens', { timeout: 30_000 }, async () =>
       messages.push((JSON.parse(line) as { msg: string }).msg)
       if (line.includes('The shop is open')) break
     }
-    expect(messages).toEqual([expect.stringContaining('Demo accounts were blocked'), 'The shop is open'])
+    expect(messages).toEqual([expect.stringContaining('Accounts with the password of the demo were blocked'), 'The shop is open'])
     expect(await isBlocked(admin.email)).toBe(true)
   } finally {
-    const closed = new Promise((resolve) => server.once('exit', resolve))
-    server.kill()
-    await closed
+    // One that has ended already never reports it again.
+    if (server.exitCode === null && server.signalCode === null) {
+      const closed = new Promise((resolve) => server.once('exit', resolve))
+      server.kill()
+      await closed
+    }
   }
 })

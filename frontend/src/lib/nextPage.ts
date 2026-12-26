@@ -17,8 +17,11 @@ export function signInPath({ pathname, search, state }: Pick<Location, 'pathname
   // Whoever has it can see the payment, so it goes no further.
   params.delete('payment_intent_client_secret')
   const { payment } = (state ?? {}) as PaymentState
-  // As if Stripe had led back, so that the order page asks about the payment.
-  if (payment) params.set(PAYMENT_PARAM, '')
+  if (payment) {
+    // As if Stripe had led back, so that the order page asks about the payment. What the address says is from an older try.
+    params.set(PAYMENT_PARAM, '')
+    params.delete(STATUS_PARAM)
+  }
   if (payment === 'sent') params.set(STATUS_PARAM, 'succeeded')
   return leadTo('/login', pathname + (params.size ? `?${params.toString()}` : ''))
 }

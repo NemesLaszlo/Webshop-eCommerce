@@ -1,6 +1,7 @@
+import type { Page } from '@playwright/test'
 import { api } from '@webshop/shared'
 import { ADDRESS, call, PASSWORD, placeOrder, placePaidOrder, unique } from './support/shop.ts'
-import { comeBack, expect, fillCart, signIn, signUp, signUpAdmin, test } from './support/test.ts'
+import { comeBack, expect, fillCart, holdBack, signIn, signUp, signUpAdmin, test } from './support/test.ts'
 
 test('a forgotten password is replaced with the link from the email, and old sessions end', { tag: '@everywhere' }, async ({ page, openOther, shop }) => {
   const email = await signUp(page)
@@ -81,6 +82,48 @@ test('the admin pages are only for admins', async ({ page, openOther, shop }) =>
   const admin = await openOther()
   await signUpAdmin(admin, shop)
   for (const path of apis) expect((await admin.request.get(path)).status(), path).toBe(200)
+})
+
+test('signing out and deleting the account lead to the catalog, also when its page takes long or does not come', async ({ page, openOther, shop }) => {
+  const { id } = await shop.product()
+  const signOut = (visitor: Page) => visitor.getByRole('button', { name: 'Sign out' }).click()
+  const deleteAccount = async (visitor: Page) => {
+    await visitor.getByRole('button', { name: 'Delete account' }).click()
+    await visitor.getByLabel('Your password').fill(PASSWORD)
+    await visitor.getByRole('dialog').getByRole('button', { name: 'Delete account' }).click()
+  }
+  for (const [leave, isBroken] of [[signOut, false], [deleteAccount, false], [signOut, true]] as const) {
+    const visitor = leave === signOut && !isBroken ? page : await openOther()
+    await signUp(visitor)
+    // Never on the catalog before: a page that is loaded already is shown at once.
+    await visitor.goto('/account')
+    await visitor.evaluate((value) => localStorage.setItem('webshop.cart', value), JSON.stringify([{ productId: id, quantity: 2 }]))
+    await visitor.reload()
+    await expect(visitor.getByRole('link', { name: 'Cart 2 items' })).toBeVisible()
+
+    const file = await holdBack(visitor, '**/assets/CatalogPage*.js', isBroken ? 'abort' : 'continue')
+    const seen: string[] = []
+    visitor.on('framenavigated', (frame) => seen.push(new URL(frame.url()).pathname))
+    await leave(visitor)
+    await file.isAsked
+    file.release()
+
+    await expect(visitor.getByRole('link', { name: 'Sign in' })).toBeVisible()
+    await expect(visitor.getByRole('link', { name: 'Cart', exact: true })).toBeVisible()
+    await expect(visitor.getByRole('heading', { level: 1, name: isBroken ? 'Something went wrong' : 'Products' })).toBeVisible()
+    expect(seen).toEqual(['/'])
+  }
+})
+
+test('somebody who stays on the page while signing out sees that it worked', async ({ page }) => {
+  await signUp(page)
+  await page.goto('/account')
+  const file = await holdBack(page, '**/assets/CatalogPage*.js')
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await file.isAsked
+  await page.getByRole('link', { name: 'Account' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible()
+  file.release()
 })
 
 test('after signing out, the next person starts with nothing of the last one', async ({ page, shop }) => {

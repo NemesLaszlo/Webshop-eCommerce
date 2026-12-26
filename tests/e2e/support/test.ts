@@ -113,6 +113,18 @@ export const loseNextOrder = (page: Page) =>
     await route.abort()
   }, { times: 1 })
 
+/** Holds back a file of the shop, so that a test can look at what happens until it comes, or until it is known that it does not. */
+export async function holdBack(page: Page, file: string, end: 'continue' | 'abort' = 'continue') {
+  const asked = Promise.withResolvers<void>()
+  const released = Promise.withResolvers<void>()
+  await page.route(file, async (route) => {
+    asked.resolve()
+    await released.promise
+    await route[end]()
+  })
+  return { isAsked: asked.promise, release: released.resolve }
+}
+
 export async function fillCart(page: Page, items: CartItemDTO[]): Promise<void> {
   await page.goto('/cart')
   await page.evaluate((value) => localStorage.setItem('webshop.cart', value), JSON.stringify(items))

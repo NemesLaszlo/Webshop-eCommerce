@@ -74,7 +74,7 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
   const values = result.data
   const isProduction = values.NODE_ENV === 'production'
   const publicUrl = new URL(values.PUBLIC_URL)
-  const isLocal = ['localhost', '127.0.0.1'].includes(publicUrl.hostname)
+  const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(publicUrl.hostname)
   const isLive = [values.STRIPE_SECRET_KEY, values.STRIPE_PUBLISHABLE_KEY].map((key) => key.includes('_live_'))
 
   if (publicUrl.href !== `${publicUrl.origin}/`) throw new Error('Wrong settings:\n  PUBLIC_URL: The shop needs a domain of its own, without a path or a user name.')
