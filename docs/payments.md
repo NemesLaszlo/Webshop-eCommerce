@@ -96,7 +96,8 @@ A restricted key (`rk_`) is safer than the secret key, because it can only do wh
 | Disputes | read | a dispute does not reach the overview |
 | Balance | read | admins do not see the fee of Stripe |
 
-When a right is missing, the log has a line with `does not have access`. An order becomes paid all the same, as long as the first right is there.
+When a right is missing, the log has a line with the answer of Stripe, which names the key and says that it lacks access or permissions. For what is only shown, it is
+`How an order was paid could not be read` or `A part of a payment could not be read`. An order becomes paid all the same, as long as the first right is there.
 
 Finish open payments and refunds before you change to the keys of another account, because the new keys do not see them. An order that
 waits for such a payment is canceled, and such a refund is shown as failed. Look in the old account whether the money went back before you

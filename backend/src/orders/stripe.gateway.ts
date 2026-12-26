@@ -22,7 +22,7 @@ export const idOf = (reference: string | { id: string } | null | undefined): str
 /** Whether a call failed because the restricted key of the shop may not do this. Trying again does not help until somebody changes the key. */
 export const isMissingRight = (error: unknown): boolean => error instanceof AppError && error.cause instanceof Stripe.errors.StripePermissionError
 
-/** For what is only shown. A customer who has paid, or a page, does not wait a minute for it. */
+/** For the charge and the fee, which are only shown. After a payment, or for a page, nobody waits a minute for them. */
 const DETAIL_OPTIONS: Stripe.RequestOptions = { timeout: 5_000, maxNetworkRetries: 1 }
 
 /** Stripe said no, for a reason that does not go away by trying again. */
