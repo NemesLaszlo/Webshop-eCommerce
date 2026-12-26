@@ -100,7 +100,7 @@ export function PictureField({ value, onChange, uploads: { uploads, add, retry, 
           ))}
         </ul>
       )}
-      <label className={`${BUTTON_STYLES.plain.replaceAll('enabled:', '')} has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent`}>
+      <label className={`${BUTTON_STYLES.plain} has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent`}>
         Add pictures
         <input
           ref={input} type="file" multiple accept={IMAGE_TYPES.join(',')} aria-describedby="picture-hint" className="sr-only"

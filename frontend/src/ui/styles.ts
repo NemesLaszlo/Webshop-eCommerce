@@ -1,12 +1,15 @@
 /** Classes that several controls share. The colors are in src/index.css. */
 
 const BUTTON = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium whitespace-nowrap pointer-coarse:min-h-11'
-/** The looks of a button, also for links that look like one. `primary` is for the main action, one in each view. */
+/**
+ * The looks of a button, also for links that look like one. `primary` is for the main action, one in each view.
+ * `not-disabled` and not `enabled`, which a link never is.
+ */
 export const BUTTON_STYLES = {
-  primary: `${BUTTON} bg-accent text-on-accent enabled:hover:opacity-90`,
-  plain: `${BUTTON} border border-line bg-surface text-ink enabled:hover:border-field`,
-  quiet: `${BUTTON} text-ink enabled:hover:bg-ink/8`,
-  danger: `${BUTTON} border border-danger text-danger enabled:hover:bg-danger/8`,
+  primary: `${BUTTON} bg-accent text-on-accent not-disabled:hover:opacity-90`,
+  plain: `${BUTTON} border border-line bg-surface text-ink not-disabled:hover:border-field`,
+  quiet: `${BUTTON} text-ink not-disabled:hover:bg-ink/8`,
+  danger: `${BUTTON} border border-danger text-danger not-disabled:hover:bg-danger/8`,
 }
 export type ButtonLook = keyof typeof BUTTON_STYLES
 

@@ -2,7 +2,7 @@ import { createBrowserRouter } from 'react-router'
 import { configQuery, queryClient, sessionQuery } from './api/queries.ts'
 import { AdminLayout } from './layout/AdminLayout.tsx'
 import { Layout } from './layout/Layout.tsx'
-import { ErrorPage } from './layout/ErrorPage.tsx'
+import { ErrorPage, ErrorPageAlone } from './layout/ErrorPage.tsx'
 import { RequireAdmin, RequireUser } from './layout/guards.tsx'
 import { Loading, NotFound } from './ui/page.tsx'
 
@@ -10,7 +10,7 @@ import { Loading, NotFound } from './ui/page.tsx'
 export const router = createBrowserRouter([
   {
     Component: Layout,
-    ErrorBoundary: ErrorPage,
+    ErrorBoundary: ErrorPageAlone,
     HydrateFallback: Loading,
     // The settings of the shop and who is signed in are needed on every page.
     loader: async () => {

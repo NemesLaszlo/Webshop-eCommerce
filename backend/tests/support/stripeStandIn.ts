@@ -49,6 +49,8 @@ export class StripeStandIn {
   refundStatus = 'succeeded'
   /** When set, refunds are refused with this message. */
   refundRefusal: string | null = null
+  /** The status that the refunds of one payment get, by the id of the payment. */
+  readonly refundStatusOf = new Map<string, string>()
   /** Runs before an answer is sent, to put something in between. */
   beforeAnswer: ((request: string) => Promise<void>) | null = null
   private readonly answers = new Map<string, unknown>()
@@ -150,8 +152,8 @@ export class StripeStandIn {
         if (this.refundRefusal) return refuse(this.refundRefusal)
         if (intent?.status !== 'succeeded') return refuse('This PaymentIntent does not have a successful charge to refund.')
         const refund: Refund = {
-          id: `re_${++this.count}`, object: 'refund', amount: Number(input.get('amount')), payment_intent: intent.id, status: this.refundStatus,
-          failure_reason: null, metadata,
+          id: `re_${++this.count}`, object: 'refund', amount: Number(input.get('amount')), payment_intent: intent.id,
+          status: this.refundStatusOf.get(intent.id) ?? this.refundStatus, failure_reason: null, metadata,
         }
         this.refunds.set(refund.id, refund)
         return [200, refund]

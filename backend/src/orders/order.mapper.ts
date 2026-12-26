@@ -1,7 +1,10 @@
-import type { AdminOrderDTO, AdminOrderSummaryDTO, OrderDTO, OrderSummaryDTO } from '@webshop/shared'
+import type { AdminOrderDTO, AdminOrderSummaryDTO, OrderDTO, OrderSummaryDTO, RefundStatus } from '@webshop/shared'
 import type { OrderDocument } from '../database/documents.ts'
 
 const toText = (date: Date | null): string | null => date && date.toISOString()
+
+const sumOfRefunds = (order: OrderDocument, wanted: RefundStatus): number =>
+  order.refunds.reduce((sum, { status, amount }) => (status === wanted ? sum + amount : sum), 0)
 
 const isDisputed = (order: OrderDocument): boolean => order.disputes.some(({ isOpen }) => isOpen)
 
@@ -34,6 +37,7 @@ export const toOrderDTO = (order: OrderDocument): OrderDTO => ({
   cancelledAt: toText(order.cancelledAt),
   cancelReason: order.cancelReason,
   refundedAmount: order.refundedAmount,
+  moneyBack: { paid: sumOfRefunds(order, 'succeeded'), pending: sumOfRefunds(order, 'pending'), owed: order.owedAmount },
 })
 
 export const toAdminOrderDTO = (order: OrderDocument): AdminOrderDTO => ({

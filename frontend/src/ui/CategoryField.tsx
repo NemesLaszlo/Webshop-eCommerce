@@ -1,3 +1,4 @@
+import { toOneLine } from '@webshop/shared'
 import { useId, useState, type KeyboardEvent } from 'react'
 import { useCategories } from '../api/queries.ts'
 import type { FieldProps } from '../lib/useForm.ts'
@@ -26,8 +27,8 @@ export function CategoryField({ name, value, onChange, error }: FieldProps<strin
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
-      if (!isShown) return setOpen(true)
-      const next = active + (event.key === 'ArrowDown' ? 1 : -1)
+      setOpen(true)
+      const next = isShown ? active + (event.key === 'ArrowDown' ? 1 : -1) : event.key === 'ArrowDown' ? 0 : -1
       setActive(next >= options.length ? 0 : next < 0 ? options.length - 1 : next)
     } else if (event.key === 'Enter' && isShown && options[active] !== undefined) {
       // Only chooses. The form is sent with the next one.
@@ -48,7 +49,7 @@ export function CategoryField({ name, value, onChange, error }: FieldProps<strin
             aria-activedescendant={isShown && active >= 0 ? `${listId}-${active}` : undefined} aria-invalid={Boolean(error)} aria-describedby={describedBy}
             value={value} className={FIELD} onKeyDown={onKeyDown} onBlur={close} onClick={() => setOpen(true)}
             onChange={(event) => {
-              onChange(event.target.value)
+              onChange(toOneLine(event.target.value))
               setOpen(true)
               setActive(-1)
             }}

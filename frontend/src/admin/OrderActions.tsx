@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { api, type AdminOrderDTO, type RefundOrderDTO, type ShipOrderDTO } from '@webshop/shared'
+import { api, type AdminOrderDTO, type RefundOrderDTO, type RefundStatus, type ShipOrderDTO } from '@webshop/shared'
 import { useRef, useState } from 'react'
 import { call, hasCode } from '../api/client.ts'
 import { keepAnswer, read, useRefresh } from '../api/queries.ts'
@@ -10,7 +10,13 @@ import { canRefund, remainingOf } from './refundable.ts'
 import { RefundDialog } from './RefundDialog.tsx'
 import { ShipDialog } from './ShipDialog.tsx'
 
-type Result = { text: string; isError?: boolean }
+/** What to say about a refund depends on its status, which can change while the page is open. */
+type Result = { text: string } | { refundId: string }
+const REFUND_RESULTS: Record<RefundStatus, { text: string; isError?: boolean }> = {
+  pending: { text: 'The refund is on its way. The customer gets an email when it is paid back.' },
+  succeeded: { text: 'The money is paid back, and the customer gets an email.' },
+  failed: { text: 'The refund failed. The reason is in the history below.', isError: true },
+}
 
 /** What can be done with an order in its status, and what came of it. */
 export function OrderActions({ order }: { order: AdminOrderDTO }) {
@@ -49,11 +55,7 @@ export function OrderActions({ order }: { order: AdminOrderDTO }) {
       if (latest?.refunds.some(({ id }) => id === refundId)) return latest
       throw error
     })
-    return show(changed, {
-      pending: { text: 'The refund is on its way. The customer gets an email when it is paid back.' },
-      succeeded: { text: 'The money is paid back, and the customer gets an email.' },
-      failed: { text: 'The refund failed. The reason is in the history below.', isError: true },
-    }[changed.refunds.find(({ id }) => id === refundId)?.status ?? 'pending'])
+    return show(changed, { refundId })
   }
   const openRefund = () => {
     // The refunds that arrived are done. The same amount for the same reason is a second refund from now on.
@@ -61,12 +63,14 @@ export function OrderActions({ order }: { order: AdminOrderDTO }) {
     setOpen('refund')
   }
 
+  const shown: { text: string; isError?: boolean } | undefined = result && 'refundId' in result
+    ? REFUND_RESULTS[order.refunds.find(({ id }) => id === result.refundId)?.status ?? 'pending'] : result
   // Not when the goods are back in the stock, or the whole amount is on its way back already.
   const canShip = order.status === 'paid' && !order.isRestocked && remainingOf(order) > 0
   return (
     <>
       <div ref={resultPlace} tabIndex={-1} className="outline-none">
-        {result && <div className="mb-4">{result.isError ? <ErrorNote>{result.text}</ErrorNote> : <Note>{result.text}</Note>}</div>}
+        {shown && <div className="mb-4">{shown.isError ? <ErrorNote>{shown.text}</ErrorNote> : <Note>{shown.text}</Note>}</div>}
       </div>
       {(canShip || order.status === 'shipped' || canRefund(order)) && (
         <div className="mb-6 flex flex-wrap gap-2">

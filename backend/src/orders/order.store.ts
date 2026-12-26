@@ -7,6 +7,8 @@ import { Errors } from '../errors.ts'
 /** What an admin has to look after. The overview counts these orders, and the list of orders can show only them. */
 export const HAS_OPEN_DISPUTE: Filter<OrderDocument> = { 'disputes.isOpen': true }
 export const HAS_OWED_REFUND: Filter<OrderDocument> = { owedAmount: { $gt: 0 } }
+/** An order whose goods or whole amount went back can still be paid, but it cannot be shipped. */
+export const HAS_TO_BE_SHIPPED: Filter<OrderDocument> = { status: 'paid', isRestocked: false, $expr: { $lt: ['$refundedAmount', '$totals.total'] } }
 
 /** Loads orders and changes them. Every change of an order after it was made goes through `change`. */
 export class OrderStore {

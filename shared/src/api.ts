@@ -156,6 +156,10 @@ export const api = {
       method: 'post', path: '/api/admin/products/:id/stock', access: 'admin', summary: 'Adds to the stock or takes from it',
       params: idParams, body: adjustStockDTO, response: adminProductDTO, errors: ['product.not_found', 'product.insufficient_stock'],
     }),
+    reviews: defineEndpoint({
+      method: 'get', path: '/api/admin/products/:id/reviews', access: 'admin', summary: 'The reviews of a product, also of an inactive one, the newest first',
+      params: idParams, query: z.object(pageQuery), response: pageOf(reviewDTO), errors: ['product.not_found'],
+    }),
     deleteReview: defineEndpoint({
       method: 'delete', path: '/api/admin/reviews/:id', access: 'admin', summary: 'Removes a review',
       params: idParams, errors: ['review.not_found'],

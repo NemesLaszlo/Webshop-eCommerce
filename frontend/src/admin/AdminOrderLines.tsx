@@ -19,7 +19,7 @@ export function AdminOrderLines({ order }: { order: AdminOrderDTO }) {
           </li>
         ))}
       </ul>
-      <Totals totals={order.totals} taxPercent={order.taxPercent} refunded={order.refundedAmount} currency={order.currency} />
+      <Totals totals={order.totals} taxPercent={order.taxPercent} refunded={order.moneyBack.paid} currency={order.currency} />
       {order.isRestocked && <p className="mt-3 text-sm text-muted">The items are back in stock{order.status === 'paid' && ', so this order cannot be shipped'}.</p>}
     </>
   )

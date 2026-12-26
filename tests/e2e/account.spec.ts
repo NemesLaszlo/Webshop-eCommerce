@@ -1,6 +1,6 @@
 import { api } from '@webshop/shared'
-import { ADDRESS, call, PASSWORD, placeOrder, unique } from './support/shop.ts'
-import { expect, fillCart, signIn, signUp, signUpAdmin, test } from './support/test.ts'
+import { ADDRESS, call, PASSWORD, placeOrder, placePaidOrder, unique } from './support/shop.ts'
+import { comeBack, expect, fillCart, signIn, signUp, signUpAdmin, test } from './support/test.ts'
 
 test('a forgotten password is replaced with the link from the email, and old sessions end', { tag: '@everywhere' }, async ({ page, openOther, shop }) => {
   const email = await signUp(page)
@@ -101,15 +101,20 @@ test('after signing out, the next person starts with nothing of the last one', a
   await page.getByRole('textbox', { name: 'Name' }).fill('Somebody Else')
   await page.getByRole('textbox', { name: 'Email' }).fill(`${unique()}@example.com`)
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
-  // A slow answer, so that an old one would be seen.
+  // The answer is held back, so that an old one would be seen.
+  let release = () => {}
+  const isReleased = new Promise<void>((resolve) => { release = resolve })
   await page.route('**/api/orders?*', async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 500))
+    await isReleased
     await route.continue()
   })
   await page.getByRole('button', { name: 'Create account' }).click()
   await page.getByRole('link', { name: 'Orders' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Orders' })).toBeVisible()
-  await expect(page.getByRole('link', { name: order.number })).toHaveCount(0)
+  // Looked at once, without waiting until it is right.
+  expect(await page.getByRole('link', { name: order.number }).count()).toBe(0)
+  await expect(page.getByText('Loading…')).toBeVisible()
+  release()
   await expect(page.getByText('No orders yet')).toBeVisible()
 })
 
@@ -122,22 +127,63 @@ test('a page follows when another person signs in somewhere else in the browser'
 
   // The same cookies as the page.
   await signUp(page, 'Somebody Else')
-  const comeBack = () => page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
-  await comeBack()
+  await comeBack(page, 'window')
   await expect(page.getByRole('heading', { name: 'There is nothing here' })).toBeVisible()
   await expect(page.getByText(order.number)).toHaveCount(0)
 
   await page.goto('/account')
   await page.getByRole('textbox', { name: 'Name' }).fill('Not saved yet')
   await signUp(page, 'A Third Person')
-  await comeBack()
+  await comeBack(page, 'tab')
   await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('A Third Person')
+})
+
+test('who is signed in is asked once when somebody comes back, and not after a click in a frame', async ({ page }) => {
+  let count = 0
+  page.on('request', (request) => { if (request.url().endsWith(api.account.session.path)) count++ })
+  await page.goto('/')
+  await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible()
+  for (const from of ['window', 'tab'] as const) {
+    count = 0
+    const answer = page.waitForResponse(`**${api.account.session.path}`)
+    // The worst case for a tab: its second event arrives when the first answer is there already.
+    await comeBack(page, from, from === 'tab' ? answer : undefined)
+    await answer
+    await page.waitForLoadState('networkidle')
+    expect(count, from).toBe(1)
+    // The next one comes back later.
+    await page.waitForTimeout(1_000)
+  }
+  count = 0
+  await comeBack(page, 'frame')
+  await page.waitForLoadState('networkidle')
+  expect(count, 'frame').toBe(0)
+})
+
+test('the review of the last person is gone when the session ended', async ({ page, shop }) => {
+  const product = await shop.product()
+  await signUp(page)
+  await placePaidOrder(page.request, [{ productId: product.id, quantity: 1 }])
+  await call(page.request, api.catalog.saveReview, { params: { id: product.id }, body: { rating: 4, comment: 'Pours well' } })
+  let count = 0
+  page.on('request', (request) => { if (request.url().endsWith('/reviews/own')) count++ })
+  await page.goto(`/products/${product.slug}`)
+  await expect(page.getByRole('heading', { name: 'Your review' })).toBeVisible()
+  await call(page.request, api.account.logout, {})
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Your review' })).toHaveCount(0)
+  await expect(page.getByText('Customers who bought this product can review it.')).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  // The first look, the change, and at most one more that finds out the same.
+  expect(count).toBeLessThanOrEqual(3)
 })
 
 test('an admin who loses the rights sees it at the next click', async ({ page, shop }) => {
   const email = await signUpAdmin(page, shop)
   await page.goto('/admin')
-  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible()
+  // Not the title of the page, which is there before the server was asked for anything.
+  await expect(page.getByRole('heading', { name: 'Revenue, last 30 days' })).toBeVisible()
   await shop.setRole(email, 'customer')
   await page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Users' }).click()
   await expect(page.getByRole('heading', { name: 'There is nothing here' })).toBeVisible()
@@ -209,4 +255,26 @@ test('a page that opens does not take the focus out of a field', async ({ page }
   // Without such a hurry, the new page has the focus, so that a screen reader starts there.
   await page.getByRole('link', { name: 'Webshop' }).click()
   await expect(page.getByRole('main')).toBeFocused()
+})
+
+test('a second reset link in the same tab gets the focus, and one that is not complete says so', async ({ page }) => {
+  await page.goto('/reset-password#first')
+  const password = page.getByLabel('New password', { exact: true })
+  await password.fill('typed for the first link')
+  // The address is empty again, and only this part of it changes.
+  await expect(page).toHaveURL('/reset-password')
+  await page.evaluate(() => { window.location.hash = 'second' })
+  await expect(password).toHaveValue('')
+  await expect(page.getByRole('main')).toBeFocused()
+
+  // The link for keyboards must not look like a token.
+  await password.fill('typed for the second link')
+  await page.getByRole('link', { name: 'Skip to the content' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('main')).toBeFocused()
+  await expect(password).toHaveValue('typed for the second link')
+
+  await page.evaluate(() => { window.location.hash = 'x'.repeat(201) })
+  await expect(page.getByRole('alert')).toContainText('This link is not valid.')
+  await expect(page.getByRole('link', { name: 'Ask for a new link' })).toBeVisible()
 })

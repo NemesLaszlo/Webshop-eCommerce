@@ -163,3 +163,28 @@ test('somebody without a mouse can buy', async ({ page, shop }) => {
   // The form is gone, and the focus is not lost with it.
   await expect(page.getByRole('main')).toBeFocused()
 })
+
+test('a link that looks like a button reacts to the mouse like one', async ({ page }) => {
+  await page.goto('/cart')
+  const link = page.getByRole('main').getByRole('link', { name: 'Browse products' })
+  await expect(link).toHaveCSS('opacity', '1')
+  await link.hover()
+  await expect(link).toHaveCSS('opacity', '0.9')
+})
+
+test('a page that breaks is still one page with one heading', async ({ page }) => {
+  const check = async () => {
+    await expect(page.getByRole('heading', { level: 1, name: 'Something went wrong' })).toBeVisible()
+    await expect(page.getByRole('main')).toHaveCount(1)
+  }
+  await page.route('**/assets/CartPage*.js', (route) => route.abort())
+  await page.goto('/')
+  await page.getByRole('link', { name: 'Cart', exact: true }).click()
+  await check()
+  await expect(page.getByRole('banner')).toBeVisible()
+
+  await page.route('**/api/config', (route) => route.fulfill({ status: 500, json: { code: 'generic.unhandled', message: 'Something went wrong.' } }))
+  await page.goto('/')
+  await check()
+  await expect(page.getByRole('banner')).toHaveCount(0)
+})

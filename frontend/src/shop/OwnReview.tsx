@@ -19,6 +19,13 @@ export function OwnReview({ productId, review }: { productId: string; review: Re
     setSaved(true)
     void refresh(api.catalog.reviews, api.catalog.ownReview, api.catalog.product, api.catalog.products)
   })
+  const { values } = form
+  const [shown, setShown] = useState(review)
+  // Changed in another tab. What somebody is typing here stays.
+  if (shown?.updatedAt !== review?.updatedAt) {
+    setShown(review)
+    if (values.rating === (shown?.rating ?? 0) && values.comment?.trim() === (shown?.comment ?? '')) form.set({ rating: review?.rating ?? 0, comment: review?.comment ?? '' })
+  }
   const comment = form.field('comment')
   return (
     <form noValidate onSubmit={form.submit} className={`${CARD} mt-4 space-y-4 p-4`}>

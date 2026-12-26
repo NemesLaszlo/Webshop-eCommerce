@@ -75,6 +75,29 @@ export async function signUpAdmin(page: Page, shop: Shop): Promise<string> {
   return email
 }
 
+/**
+ * Goes away and comes back, as the page notices it: from another tab, from another window next to it, or only from a frame inside of
+ * the page. The browsers of the tests always say that they have the focus.
+ *
+ * A tab gets two events. With `until`, the second one waits for it.
+ */
+export async function comeBack(page: Page, from: 'tab' | 'window' | 'frame', until?: Promise<unknown>): Promise<void> {
+  await page.evaluate(async (place) => {
+    const tellState = (state: string) => {
+      Object.defineProperty(document, 'visibilityState', { value: state, configurable: true })
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
+    }
+    document.hasFocus = () => place === 'frame'
+    window.dispatchEvent(new Event('blur'))
+    if (place === 'tab') tellState('hidden')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    document.hasFocus = () => true
+    if (place === 'tab') tellState('visible')
+  }, from)
+  await until
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+}
+
 /** On the page to sign in, wherever it leads. */
 export async function signIn(page: Page, email: string, password = PASSWORD): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()

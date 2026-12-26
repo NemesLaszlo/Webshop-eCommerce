@@ -240,6 +240,31 @@ describe('refunds', () => {
     expect(stored).toMatchObject({ status: 'cancelled', refunds: [{ amount: order.totals.total, status: 'succeeded' }] })
   })
 
+  it('tells the customer of a late payment what came back, what is on its way and what is owed', async () => {
+    const [customer, admin] = [await shop.customer(), await shop.admin()]
+    const { order, intentId } = await shop.placeOrder(customer, [{ productId: (await shop.product()).id, quantity: 1 }])
+    const { total } = order.totals
+    const params = { id: order.id }
+    const moneyBack = async () => (await customer.call(api.orders.get, { params })).data.moneyBack
+    await customer.call(api.orders.cancel, { params })
+    expect(await moneyBack()).toEqual({ paid: 0, pending: 0, owed: 0 })
+
+    shop.stripe.refundStatus = 'pending'
+    await shop.pay(intentId)
+    expect(await moneyBack()).toEqual({ paid: 0, pending: total, owed: 0 })
+    const [entry] = refundsAtStripe(intentId)
+    if (!entry) throw new Error('The refund is missing')
+    entry.status = 'failed'
+    await shop.stripe.sendEvent(shop.url, 'refund.failed', entry)
+    expect(await moneyBack()).toEqual({ paid: 0, pending: 0, owed: total })
+
+    shop.stripe.refundStatus = 'succeeded'
+    await admin.call(api.admin.refundOrder, { params, body: refund(1_000) })
+    expect(await moneyBack()).toEqual({ paid: 1_000, pending: 0, owed: total - 1_000 })
+    await admin.call(api.admin.refundOrder, { params, body: refund(total - 1_000) })
+    expect(await moneyBack()).toEqual({ paid: total, pending: 0, owed: 0 })
+  })
+
   it.each([['a part', 700], ['all', 3_490]])('returns only what is left of a late payment when %s went back already', async (_, amount) => {
     const customer = await shop.customer()
     const { order, intentId } = await shop.placeOrder(customer, [{ productId: (await shop.product()).id, quantity: 1 }])

@@ -1,3 +1,4 @@
+import { toOneLine } from '@webshop/shared'
 import { Minus, Plus } from 'lucide-react'
 import { useId, useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import type { FieldProps } from '../lib/useForm.ts'
@@ -27,9 +28,6 @@ export function FieldFrame({ label, hint, error, isLabelHidden = false, classNam
 
 type TextFieldProps = Omit<FieldProps<string>, 'value'> & { value: string | undefined; label: string; hint?: ReactNode; isLabelHidden?: boolean; className?: string; isSecret?: boolean; button?: ReactNode }
   & Pick<InputHTMLAttributes<HTMLInputElement>, 'type' | 'autoComplete' | 'inputMode'>
-
-/** Pasted text can hold tabs and other characters that nobody sees. The server refuses them, so they become spaces here. */
-const toOneLine = (text: string) => text.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ')
 
 export function TextField({ label, hint, error, isLabelHidden = false, className = '', isSecret = false, button, value, onChange, type = 'text', ...props }: TextFieldProps) {
   return (
@@ -89,7 +87,7 @@ export function Checkbox({ label, value, onChange }: { label: ReactNode; value: 
 
 /** A whole number with buttons to change it by one. */
 export function QuantityField({ label, value, onChange, max }: { label: string; value: number; onChange: (value: number) => void; max: number }) {
-  // While somebody types, the field may be empty. The number changes only when there is one.
+  // While somebody types, the field may be empty. The number changes only when there is one, and what stands there is what counts.
   const [text, setText] = useState<string>()
   const set = (next: number) => onChange(Math.max(1, Math.min(max, next)))
   const button = 'flex w-10 shrink-0 items-center justify-center text-muted enabled:hover:bg-ink/8 enabled:hover:text-ink pointer-coarse:w-11'
@@ -102,9 +100,9 @@ export function QuantityField({ label, value, onChange, max }: { label: string; 
       <input
         aria-label={label} inputMode="numeric" autoComplete="off" value={text ?? value} className="w-full min-w-0 bg-transparent text-center text-sm tabular-nums outline-none"
         onChange={(event) => {
-          const digits = event.target.value.replace(/\D/g, '').slice(0, 3)
-          setText(digits)
-          if (Number(digits) > 0) set(Number(digits))
+          const typed = Math.min(max, Number(event.target.value.replace(/\D/g, '').slice(0, 3)))
+          setText(typed > 0 ? String(typed) : '')
+          if (typed > 0) set(typed)
         }}
         onBlur={() => setText(undefined)}
       />

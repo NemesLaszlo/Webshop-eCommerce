@@ -15,13 +15,16 @@ export function CancelOrder({ order }: { order: OrderDTO }) {
     const answer = await call(api.orders.cancel, { params: { id: order.id } })
       .catch((error: unknown) => {
         // It was paid in the meantime, so the page behind the dialog is old.
-        if (hasCode(error, 'order.wrong_status', 'payment.in_progress')) void client.invalidateQueries({ queryKey: orderKey(order.id) })
+        if (hasCode(error, 'order.wrong_status', 'payment.in_progress')) {
+          void client.invalidateQueries({ queryKey: orderKey(order.id) })
+          void refresh(api.orders.list)
+        }
         throw error
       })
       .catch(reword({ 'generic.too_many_requests': TOO_MANY_PAYMENT_CALLS }))
     setOpen(false)
     await keepAnswer(client, orderKey(order.id), answer)
-    void refresh(api.orders.list, api.catalog.product)
+    void refresh(api.orders.list, api.catalog.product, api.catalog.products)
   }
   return (
     <>

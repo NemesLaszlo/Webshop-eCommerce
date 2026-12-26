@@ -12,6 +12,8 @@ export const dateSchema = z.iso.datetime()
  * the direction of the text around, also of what stands behind it. The joiners and marks U+200C to U+200F may stay: some scripts need them.
  */
 const ONE_LINE = /^[^\p{Cc}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069]*$/u
+/** Pasted text can hold tabs and other characters that nobody sees. This makes a text of it that `text` takes. */
+export const toOneLine = (value: string) => value.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').replace(/[\u202A-\u202E\u2066-\u2069]/g, '')
 export const atMost = (max: number) => `At most ${max} characters.`
 const line = (max: number) => z.string().trim().max(max, atMost(max)).regex(ONE_LINE, 'Only one line, without control characters.')
 
@@ -22,9 +24,11 @@ export const optionalText = (max: number) => line(max).default('')
 /** A text with as many lines as its author likes. It may stay empty. */
 export const longText = (max: number) => z.string().trim().max(max, atMost(max)).default('')
 
+/** The last page that can be asked for. */
+export const MAX_PAGE = 10_000
 /** Query parameters are text, so numbers and yes or no are converted. */
 export const pageQuery = {
-  page: z.coerce.number().int().min(1).max(10_000).default(1),
+  page: z.coerce.number().int().min(1).max(MAX_PAGE).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(12),
 }
 export const MAX_SEARCH_LENGTH = 100

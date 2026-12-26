@@ -1,5 +1,6 @@
 import type { BrowserContext } from '@playwright/test'
-import { CONTROL_URL } from './settings.ts'
+import { StripeStandIn } from './app.ts'
+import { CONTROL_URL, SHOP_URL } from './settings.ts'
 
 /**
  * A stand-in for Stripe.js. It has only what `PaymentForm` uses, and one plain field for the number of the card.
@@ -16,6 +17,8 @@ export const CARDS = {
   /** The connection breaks: before Stripe hears of it, or when the answer is on its way. */
   unheard: '4000 0000 0000 1111',
   unanswered: '4000 0000 0000 2222',
+  /** Stripe.js itself breaks. */
+  broken: '4000 0000 0000 3333',
   /** The browser is told that it worked, but Stripe knows nothing of it. A manipulated page could do the same. */
   lying: '4000 0000 0000 9999',
 }
@@ -32,9 +35,18 @@ export const readPayment = async (id: string): Promise<Payment> => (await (await
 
 export type PaymentStatus = 'succeeded' | 'processing' | 'requires_payment_method'
 
-export async function setPayment(id: string, status: PaymentStatus, error?: string): Promise<void> {
-  const response = await fetch(`${CONTROL_URL}/payments/${id}`, { method: 'POST', body: JSON.stringify({ status, error }) })
+async function change(id: string, values: object): Promise<void> {
+  const response = await fetch(`${CONTROL_URL}/payments/${id}`, { method: 'POST', body: JSON.stringify(values) })
   if (!response.ok) throw new Error(await response.text())
+}
+export const setPayment = (id: string, status: PaymentStatus, error?: string) => change(id, { status, error })
+/** What became of the refunds of a payment, also of those that follow. */
+export const setRefunds = (id: string, refundStatus: 'pending' | 'succeeded' | 'failed') => change(id, { refundStatus })
+
+/** Stripe tells the shop that something happened. */
+export async function tellShop(type: string, object: object): Promise<void> {
+  const status = await new StripeStandIn().sendEvent(SHOP_URL, type, object)
+  if (status !== 200) throw new Error(`The shop answered ${status} to ${type}`)
 }
 
 /** Answers for every address of Stripe that a browser asks. */
@@ -103,7 +115,11 @@ function stripeInBrowser(): void {
       mount: (place: HTMLElement) => place.replaceChildren(label),
       destroy: () => label.remove(),
       update: () => undefined,
-      on: (event: string, handler: () => void) => { if (event === 'ready') setTimeout(handler) },
+      on: (event: string, handler: () => void) => {
+        // A test can hold the form back, as a slow connection does.
+        const tell = () => { if ('holdStripe' in document.documentElement.dataset) setTimeout(tell, 20); else handler() }
+        if (event === 'ready') setTimeout(tell)
+      },
       off: () => undefined,
     }
   }
@@ -127,6 +143,7 @@ function stripeInBrowser(): void {
     redirect: string
   }) => {
     if (redirect !== 'if_required') throw new Error('The stand-in only knows redirect: if_required')
+    if (elements.getElement()?.number() === '4000000000003333') throw new Error('Stripe.js broke')
     const id = elements.clientSecret.split('_secret_')[0]
     const response = await fetch(`https://api.stripe.com/v1/payment_intents/${id}/confirm`, {
       method: 'POST', body: new URLSearchParams({ card: elements.getElement()?.number() ?? '', return_url: confirmParams.return_url }),

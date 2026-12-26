@@ -1,8 +1,7 @@
-import { PICTURE, StripeStandIn } from './support/app.ts'
-import { SHOP_URL } from './support/settings.ts'
+import { PICTURE } from './support/app.ts'
 import { api } from '@webshop/shared'
-import { call, placePaidOrder, unique } from './support/shop.ts'
-import { readPayment } from './support/stripe.ts'
+import { call, payOrder, placeOrder, placePaidOrder, unique } from './support/shop.ts'
+import { readPayment, setPayment, setRefunds, tellShop } from './support/stripe.ts'
 import { expect, signIn, signUp, signUpAdmin, test } from './support/test.ts'
 
 test('an admin adds a product with a picture, and customers see it', async ({ page, openOther, shop }) => {
@@ -80,6 +79,34 @@ test('an admin pays back a part of an order', async ({ page, openOther, shop }) 
   await expect(customer.getByText('−€5.00')).toBeVisible()
 })
 
+test('a refund whose answer is lost is paid back once, although the admin clicks again', async ({ page, openOther, shop }) => {
+  const customer = await openOther()
+  const email = await signUp(customer)
+  const { id } = await shop.product()
+  const order = await placePaidOrder(customer.request, [{ productId: id, quantity: 1 }])
+
+  await signUpAdmin(page, shop)
+  await page.goto(`/admin/orders/${order.id}`)
+  await page.getByRole('button', { name: 'Refund' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Amount in EUR').fill('5.00')
+  await dialog.getByLabel('Reason').fill('A scratch')
+  // The server gets it, but the connection is gone, also for the look at what became of it.
+  await page.route(`**/api/admin/orders/${order.id}/refunds`, async (route) => {
+    await route.fetch()
+    await route.abort()
+  }, { times: 1 })
+  await page.route(`**/api/admin/orders/${order.id}`, (route) => route.abort(), { times: 1 })
+  await dialog.getByRole('button', { name: 'Refund €5.00' }).click()
+  await expect(dialog.getByRole('alert')).toHaveText('The shop cannot be reached. Please check your connection.')
+  await dialog.getByRole('button', { name: 'Refund €5.00' }).click()
+  await expect(page.getByText('The money is paid back, and the customer gets an email.')).toBeVisible()
+
+  const { paymentIntentId, refundedAmount } = await shop.orderOf(email)
+  expect(refundedAmount).toBe(500)
+  expect((await readPayment(paymentIntentId ?? '')).refunds).toMatchObject([{ amount: 500, status: 'succeeded' }])
+})
+
 test('an admin sees on the overview that a payment is disputed, and finds the order', async ({ page, openOther, shop }) => {
   const customer = await openOther()
   const email = await signUp(customer)
@@ -88,7 +115,7 @@ test('an admin sees on the overview that a payment is disputed, and finds the or
   const { paymentIntentId } = await shop.orderOf(email)
   const ordinary = await placePaidOrder(customer.request, [{ productId: id, quantity: 1 }])
   const dispute = { id: `dp_${unique()}`, payment_intent: paymentIntentId, reason: 'fraudulent', status: 'needs_response' }
-  expect(await new StripeStandIn().sendEvent(SHOP_URL, 'charge.dispute.created', dispute)).toBe(200)
+  await tellShop('charge.dispute.created', dispute)
 
   await signUpAdmin(page, shop)
   await page.goto('/admin')
@@ -133,12 +160,14 @@ test('an admin changes the stock, and an old answer does not bring the old numbe
   }, { times: 1 })
   await change('Take away', '5')
   await expect(stock.getByRole('textbox', { name: 'How many' })).toHaveAccessibleDescription(/not enough/)
+  const stopped = page.waitForEvent('requestfailed', (request) => request.url().endsWith(`/api/admin/products/${id}`))
   await change('Add', '4')
   await expect(stock.getByText('Added 4.')).toBeVisible()
   await expect(stock.getByText('7 in stock now')).toBeVisible()
+  // Nobody waits for the old answer any more.
+  await stopped
   release()
   await arrived
-  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)))
   await expect(stock.getByText('7 in stock now')).toBeVisible()
   expect(await shop.stockOf(id)).toBe(7)
 })
@@ -191,4 +220,142 @@ test('an admin makes somebody an admin, and blocks them', async ({ page, openOth
   await other.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Orders' }).click()
   await signIn(other, email)
   await expect(other.getByRole('alert')).toHaveText('This account is blocked.')
+})
+
+test('an open order follows the bank: the payment, and a refund that fails later', async ({ page, openOther, shop }) => {
+  const customer = await openOther()
+  const email = await signUp(customer)
+  const { id } = await shop.product()
+  const order = await placeOrder(customer.request, [{ productId: id, quantity: 1 }])
+  await payOrder(customer.request, order.id, 'processing')
+  const paymentId = (await shop.orderOf(email)).paymentIntentId ?? ''
+
+  await signUpAdmin(page, shop)
+  await page.clock.install()
+  await page.goto(`/admin/orders/${order.id}`)
+  await expect(page.getByText('The bank is still working on this payment.')).toBeVisible()
+  await setPayment(paymentId, 'succeeded')
+  await tellShop('payment_intent.succeeded', { id: paymentId, metadata: { orderId: order.id } })
+  await page.clock.fastForward(11_000)
+  await expect(page.getByRole('button', { name: 'Mark as shipped' })).toBeVisible()
+
+  await setRefunds(paymentId, 'pending')
+  await page.getByRole('button', { name: 'Refund' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Reason').fill('Lost')
+  await dialog.getByRole('button', { name: 'Refund €34.90' }).click()
+  await expect(page.getByText('The refund is on its way.')).toBeVisible()
+  // The customer does not read about a parcel, and not that the money is there.
+  await customer.goto(`/orders/${order.id}`)
+  await expect(customer.getByText('We are paying back this order.')).toBeVisible()
+  await expect(customer.getByText('A refund of €34.90 is on its way.')).toBeVisible()
+
+  await setRefunds(paymentId, 'failed')
+  await tellShop('refund.failed', { id: (await shop.orderOf(email)).refunds[0]?.stripeRefundId })
+  await page.clock.fastForward(11_000)
+  await expect(page.getByRole('alert')).toHaveText('The refund failed. The reason is in the history below.')
+  await expect(page.getByText('The refund is on its way.')).toHaveCount(0)
+})
+
+test('the overview leads to the orders that can be shipped, and to no others', async ({ page, openOther, shop }) => {
+  const customer = await openOther()
+  await signUp(customer)
+  const { id } = await shop.product()
+  await signUpAdmin(page, shop)
+  const [toShip, restocked] = [await placePaidOrder(customer.request, [{ productId: id, quantity: 1 }]), await placePaidOrder(customer.request, [{ productId: id, quantity: 1 }])]
+  await call(page.request, api.admin.refundOrder, { params: { id: restocked.id }, body: { refundId: crypto.randomUUID(), amount: 1_000, reason: 'Broken', restock: true } })
+  await page.goto('/admin')
+  await page.getByRole('link', { name: /^\d+ paid orders?$/ }).click()
+  await expect(page.getByRole('checkbox', { name: 'Only what has to be shipped' })).toBeChecked()
+  await expect(page.getByRole('link', { name: toShip.number })).toBeVisible()
+  await expect(page.getByRole('link', { name: restocked.number })).toHaveCount(0)
+})
+
+test('an admin removes a review of a product that is not for sale', async ({ page, openOther, shop }) => {
+  const customer = await openOther()
+  await signUp(customer)
+  const product = await shop.product()
+  await placePaidOrder(customer.request, [{ productId: product.id, quantity: 1 }])
+  await call(customer.request, api.catalog.saveReview, { params: { id: product.id }, body: { rating: 1, comment: 'Rude words' } })
+  await signUpAdmin(page, shop)
+  const { name, slug, brand, category, description, price, imageIds, version } = product
+  await call(page.request, api.admin.updateProduct, { params: { id: product.id }, body: { name, slug, brand, category, description, price, imageIds, version, isActive: false } })
+
+  await page.goto(`/admin/products/${product.id}`)
+  const reviews = page.getByRole('region', { name: 'Reviews' })
+  await expect(reviews.getByText('Rude words')).toBeVisible()
+  await reviews.getByRole('button', { name: /^Remove the review/ }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click()
+  await expect(reviews.getByText('No reviews yet.')).toBeVisible()
+})
+
+test('a picture that needs a second try keeps its place, and there are never more than eight', async ({ page, shop }) => {
+  await signUpAdmin(page, shop)
+  await page.goto('/admin/products/new')
+  let count = 0
+  const isLost = new Set(['0.png', '9.png'])
+  // The names are in the pictures, which arrive as they are.
+  await page.route('**/api/admin/images', (route) => {
+    const name = route.request().postData() ?? ''
+    if (isLost.delete(name)) return route.abort()
+    count++
+    return route.fulfill({ json: { id: name.charAt(0).repeat(24) } })
+  })
+  const add = (...names: string[]) => page.getByLabel('Add pictures').setInputFiles(names.map((name) => ({ name, mimeType: 'image/png', buffer: Buffer.from(name) })))
+  const pictures = page.locator('[data-picture]')
+  const order = () => pictures.evaluateAll((all) => all.map((one) => one.getAttribute('data-picture')?.charAt(0)).join(''))
+
+  await add('0.png', '1.png', '2.png')
+  await expect(pictures).toHaveCount(2)
+  await page.getByRole('button', { name: 'Try again: 0.png' }).click()
+  await expect(pictures).toHaveCount(3)
+  expect(await order()).toBe('012')
+
+  await add('9.png', '3.png', '4.png', '5.png', '6.png')
+  await expect(pictures).toHaveCount(7)
+  await add('7.png')
+  await expect(pictures).toHaveCount(8)
+  await page.getByRole('button', { name: 'Try again: 9.png' }).click()
+  await expect(page.getByRole('alert')).toHaveText('A product can have 8 pictures. Remove one first.')
+  expect(count).toBe(8)
+  await page.getByRole('button', { name: 'Remove picture 1' }).click()
+  await page.getByRole('button', { name: 'Try again: 9.png' }).click()
+  await expect(pictures).toHaveCount(8)
+  expect(await order()).toBe('12934567')
+})
+
+test('the list of categories opens with the arrow keys, from both ends', async ({ page, shop }) => {
+  for (const name of ['First', 'Last']) await shop.product({ category: `${name} ${unique()}` })
+  await signUpAdmin(page, shop)
+  await page.goto('/admin/products/new')
+  const field = page.getByRole('combobox', { name: 'Category' })
+  const options = page.getByRole('listbox', { name: 'Categories' }).getByRole('option')
+  await field.focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(options.first()).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('ArrowUp')
+  await expect(options.last()).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('Escape')
+  // As it can come from another program.
+  await field.fill('Mugs\tand \u202Ecups')
+  await expect(field).toHaveValue('Mugs and cups')
+})
+
+test('while a filter is being removed, the list does not say that there is nothing at all', async ({ page, shop }) => {
+  await signUpAdmin(page, shop)
+  await page.goto(`/admin/users?search=${unique()}`)
+  await expect(page.getByRole('heading', { name: 'No user matches' })).toBeVisible()
+  let release = () => {}
+  const isReleased = new Promise<void>((resolve) => { release = resolve })
+  await page.route('**/api/admin/users?*', async (route) => {
+    await isReleased
+    await route.continue()
+  })
+  await page.getByRole('button', { name: 'Clear filters' }).click()
+  await expect(page).toHaveURL('/admin/users')
+  await expect(page.locator('main [aria-busy="true"]')).toBeVisible()
+  expect(await page.getByText('There is no user yet').count()).toBe(0)
+  release()
+  await expect(page.getByRole('row').nth(1)).toBeVisible()
 })

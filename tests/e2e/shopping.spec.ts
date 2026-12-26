@@ -1,7 +1,7 @@
 import { api } from '@webshop/shared'
-import { ADDRESS, call, PASSWORD, payOrder, placeOrder, unique } from './support/shop.ts'
-import { CARDS, readPayment } from './support/stripe.ts'
-import { checkOut, expect, fillAddress, fillCart, loseNextOrder, pay, signIn, signUp, test } from './support/test.ts'
+import { ADDRESS, call, PASSWORD, payOrder, placeOrder, placePaidOrder, unique } from './support/shop.ts'
+import { CARDS, readPayment, setPayment, setRefunds, tellShop } from './support/stripe.ts'
+import { checkOut, comeBack, expect, fillAddress, fillCart, loseNextOrder, pay, signIn, signUp, test } from './support/test.ts'
 
 test('from the search to a paid order, with a new account on the way', { tag: '@everywhere' }, async ({ page, shop }) => {
   const [word, category] = [unique(), `Category ${unique()}`]
@@ -211,20 +211,57 @@ test('when the connection to Stripe breaks, the shop knows whether the payment a
   await expect(page.getByText('Thank you. We received your payment.')).toBeVisible()
 })
 
-test('a session that ends during the payment does not hide that it was sent', async ({ page, shop }) => {
+test('when the shop cannot be asked either, the page says only what is known, and checks again', async ({ page, shop }) => {
   const { id } = await shop.product()
-  const email = await signUp(page)
+  await signUp(page)
   await fillCart(page, [{ productId: id, quantity: 1 }])
   await checkOut(page)
-  const orderUrl = page.url()
-  await expect(page.getByLabel('Card number')).toBeVisible()
-  await call(page.request, api.account.logout, {})
+  const loseCheck = () => page.route('**/payment/refresh', (route) => route.abort(), { times: 1 })
+  const alert = page.getByRole('alert')
+  const checkAgain = page.getByRole('button', { name: 'Check again' })
+  const payButton = page.getByRole('button', { name: /^Pay €/ })
+
+  // Also when Stripe.js breaks: the button must not say "Paying…" forever.
+  for (const card of [CARDS.broken, CARDS.unheard]) {
+    await loseCheck()
+    await pay(page, card)
+    await expect(alert).toHaveText('We could not find out whether your payment arrived. Check your connection, then press Check again. Do not pay again before that.')
+    await page.evaluate(() => { document.documentElement.dataset.holdStripe = '' })
+    await checkAgain.click()
+    await expect(alert).toHaveText('No payment arrived. You can try again.')
+    // The new form of Stripe is not there yet.
+    await expect(page.getByText('Loading…')).toBeVisible()
+    expect(await payButton.count()).toBe(0)
+    await page.evaluate(() => { delete document.documentElement.dataset.holdStripe })
+    await expect(payButton).toBeVisible()
+  }
+
+  await loseCheck()
   await pay(page, CARDS.good)
-  await expect(page.getByText('Your payment was sent, but your session ended. Please do not pay again.')).toBeVisible()
-  await signIn(page, email)
+  await expect(alert).toHaveText('Your payment was sent, but the shop could not check it yet. Please do not pay again.')
+  await checkAgain.click()
   await expect(page.getByText('Thank you. We received your payment.')).toBeVisible()
-  await expect(page).toHaveURL(orderUrl)
 })
+
+for (const { card, note, state } of [
+  { card: CARDS.good, note: 'Your payment was sent, but your session ended. Please do not pay again.', state: 'Thank you. We received your payment.' },
+  { card: CARDS.unheard, note: 'Your session ended before we could find out whether your payment arrived.', state: 'This order is waiting for your payment.' },
+]) {
+  test(`a session that ends during the payment leads to: ${note}`, async ({ page, shop }) => {
+    const { id } = await shop.product()
+    const email = await signUp(page)
+    await fillCart(page, [{ productId: id, quantity: 1 }])
+    await checkOut(page)
+    const orderUrl = page.url()
+    await expect(page.getByLabel('Card number')).toBeVisible()
+    await call(page.request, api.account.logout, {})
+    await pay(page, card)
+    await expect(page.getByText(note)).toBeVisible()
+    await signIn(page, email)
+    await expect(page.getByText(state)).toBeVisible()
+    await expect(page).toHaveURL(orderUrl)
+  })
+}
 
 test('when the time to pay runs out, the open form goes away', async ({ page, shop }) => {
   const { id } = await shop.product()
@@ -343,4 +380,134 @@ test('while the bank works on a payment, the page asks seldom, and the account s
   await page.getByLabel('Your password').fill(PASSWORD)
   await page.getByRole('dialog').getByRole('button', { name: 'Delete account' }).click()
   await expect(page.getByRole('alert')).toHaveText('Your bank is still working on the payment of an order. You can delete your account when that is done.')
+})
+
+test('an order that was paid after its end says what became of the money', async ({ page, shop }) => {
+  const { id } = await shop.product()
+  const email = await signUp(page)
+  const order = await placeOrder(page.request, [{ productId: id, quantity: 1 }])
+  await call(page.request, api.orders.startPayment, { params: { id: order.id } })
+  await call(page.request, api.orders.cancel, { params: { id: order.id } })
+  await page.goto(`/orders/${order.id}`)
+  const state = page.getByRole('region', { name: 'Status' })
+  await expect(state.getByText('We did not receive any money for it.')).toBeVisible()
+
+  const paymentId = (await shop.orderOf(email)).paymentIntentId ?? ''
+  await setRefunds(paymentId, 'pending')
+  await setPayment(paymentId, 'succeeded')
+  await tellShop('payment_intent.succeeded', { id: paymentId, metadata: { orderId: order.id } })
+  await page.reload()
+  await expect(state.getByText('Your payment came after that.')).toBeVisible()
+  await expect(state.getByText('A refund of €34.90 is on its way.')).toBeVisible()
+  await expect(state.getByText('We paid back')).toHaveCount(0)
+  await expect(page.getByText('−€34.90')).toHaveCount(0)
+
+  await setRefunds(paymentId, 'failed')
+  await tellShop('refund.failed', { id: (await shop.orderOf(email)).refunds[0]?.stripeRefundId })
+  await page.reload()
+  await expect(state.getByText('A refund of €34.90 did not work, so we still owe you this money')).toBeVisible()
+  await expect(state.getByText('Your payment came after that.')).toBeVisible()
+  await expect(state.getByText('We did not receive any money')).toHaveCount(0)
+})
+
+test('a canceled order is not what the lists still say', async ({ page, shop }) => {
+  const [word, email] = [unique(), await signUp(page)]
+  const { id } = await shop.product({ name: `Vase ${word}`, stock: 1 })
+  const order = await placeOrder(page.request, [{ productId: id, quantity: 1 }])
+  const openOrder = async (number: string) => {
+    await page.getByRole('navigation', { name: 'Shop' }).getByRole('link', { name: 'Orders' }).click()
+    await page.getByRole('link', { name: number }).click()
+    await page.getByRole('button', { name: 'Cancel the order' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel the order' }).click()
+  }
+  await page.goto(`/?search=${word}`)
+  await expect(page.getByRole('article').getByText('Sold out')).toBeVisible()
+  await openOrder(order.number)
+  await expect(page.getByText('This order was canceled.')).toBeVisible()
+  await page.goBack()
+  await page.goBack()
+  await expect(page.getByRole('article')).toBeVisible()
+  await expect(page.getByRole('article').getByText('Sold out')).toHaveCount(0)
+
+  // Paid in another tab, a moment before.
+  const paid = await placeOrder(page.request, [{ productId: id, quantity: 1 }])
+  await page.goto('/orders')
+  await page.getByRole('link', { name: paid.number }).click()
+  await expect(page.getByLabel('Card number')).toBeVisible()
+  await setPayment((await shop.orderOf(email)).paymentIntentId ?? '', 'succeeded')
+  await page.getByRole('button', { name: 'Cancel the order' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel the order' }).click()
+  await expect(page.getByText('Thank you. We received your payment.')).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('listitem').filter({ hasText: paid.number }).getByText('Paid')).toBeVisible()
+})
+
+test('the own review follows another tab, but not over what somebody is typing', async ({ page, shop }) => {
+  const product = await shop.product()
+  await signUp(page)
+  await placePaidOrder(page.request, [{ productId: product.id, quantity: 1 }])
+  const save = (comment: string) => call(page.request, api.catalog.saveReview, { params: { id: product.id }, body: { rating: 4, comment } })
+  await save('First')
+  await page.clock.install()
+  // Far behind the last page of reviews.
+  await page.goto(`/products/${product.slug}?page=99999`)
+  await page.getByRole('button', { name: 'To the first page' }).click()
+  await expect(page.getByRole('listitem').getByText('First')).toBeVisible()
+
+  const comment = page.getByLabel('Comment (optional)')
+  const comeBackLater = async () => {
+    // What was loaded a moment ago is not asked again.
+    await page.clock.fastForward(60_000)
+    const answer = page.waitForResponse('**/reviews/own')
+    await comeBack(page, 'window')
+    await answer
+  }
+  await expect(comment).toHaveValue('First')
+  await save('Second')
+  await comeBackLater()
+  await expect(comment).toHaveValue('Second')
+  await comment.fill('Still writing')
+  await save('Third')
+  await comeBackLater()
+  await expect(page.getByRole('listitem').getByText('Third')).toBeVisible()
+  await expect(comment).toHaveValue('Still writing')
+})
+
+test('a review that cannot be loaded does not look like one that is not allowed', async ({ page, shop }) => {
+  const product = await shop.product()
+  await signUp(page)
+  await placePaidOrder(page.request, [{ productId: product.id, quantity: 1 }])
+  await page.route('**/reviews/own', (route) => route.fulfill({ status: 500, json: { code: 'generic.unhandled', message: 'Something went wrong.' } }), { times: 1 })
+  await page.goto(`/products/${product.slug}`)
+  await expect(page.getByText('We could not find out whether you can review this product.')).toBeVisible()
+  await expect(page.getByText('Customers who bought this product can review it.')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByRole('heading', { name: 'Write a review' })).toBeVisible()
+})
+
+test('the number in the cart is the one that counts', async ({ page, shop }) => {
+  const { id, name } = await shop.product({ stock: 5 })
+  await fillCart(page, [{ productId: id, quantity: 1 }])
+  const field = page.getByRole('textbox', { name: `Quantity of ${name}` })
+  await field.fill('999')
+  await expect(field).toBeFocused()
+  await expect(field).toHaveValue('5')
+  await expect(page.getByRole('link', { name: 'Cart 5 items' })).toBeVisible()
+})
+
+test('a filter that comes back with the Back button can be seen on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  await page.goto('/?inStock=true')
+  const box = page.getByLabel('In stock only')
+  await expect(box).toBeChecked()
+  await page.getByRole('banner').getByRole('link').first().click()
+  await expect(page).toHaveURL('/')
+  await page.getByRole('button', { name: 'Fewer filters' }).click()
+  await expect(box).toBeHidden()
+  await page.goBack()
+  await expect(box).toBeVisible()
+  await expect(box).toBeChecked()
+  // The name says in which currency, which otherwise only stands next to it.
+  await expect(page.getByRole('textbox', { name: 'Lowest price in EUR' })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Highest price in EUR' })).toBeVisible()
 })

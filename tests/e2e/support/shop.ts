@@ -89,8 +89,10 @@ export class Shop {
 
 /** Calls the API with the cookies of a page. */
 export async function call<E extends Endpoint>(request: APIRequestContext, endpoint: E, input: RequestOf<E>): Promise<ResponseOf<E>> {
-  const { params = {}, body } = input as { params?: Record<string, string>; body?: object }
-  const response = await request.fetch(endpoint.path.replace(/:(\w+)/g, (_, name: string) => params[name] ?? ''), { method: endpoint.method, ...(body && { data: body }) })
+  const { params = {}, query = {}, body } = input as { params?: Record<string, string>; query?: Record<string, string | number | undefined>; body?: object }
+  const path = endpoint.path.replace(/:(\w+)/g, (_, name: string) => encodeURIComponent(params[name] ?? ''))
+  const search = new URLSearchParams(Object.entries(query).flatMap(([name, value]) => (value === undefined ? [] : [[name, String(value)]])))
+  const response = await request.fetch(search.size ? `${path}?${search.toString()}` : path, { method: endpoint.method, ...(body && { data: body }) })
   if (!response.ok()) throw new Error(`${endpoint.path}: ${await response.text()}`)
   return (response.status() === 204 ? undefined : await response.json()) as ResponseOf<E>
 }

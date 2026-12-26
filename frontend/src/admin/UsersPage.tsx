@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
-import { api, MAX_SEARCH_LENGTH } from '@webshop/shared'
+import { api } from '@webshop/shared'
 import { useState } from 'react'
 import { ApiError, call, hasCode } from '../api/client.ts'
 import { readPage, useRefresh } from '../api/queries.ts'
+import { readSearch } from '../lib/address.ts'
 import { useFilters } from '../lib/useFilters.ts'
 import { ConfirmDialog } from '../ui/ConfirmDialog.tsx'
 import { PageHeading } from '../ui/page.tsx'
@@ -16,7 +17,7 @@ const COLUMNS = [{ title: 'Name' }, { title: 'Role' }, { title: 'Status' }, { ti
 
 export function Component() {
   const { get, page, set } = useFilters()
-  const search = get('search').slice(0, MAX_SEARCH_LENGTH)
+  const search = readSearch(get)
   const users = useQuery(readPage(api.admin.users, { query: { page, pageSize: 20, search } }))
   const refresh = useRefresh()
   const [change, setChange] = useState<Change>()

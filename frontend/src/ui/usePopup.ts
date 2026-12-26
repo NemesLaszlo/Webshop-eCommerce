@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 
-/** Under its button or over it, on the side with more space. */
+/** Under its button. Over it when there are less than 360 pixels below, and more above. */
 function placeNextTo(button: HTMLElement): CSSProperties {
   const box = button.getBoundingClientRect()
   const { clientWidth, clientHeight } = document.documentElement

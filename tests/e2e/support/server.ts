@@ -25,8 +25,12 @@ const control = createServer((req, res) => {
     for await (const chunk of req) text += String(chunk)
     const id = /^\/payments\/(\w+)$/.exec(req.url ?? '')?.[1] ?? ''
     if (req.method === 'POST') {
-      const { status, error } = JSON.parse(text) as { status: Parameters<typeof stripe.setIntent>[1]; error?: string }
-      stripe.setIntent(id, status, error)
+      const { status, error, refundStatus } = JSON.parse(text) as { status?: Parameters<typeof stripe.setIntent>[1]; error?: string; refundStatus?: string }
+      if (status) stripe.setIntent(id, status, error)
+      if (refundStatus) {
+        stripe.refundStatusOf.set(id, refundStatus)
+        for (const refund of stripe.refunds.values()) if (refund.payment_intent === id) refund.status = refundStatus
+      }
     }
     const answer = req.url === '/addresses' ? { mongoUri: mongoUri.href, stripeUrl } : { ...stripe.intents.get(id), refunds: [...stripe.refunds.values()].filter((refund) => refund.payment_intent === id) }
     res.setHeader('content-type', 'application/json').end(JSON.stringify(answer))

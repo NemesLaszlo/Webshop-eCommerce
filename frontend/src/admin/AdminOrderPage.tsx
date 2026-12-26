@@ -10,7 +10,7 @@ export function Component() {
   const order = useQuery({
     ...read(api.admin.order, { params: { id } }),
     // The answer of the bank arrives at the server, not here.
-    refetchInterval: ({ state }) => (state.data?.refunds.some((refund) => refund.status === 'pending') ? 10_000 : false),
+    refetchInterval: ({ state: { data } }) => (data?.isPaymentProcessing || data?.refunds.some((refund) => refund.status === 'pending') ? 10_000 : false),
   })
   return <Loaded query={order}>{(data) => <Order key={data.id} order={data} />}</Loaded>
 }

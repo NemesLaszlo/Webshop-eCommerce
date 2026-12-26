@@ -32,9 +32,9 @@ export function PriceRange({ min, max, onChange }: { min: number | undefined; ma
     <form noValidate onSubmit={submit}>
       <div className="flex items-center gap-2 text-sm">
         <span aria-hidden className="mr-1">Price ({currency.toUpperCase()})</span>
-        {field('Lowest price', 'From', from, setFrom)}
+        {field(`Lowest price in ${currency.toUpperCase()}`, 'From', from, setFrom)}
         <span aria-hidden className="text-muted">–</span>
-        {field('Highest price', 'To', to, setTo)}
+        {field(`Highest price in ${currency.toUpperCase()}`, 'To', to, setTo)}
         <Button type="submit">Apply</Button>
       </div>
       <p id={errorId} role="alert" className="text-sm text-danger">{error}</p>

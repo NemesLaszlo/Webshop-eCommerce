@@ -68,6 +68,7 @@ export function useForm<S extends z.ZodType<unknown, Values>>(
       followSession(problem)
       if (!(problem instanceof ApiError)) {
         setError('Something went wrong. Please try again.')
+        // A mistake in the code. Nobody waits for this, so the browser reports it as an error of the page, which also fails the tests.
         throw problem
       }
       const fields = Object.entries(problem.fields).map(([name, [message = '']]) => [name, message] as const)

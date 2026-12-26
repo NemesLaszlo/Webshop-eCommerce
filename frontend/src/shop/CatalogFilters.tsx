@@ -20,7 +20,14 @@ const ORDERS: { value: ProductOrder; label: string }[] = [
 export function CatalogFilters({ filters, onChange }: { filters: Filters; onChange: (values: Record<string, string>) => void }) {
   const categories = useCategories()
   const moreId = useId()
-  const [isOpen, setOpen] = useState(Boolean(filters.inStock) || filters.minPrice !== undefined || filters.maxPrice !== undefined)
+  const isUsed = Boolean(filters.inStock) || filters.minPrice !== undefined || filters.maxPrice !== undefined
+  const [isOpen, setOpen] = useState(isUsed)
+  const [wasUsed, setWasUsed] = useState(isUsed)
+  // A filter can come from the address later too, for example with the Back button. It must not work where nobody sees it.
+  if (wasUsed !== isUsed) {
+    setWasUsed(isUsed)
+    if (isUsed) setOpen(true)
+  }
   // The one in the address is shown even when its last product is gone.
   const names = new Set([...categories.map((category) => category.name), ...(filters.category ? [filters.category] : [])])
 

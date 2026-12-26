@@ -22,7 +22,7 @@ export function Overview({ overview: { openDisputeCount, owedRefundCount, toShip
       )}
       <Section title="To ship">
         {toShipCount > 0
-          ? <p className="text-sm"><TextLink to="/admin/orders?status=paid">{count(toShipCount, 'paid order')}</TextLink> {toShipCount === 1 ? 'waits' : 'wait'} for a parcel.</p>
+          ? <p className="text-sm"><TextLink to="/admin/orders?toShip=true">{count(toShipCount, 'paid order')}</TextLink> {toShipCount === 1 ? 'waits' : 'wait'} for a parcel.</p>
           : <p className="text-sm text-muted">No order waits to be shipped.</p>}
       </Section>
       <Section title="Running out">

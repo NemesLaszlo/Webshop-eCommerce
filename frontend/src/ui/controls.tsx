@@ -18,7 +18,7 @@ export function Button({ look = 'plain', isBusy = false, className = '', type = 
 }
 
 export function ButtonLink({ look = 'plain', className = '', ...props }: LinkProps & { look?: ButtonLook }) {
-  return <Link {...props} className={`${BUTTON_STYLES[look].replaceAll('enabled:', '')} ${className}`} />
+  return <Link {...props} className={`${BUTTON_STYLES[look]} ${className}`} />
 }
 
 export const TextLink = ({ className = '', ...props }: LinkProps) => <Link {...props} className={`${LINK} ${className}`} />

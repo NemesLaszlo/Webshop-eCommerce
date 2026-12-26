@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
-import { api, MAX_SEARCH_LENGTH } from '@webshop/shared'
+import { api } from '@webshop/shared'
 import { readPage } from '../api/queries.ts'
+import { readSearch } from '../lib/address.ts'
 import { useFilters } from '../lib/useFilters.ts'
 import { ButtonLink } from '../ui/controls.tsx'
 import { Checkbox } from '../ui/fields.tsx'
@@ -16,7 +17,7 @@ const COLUMNS = [{ title: 'Product' }, { title: 'Status' }, { title: 'In stock',
 
 export function Component() {
   const { get, page, set } = useFilters()
-  const search = get('search').slice(0, MAX_SEARCH_LENGTH)
+  const search = readSearch(get)
   const isLowStock = get('lowStock') === 'true'
   const isActive = STATES.find(({ value }) => value === get('isActive'))?.value || undefined
   const products = useQuery(readPage(api.admin.products, { query: { page, pageSize: 20, search, isActive, ...(isLowStock && { lowStock: 'true' }) } }))

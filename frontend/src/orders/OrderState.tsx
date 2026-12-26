@@ -23,7 +23,7 @@ export function OrderState({ order }: { order: OrderDTO }) {
 
   return (
     <Section title="Status" isTitleHidden className="space-y-4">
-      <div role="status" className="space-y-2 text-sm">{isTooSmall ? TOO_SMALL : describe(order)}</div>
+      <div role="status" className="space-y-2 text-sm">{isTooSmall ? TOO_SMALL : <>{describe(order)}<MoneyBack order={order} /></>}</div>
       {isOpen && (
         <>
           <PaymentForm order={order} onTooSmall={() => setTooSmall(true)} />
@@ -46,14 +46,27 @@ const TOO_SMALL = (
   </>
 )
 
+/** What came back of the money, what is on its way, and what did not arrive. */
+function MoneyBack({ order: { moneyBack: { paid, pending, owed }, currency } }: { order: OrderDTO }) {
+  const money = (amount: number) => formatMoney(amount, currency)
+  return (
+    <>
+      {paid > 0 && <p>We paid back {money(paid)}. Your bank may need 5 to 10 days until you see it.</p>}
+      {pending > 0 && <p>A refund of {money(pending)} is on its way. We send you an email when it is paid back.</p>}
+      {owed > 0 && <p>A refund of {money(owed)} did not work, so we still owe you this money and have to send it again. You do not have to do anything.</p>}
+    </>
+  )
+}
+
 function describe(order: OrderDTO): ReactNode {
-  const { shipment, reservedUntil } = order
+  const { shipment, reservedUntil, moneyBack: { paid, pending, owed } } = order
   switch (order.status) {
     case 'pendingPayment':
       return order.isPaymentProcessing
         ? <>{lead('Your bank is working on the payment.')}<p>This can take a while. You can close this page: we send you an email when the payment is there.</p></>
         : <>{lead('This order is waiting for your payment.')}{reservedUntil && <p className="text-muted">We hold the products until {formatTime(reservedUntil)}.</p>}</>
     case 'paid':
+      if (paid + pending === order.totals.total) return lead('We are paying back this order.')
       return <>{lead('Thank you. We received your payment.')}<p>We send you an email when the parcel is on its way.</p></>
     case 'shipped':
       return (
@@ -75,10 +88,10 @@ function describe(order: OrderDTO): ReactNode {
           {lead('This order was canceled.')}
           {order.cancelReason && <p>{CANCEL_TEXTS[order.cancelReason].text}</p>}
           {/* Money goes back only when a payment arrived after the end. */}
-          <p>{order.refundedAmount > 0 ? `Your payment came after that. We paid back ${formatMoney(order.refundedAmount, order.currency)}.` : 'We did not receive any money for it.'}</p>
+          <p>{paid + pending + owed > 0 ? 'Your payment came after that.' : 'We did not receive any money for it.'}</p>
         </>
       )
     case 'refunded':
-      return <>{lead('This order was refunded.')}<p>We paid back {formatMoney(order.refundedAmount, order.currency)}. Your bank may need 5 to 10 days until you see it.</p></>
+      return lead('This order was refunded.')
   }
 }

@@ -2,8 +2,11 @@ import type { Location } from 'react-router'
 
 /** What Stripe adds to the address of an order when somebody comes back from paying. */
 export const PAYMENT_PARAM = 'payment_intent'
-/** Goes with the address of an order when its payment was sent and the shop could not check it. */
-export interface PaymentState { isPaymentSent?: boolean }
+const STATUS_PARAM = 'redirect_status'
+/** What is known of a payment that the shop could not check: Stripe took it, or nobody knows. */
+export type UncheckedPayment = 'sent' | 'unknown'
+/** Goes with the address of its order. */
+export interface PaymentState { payment?: UncheckedPayment }
 
 /** The address of a page to sign in or register, which leads on to `next`. */
 const leadTo = (path: string, next: string | null) => (next ? `${path}?next=${encodeURIComponent(next)}` : path)
@@ -13,7 +16,10 @@ export function signInPath({ pathname, search, state }: Pick<Location, 'pathname
   const params = new URLSearchParams(search)
   // Whoever has it can see the payment, so it goes no further.
   params.delete('payment_intent_client_secret')
-  if ((state as PaymentState | null)?.isPaymentSent) params.set(PAYMENT_PARAM, '')
+  const { payment } = (state ?? {}) as PaymentState
+  // As if Stripe had led back, so that the order page asks about the payment.
+  if (payment) params.set(PAYMENT_PARAM, '')
+  if (payment === 'sent') params.set(STATUS_PARAM, 'succeeded')
   return leadTo('/login', pathname + (params.size ? `?${params.toString()}` : ''))
 }
 
@@ -29,8 +35,10 @@ export function readNextPage(params: URLSearchParams, origin = window.location.o
   return url.pathname.startsWith('//') ? '/' : url.pathname + url.search
 }
 
-/** Whether somebody has to sign in who has just paid. */
-export function isAfterPayment(params: URLSearchParams): boolean {
+/** The payment that somebody has just made who has to sign in now, or null. */
+export function readPayment(params: URLSearchParams): UncheckedPayment | null {
   const next = new URLSearchParams(params.get('next')?.split('?')[1])
-  return next.has(PAYMENT_PARAM) && next.get('redirect_status') !== 'failed'
+  const status = next.get(STATUS_PARAM)
+  if (!next.has(PAYMENT_PARAM) || status === 'failed') return null
+  return status === 'succeeded' ? 'sent' : 'unknown'
 }

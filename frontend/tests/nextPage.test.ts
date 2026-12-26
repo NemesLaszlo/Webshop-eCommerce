@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isAfterPayment, readNextPage, signInPath, withNext } from '../src/lib/nextPage.ts'
+import { readNextPage, readPayment, signInPath, withNext } from '../src/lib/nextPage.ts'
 
 const ORIGIN = 'https://shop.example'
 const read = (next: string) => readNextPage(new URLSearchParams({ next }), ORIGIN)
@@ -29,16 +29,16 @@ describe('signing in after a payment', () => {
   it('is known when the bank leads back, and the secret goes no further', () => {
     const signIn = signInPath({ pathname: '/orders/1', search: `${fromStripe}succeeded`, state: null })
     expect(signIn).not.toContain('secret')
-    expect(isAfterPayment(paramsOf(signIn))).toBe(true)
+    expect(readPayment(paramsOf(signIn))).toBe('sent')
   })
-  it('is known when the session ended while the shop checked the payment', () => {
-    const signIn = signInPath({ pathname: '/orders/1', search: '', state: { isPaymentSent: true } })
-    expect(isAfterPayment(paramsOf(signIn))).toBe(true)
-    expect(readNextPage(paramsOf(signIn), ORIGIN)).toBe('/orders/1?payment_intent=')
+  it.each(['sent', 'unknown'] as const)('says no more than is known when the session ended before the shop could check it: %s', (payment) => {
+    const signIn = signInPath({ pathname: '/orders/1', search: '', state: { payment } })
+    expect(readPayment(paramsOf(signIn))).toBe(payment)
+    expect(readNextPage(paramsOf(signIn), ORIGIN)).toContain('/orders/1?payment_intent=')
   })
   it('is something else when the bank refused, or nobody paid', () => {
-    expect(isAfterPayment(paramsOf(signInPath({ pathname: '/orders/1', search: `${fromStripe}failed`, state: null })))).toBe(false)
-    expect(isAfterPayment(paramsOf(signInPath({ pathname: '/orders/1', search: '', state: null })))).toBe(false)
-    expect(isAfterPayment(new URLSearchParams())).toBe(false)
+    expect(readPayment(paramsOf(signInPath({ pathname: '/orders/1', search: `${fromStripe}failed`, state: null })))).toBeNull()
+    expect(readPayment(paramsOf(signInPath({ pathname: '/orders/1', search: '', state: null })))).toBeNull()
+    expect(readPayment(new URLSearchParams())).toBeNull()
   })
 })

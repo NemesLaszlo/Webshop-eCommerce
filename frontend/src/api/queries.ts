@@ -37,7 +37,7 @@ const session = read(api.account.session, {})
 export const sessionQuery = queryOptions({
   ...session,
   staleTime: 5 * 60_000,
-  // Somebody may have signed in or out in another tab.
+  // Somebody may have signed in or out in another tab or window.
   refetchOnWindowFocus: 'always',
   queryFn: async ({ client, signal }) => {
     const now = await call(api.account.session, {}, signal)
@@ -56,6 +56,12 @@ export async function keepAnswer<T>(client: QueryClient, queryKey: DataTag<Query
   client.setQueryData<unknown>(queryKey, answer)
 }
 
+/** Somebody signed in or out. */
+async function changeUser(client: QueryClient, user: ProfileDTO | null): Promise<void> {
+  await keepAnswer(client, sessionQuery.queryKey, { user })
+  forgetPerson(client)
+}
+
 /** Both are loaded before the first page is shown. */
 export const useConfig = (): ShopConfigDTO => useSuspenseQuery(configQuery).data
 export const useUser = (): ProfileDTO | null => useSuspenseQuery(sessionQuery).data.user
@@ -71,11 +77,7 @@ export function useRefresh(): (...endpoints: Endpoint[]) => Promise<void> {
 export function useSessionActions() {
   const client = useQueryClient()
   return {
-    /** Somebody signed in or out here. */
-    setUser: async (user: ProfileDTO | null) => {
-      await keepAnswer(client, sessionQuery.queryKey, { user })
-      forgetPerson(client)
-    },
+    setUser: (user: ProfileDTO | null) => changeUser(client, user),
     /** For when the server knows more about the account than this page. */
     reload: () => client.invalidateQueries({ queryKey: sessionQuery.queryKey }),
     /** After a change of the name or the email address. */
@@ -85,7 +87,8 @@ export function useSessionActions() {
 
 /** When an error says that the session is not what the pages think, they have to know it too. */
 export function followSession(error: unknown): void {
-  if (hasCode(error, 'account.not_signed_in')) void keepAnswer(queryClient, sessionQuery.queryKey, { user: null })
+  // Only the first time: what is asked again after it gets the same error.
+  if (hasCode(error, 'account.not_signed_in') && queryClient.getQueryData(sessionQuery.queryKey)?.user) void changeUser(queryClient, null)
   // Another admin took the rights away.
   if (hasCode(error, 'account.not_allowed')) void queryClient.invalidateQueries({ queryKey: sessionQuery.queryKey })
 }

@@ -23,7 +23,8 @@ export function Listing<T>({ query, one, isFiltered, onReset, children }: {
           <p role="status" className="mb-2 text-sm text-muted">{count(page.totalCount, one)}</p>
           {page.items.length > 0 && children(page.items)}
           {page.items.length === 0 && page.totalCount > 0 && <PastTheEnd onFirst={onReset} />}
-          {page.totalCount === 0 && (isFiltered
+          {/* An old answer without entries belongs to the filters that were just cleared. */}
+          {page.totalCount === 0 && (isFiltered || query.isPlaceholderData
             ? <Empty title={`No ${one} matches`} text="Try another search, or clear the filters."><Button onClick={onReset}>Clear filters</Button></Empty>
             : <Empty title={`There is no ${one} yet`} />)}
           {page.items.length > 0 && <Pagination page={page} />}

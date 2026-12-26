@@ -20,7 +20,7 @@ export function OrderDetails({ order }: { order: OrderDTO }) {
           <Section title="Items">
             <OrderLines lines={order.lines} currency={order.currency} />
             <div className="mt-4 border-t border-line pt-4">
-              <Totals totals={order.totals} taxPercent={order.taxPercent} refunded={order.refundedAmount} currency={order.currency} />
+              <Totals totals={order.totals} taxPercent={order.taxPercent} refunded={order.moneyBack.paid} currency={order.currency} />
             </div>
           </Section>
           <Section title="Shipping address"><Address address={order.shippingAddress} /></Section>

@@ -1,4 +1,5 @@
-import { MAX_AMOUNT, MAX_CATEGORY_LENGTH, MAX_SEARCH_LENGTH, PRODUCT_ORDERS, type ProductOrder } from '@webshop/shared'
+import { MAX_AMOUNT, MAX_CATEGORY_LENGTH, PRODUCT_ORDERS, type ProductOrder } from '@webshop/shared'
+import { readSearch, readText } from '../lib/address.ts'
 
 export interface Filters {
   search: string
@@ -14,8 +15,8 @@ export const NO_FILTERS = { search: '', category: '', order: '', inStock: '', mi
 
 /** Anybody can write anything into the address. What the server would refuse is left out. */
 export const readFilters = (get: (name: string) => string): Filters => ({
-  search: get('search').slice(0, MAX_SEARCH_LENGTH),
-  category: get('category').slice(0, MAX_CATEGORY_LENGTH),
+  search: readSearch(get),
+  category: readText(get('category'), MAX_CATEGORY_LENGTH),
   order: PRODUCT_ORDERS.find((order) => order === get('order')) ?? 'newest',
   inStock: get('inStock') === 'true' ? 'true' : undefined,
   minPrice: readAmount(get('minPrice')),

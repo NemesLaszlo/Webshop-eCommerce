@@ -224,6 +224,17 @@ describe('reviews', () => {
     expect((await customer.call(api.catalog.ownReview, { params })).error?.code).toBe('product.not_found')
   })
 
+  it('of a product that is not for sale can be seen and removed by admins', async () => {
+    const { customer, product, params } = await buyer()
+    const { data: review } = await customer.call(api.catalog.saveReview, { params, body: { rating: 1, comment: 'Rude' } })
+    await shop.database.products.updateOne({ _id: new ObjectId(product.id) }, { $set: { isActive: false } })
+    const admin = await shop.admin()
+    expect((await admin.call(api.admin.reviews, { params })).data).toMatchObject({ totalCount: 1, items: [{ id: review.id, comment: 'Rude' }] })
+    await admin.call(api.admin.deleteReview, { params: { id: review.id } })
+    expect((await admin.call(api.admin.reviews, { params })).data.items).toEqual([])
+    expect((await admin.call(api.admin.reviews, { params: { id: '0'.repeat(24) } })).error?.code).toBe('product.not_found')
+  })
+
   it('are not written for an account that was deleted in the meantime', async () => {
     const { customer, params } = await buyer()
     await customer.call(api.account.delete, { body: { password: PASSWORD } })

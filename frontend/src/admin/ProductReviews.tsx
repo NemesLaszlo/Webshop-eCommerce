@@ -8,13 +8,13 @@ import { formatDate } from '../lib/format.ts'
 import { useFilters } from '../lib/useFilters.ts'
 import { ConfirmDialog } from '../ui/ConfirmDialog.tsx'
 import { Button } from '../ui/controls.tsx'
-import { Loaded, Pagination, Section } from '../ui/page.tsx'
+import { Loaded, Pagination, PastTheEnd, Section } from '../ui/page.tsx'
 
-/** The reviews that customers see, for an admin who has to remove one. */
+/** The reviews of a product, for an admin who has to remove one. */
 export function ProductReviews({ productId }: { productId: string }) {
   const { page, set } = useFilters()
   const start = useListStart<HTMLHeadingElement>(page)
-  const reviews = useQuery(readPage(api.catalog.reviews, { params: { id: productId }, query: { page, pageSize: 5 } }))
+  const reviews = useQuery(readPage(api.admin.reviews, { params: { id: productId }, query: { page, pageSize: 5 } }))
   const refresh = useRefresh()
   const [removing, setRemoving] = useState<ReviewDTO>()
 
@@ -25,7 +25,7 @@ export function ProductReviews({ productId }: { productId: string }) {
     })
     // It was the last one on this page.
     if (page > 1 && reviews.data?.items.length === 1) set({})
-    await refresh(api.catalog.reviews, api.catalog.product, api.catalog.products, api.admin.product, api.admin.products)
+    await refresh(api.admin.reviews, api.catalog.reviews, api.catalog.product, api.catalog.products, api.admin.product, api.admin.products)
     setRemoving(undefined)
     // The button that opened the dialog went away with the review.
     requestAnimationFrame(() => start.current?.focus())
@@ -36,6 +36,7 @@ export function ProductReviews({ productId }: { productId: string }) {
         {(result) => (
           <>
             {result.totalCount === 0 && <p className="text-sm text-muted">No reviews yet.</p>}
+            {result.items.length === 0 && result.totalCount > 0 && <PastTheEnd onFirst={() => set({})} />}
             <ul className="divide-y divide-line">
               {result.items.map((review) => (
                 <li key={review.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3 text-sm first:pt-0">

@@ -1,4 +1,5 @@
 import { api, type OrderDTO } from '@webshop/shared'
+import type { StripeError } from '@stripe/stripe-js'
 import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
@@ -7,7 +8,7 @@ import { call, hasCode } from '../api/client.ts'
 import { followSession, keepAnswer, orderKey, read, useConfig, useRefresh, useUser } from '../api/queries.ts'
 import { cart } from '../lib/cart.ts'
 import { useMoney } from '../lib/format.ts'
-import type { PaymentState } from '../lib/nextPage.ts'
+import type { PaymentState, UncheckedPayment } from '../lib/nextPage.ts'
 import { reword, TOO_MANY_PAYMENT_CALLS } from '../lib/serverErrors.ts'
 import { Button, ButtonLink, ErrorNote } from '../ui/controls.tsx'
 import { Loading } from '../ui/page.tsx'
@@ -38,7 +39,7 @@ export function PaymentForm({ order, onTooSmall }: {
         if (hasCode(error, 'payment.amount_too_small')) {
           cart.putBack(order.lines)
           onTooSmall()
-          void refresh(api.orders.list, api.catalog.product)
+          void refresh(api.orders.list, api.catalog.product, api.catalog.products)
         }
         // The order is not what this page thinks: paid in another tab, cancelled, or its time is over. When it is loaded again, this form
         // is gone in most cases, so its message waits for that.
@@ -85,6 +86,12 @@ export function PaymentForm({ order, onTooSmall }: {
   )
 }
 
+const NOT_ARRIVED = 'No payment arrived. You can try again.'
+const UNCHECKED: Record<UncheckedPayment, string> = {
+  sent: 'Your payment was sent, but the shop could not check it yet. Please do not pay again.',
+  unknown: 'We could not find out whether your payment arrived. Check your connection, then press Check again. Do not pay again before that.',
+}
+
 function Fields({ order }: { order: OrderDTO }) {
   const stripe = useStripe()
   const elements = useElements()
@@ -93,28 +100,37 @@ function Fields({ order }: { order: OrderDTO }) {
   const navigate = useNavigate()
   const money = useMoney(order.currency)
   const email = useUser()?.email
-  const [state, setState] = useState<'loading' | 'ready' | 'busy' | 'sent' | 'broken'>('loading')
+  const [state, setState] = useState<'loading' | 'ready' | 'busy' | 'broken' | UncheckedPayment>('loading')
+  const [isChecking, setChecking] = useState(false)
   const [error, setError] = useState(order.paymentError ? `The last payment attempt failed: ${order.paymentError}` : '')
 
   /**
    * Lets the server ask Stripe. The page then shows the new state of the order, without this form if it is paid. Returns whether the
-   * customer has to try again.
+   * customer has to try again. Without an answer, the page says what is known of the payment.
    */
-  const check = async (): Promise<boolean> => {
-    setState('busy')
+  const check = async (payment: UncheckedPayment): Promise<boolean> => {
     try {
       const fresh = await call(api.orders.refreshPayment, { params: { id: order.id } })
       await keepAnswer(client, orderKey(order.id), fresh)
       void refresh(api.orders.list)
-      setState('ready')
       return isPayable(fresh)
     } catch (problem) {
-      // The page to sign in comes next, and has to say that there was a payment.
-      if (hasCode(problem, 'account.not_signed_in')) await navigate('.', { replace: true, state: { isPaymentSent: true } satisfies PaymentState })
+      // The page to sign in comes next, and has to say the same.
+      if (hasCode(problem, 'account.not_signed_in')) await navigate('.', { replace: true, state: { payment } satisfies PaymentState })
       followSession(problem)
-      setState('sent')
+      setState(payment)
       return false
     }
+  }
+
+  const checkAgain = async (payment: UncheckedPayment) => {
+    setChecking(true)
+    const isOpen = await check(payment)
+    setChecking(false)
+    if (!isOpen) return
+    // The form is a new one now, which has to load first.
+    setError(NOT_ARRIVED)
+    setState('loading')
   }
 
   const pay = async (event: FormEvent) => {
@@ -122,25 +138,33 @@ function Fields({ order }: { order: OrderDTO }) {
     if (!stripe || !elements || state !== 'ready') return
     setState('busy')
     setError('')
-    const { error: problem } = await stripe.confirmPayment({
-      elements,
-      // Some ways to pay leave the shop, and come back here.
-      confirmParams: { return_url: `${window.location.origin}/orders/${order.id}` },
-      redirect: 'if_required',
-    })
-    // Only the server knows whether the payment arrived: also when the answer of Stripe was lost, or the order was paid in another tab.
-    const isUnknown = !problem || problem.code === 'payment_intent_unexpected_state' || problem.type === 'api_connection_error' || problem.type === 'api_error'
-    if (isUnknown && !(await check())) return
+    let problem: Pick<StripeError, 'type' | 'code' | 'message'> | undefined
+    try {
+      const { error: refusal } = await stripe.confirmPayment({
+        elements,
+        // Some ways to pay leave the shop, and come back here.
+        confirmParams: { return_url: `${window.location.origin}/orders/${order.id}` },
+        redirect: 'if_required',
+      })
+      problem = refusal
+    } catch (failure) {
+      // It should never throw. If it does, nobody knows how far it came.
+      console.error(failure)
+      problem = { type: 'api_error' }
+    }
+    // Only the server knows whether the payment arrived. The answer of Stripe can be lost, or the order was paid in another tab.
+    const isUnknown = problem?.code === 'payment_intent_unexpected_state' || problem?.type === 'api_connection_error' || problem?.type === 'api_error'
+    if ((!problem || isUnknown) && !(await check(problem ? 'unknown' : 'sent'))) return
     // Stripe shows what is wrong with a field at the field.
-    if (problem && problem.type !== 'validation_error') setError(problem.message ?? 'The payment did not work. Please try again or use another way to pay.')
+    if (problem?.type !== 'validation_error') setError(problem ? problem.message ?? 'The payment did not work. Please try again or use another way to pay.' : NOT_ARRIVED)
     setState('ready')
   }
 
-  if (state === 'sent') {
+  if (state === 'sent' || state === 'unknown') {
     return (
       <div className="space-y-3">
-        <ErrorNote>Your payment was sent, but the shop could not check it yet. Please do not pay again.</ErrorNote>
-        <Button onClick={() => void check()}>Check again</Button>
+        <ErrorNote>{UNCHECKED[state]}</ErrorNote>
+        <Button isBusy={isChecking} onClick={() => void checkAgain(state)}>Check again</Button>
       </div>
     )
   }

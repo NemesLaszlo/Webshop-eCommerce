@@ -194,7 +194,16 @@ describe('the way of the parcel', () => {
     const params = { id: order.id }
     await admin.call(api.admin.refundOrder, { params, body: { refundId: crypto.randomUUID(), amount: 1_000, reason: 'Changed their mind', restock: true } })
     expect((await admin.call(api.admin.shipOrder, { params, body: { carrier: 'GLS' } })).error?.code).toBe('order.wrong_status')
-    expect((await admin.call(api.admin.overview, {})).data.toShipCount).toBe(0)
+    // The overview counts the orders that its link shows.
+    const toShip = async () => ({
+      count: (await admin.call(api.admin.overview, {})).data.toShipCount,
+      ids: (await admin.call(api.admin.orders, { query: { toShip: 'true' } })).data.items.map(({ id }) => id),
+    })
+    expect(await toShip()).toEqual({ count: 0, ids: [] })
+    const second = await other.placeOrder(await other.customer(), [{ productId: (await other.product()).id, quantity: 1 }])
+    expect(await toShip()).toEqual({ count: 0, ids: [] })
+    await other.pay(second.intentId)
+    expect(await toShip()).toEqual({ count: 1, ids: [second.order.id] })
   })
 
   it('is found by the number and by the customer', async () => {

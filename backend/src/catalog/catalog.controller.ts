@@ -11,6 +11,7 @@ export function addCatalogEndpoints(router: ApiRouter, { catalog, products, revi
   router.handle(api.catalog.reviews, ({ params, query }) => reviews.query(new ObjectId(params.id), query))
   router.handle(api.catalog.ownReview, ({ params }, { user }) => reviews.getOwn(new ObjectId(params.id), user))
   router.handle(api.catalog.saveReview, ({ params, body }, { user }) => reviews.save(new ObjectId(params.id), user, body))
+  router.handle(api.admin.reviews, ({ params, query }) => reviews.queryAny(new ObjectId(params.id), query))
   router.handle(api.admin.deleteReview, ({ params }) => reviews.delete(new ObjectId(params.id)))
 
   router.handle(api.admin.products, ({ query }) => products.query(query))

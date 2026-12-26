@@ -17,7 +17,7 @@ import type { MailService } from '../mail/mail.service.ts'
 import type { MailTemplates } from '../mail/templates.ts'
 import type { RateLimiter } from '../shop/rateLimiter.ts'
 import { toAdminOrderSummaryDTO, toOrderSummaryDTO } from './order.mapper.ts'
-import { addEvent, HAS_OPEN_DISPUTE, HAS_OWED_REFUND, type OrderStore } from './order.store.ts'
+import { addEvent, HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_TO_BE_SHIPPED, type OrderStore } from './order.store.ts'
 import type { PaymentService } from './payment.service.ts'
 
 /** How long the goods are held for somebody who has not paid. */
@@ -89,6 +89,7 @@ export class OrderService {
     const conditions: Filter<OrderDocument>[] = []
     if (input.status) conditions.push({ status: input.status })
     if (input.needsAttention) conditions.push({ $or: [HAS_OPEN_DISPUTE, HAS_OWED_REFUND] })
+    if (input.toShip) conditions.push(HAS_TO_BE_SHIPPED)
     if (input.search) {
       const text = containsText(input.search)
       conditions.push({ $or: [{ number: input.search }, { 'customer.name': text }, { 'customer.email': text }] })
