@@ -8,6 +8,7 @@ import { placeError } from '../lib/serverErrors.ts'
 import { useForm } from '../lib/useForm.ts'
 import { Button, ErrorNote, TextLink } from '../ui/controls.tsx'
 import { CARD } from '../ui/styles.ts'
+import { TONES } from '../ui/tones.ts'
 import { LeaveGuard } from './LeaveGuard.tsx'
 import { PictureField } from './PictureField.tsx'
 import { ProductFields } from './ProductFields.tsx'
@@ -68,7 +69,7 @@ export function EditProductForm({ edited, current, onLoad }: {
       <div className="mt-5 space-y-4">
         {isOutdated
           ? (
-            <div role="alert" className="rounded-md border border-warning px-4 py-3 text-sm">
+            <div role="alert" className={`rounded-md px-4 py-3 text-sm ${TONES.amber}`}>
               <p className="font-semibold">Somebody else changed this product</p>
               <p className="mt-1">
                 {isDirty ? 'What you typed is still here, but it cannot be saved over the newer version. Copy what you need, then load the new version.' : 'Load the new version before you change something.'}

@@ -1,7 +1,8 @@
-import type { LucideIcon } from 'lucide-react'
+import { CircleAlert, CircleCheck, Info, type LucideIcon } from 'lucide-react'
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import { Link, type LinkProps } from 'react-router'
-import { BUTTON_STYLES, LINK, type ButtonLook } from './styles.ts'
+import { BUTTON_STYLES, LINK, NOTICE, type ButtonLook } from './styles.ts'
+import { TONES } from './tones.ts'
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { look?: ButtonLook; isBusy?: boolean }
 
@@ -27,18 +28,25 @@ export function IconButton({ icon: Icon, label, className = '', ...props }: Butt
   return (
     <button
       type="button" aria-label={label} {...props}
-      className={`inline-flex size-10 shrink-0 items-center justify-center rounded-md text-muted enabled:hover:bg-ink/8 enabled:hover:text-ink pointer-coarse:size-11 ${className}`}
+      className={`inline-flex size-10 shrink-0 items-center justify-center rounded-md text-muted transition-colors enabled:hover:bg-ink/8 enabled:hover:text-ink pointer-coarse:size-11 ${className}`}
     >
       <Icon size={18} aria-hidden />
     </button>
   )
 }
 
+const NOTICE_ICON = 'mt-px shrink-0'
+
 /** Something that did not work, read aloud at once. */
 export function ErrorNote({ children }: { children: ReactNode }) {
-  return children ? <p role="alert" className="rounded-md border border-danger px-3 py-2 text-sm text-danger">{children}</p> : null
+  return children ? <p role="alert" className={`${NOTICE} ${TONES.red}`}><CircleAlert size={18} aria-hidden className={NOTICE_ICON} /><span className="min-w-0">{children}</span></p> : null
 }
 
-export function Note({ children }: { children: ReactNode }) {
-  return <div role="status" className="rounded-md border border-line bg-sunken px-3 py-2 text-sm">{children}</div>
+export function Note({ isSuccess = false, children }: {
+  /** For something that worked, and not only something to know. */
+  isSuccess?: boolean
+  children: ReactNode
+}) {
+  const Icon = isSuccess ? CircleCheck : Info
+  return <div role="status" className={`${NOTICE} ${isSuccess ? TONES.green : TONES.blue}`}><Icon size={18} aria-hidden className={NOTICE_ICON} /><div className="min-w-0">{children}</div></div>
 }

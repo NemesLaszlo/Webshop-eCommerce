@@ -1,17 +1,17 @@
-import { ShoppingCart } from 'lucide-react'
-import { useLayoutEffect, useRef } from 'react'
+import { LayoutDashboard, LogIn, Package, ShoppingCart, User, type LucideIcon } from 'lucide-react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, ScrollRestoration, useLocation, useNavigation } from 'react-router'
 import { useConfig, useUser } from '../api/queries.ts'
 import { useCart } from '../lib/cart.ts'
 import { whenOld } from '../ui/styles.ts'
+import { Footer } from './Footer.tsx'
 
-const NAV = 'inline-flex min-h-10 items-center gap-2 rounded-md px-2.5 text-sm hover:bg-ink/8 aria-[current=page]:font-semibold pointer-coarse:min-h-11'
+const NAV = 'inline-flex min-h-10 items-center gap-2 rounded-md px-2 text-sm transition-colors hover:bg-on-header/12 aria-[current=page]:bg-on-header/16 aria-[current=page]:font-semibold sm:px-3 pointer-coarse:min-h-11'
 
 /** The header, the page and the footer. */
 export function Layout() {
   const { name } = useConfig()
   const user = useUser()
-  const itemCount = useCart().reduce((sum, item) => sum + item.quantity, 0)
   const main = useRef<HTMLElement>(null)
   const { pathname } = useLocation()
   const isLoading = useNavigation().state === 'loading'
@@ -37,33 +37,52 @@ export function Layout() {
       >
         Skip to the content
       </a>
-      <header className="border-b border-line bg-surface">
+      <header className="bg-header text-on-header [--focus:var(--header-focus)]">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-1 px-4 py-2">
-          <Link to="/" className="mr-auto min-w-0 truncate py-2 text-lg font-semibold tracking-tight">{name}</Link>
-          <nav aria-label="Shop" className="flex flex-wrap items-center gap-x-1">
-            {user?.role === 'admin' && <NavLink to="/admin" className={NAV}>Admin</NavLink>}
-            {user && <NavLink to="/orders" className={NAV}>Orders</NavLink>}
-            {user ? <NavLink to="/account" className={NAV}>Account</NavLink> : <NavLink to="/login" className={NAV}>Sign in</NavLink>}
+          <Link to="/" className="mr-auto min-w-0 truncate rounded-md py-2 font-heading text-xl font-bold">{name}</Link>
+          <nav aria-label="Shop" className="-mx-2 flex flex-wrap items-center sm:-mr-3 sm:gap-x-1">
+            {user?.role === 'admin' && <NavItem to="/admin" icon={LayoutDashboard} name="Admin" />}
+            {user && <NavItem to="/orders" icon={Package} name="Orders" />}
+            {user ? <NavItem to="/account" icon={User} name="Account" /> : <NavItem to="/login" icon={LogIn} name="Sign in" />}
             <NavLink to="/cart" className={NAV}>
               <ShoppingCart size={18} aria-hidden />
               Cart
-              {itemCount > 0 && (
-                <span className="min-w-5 rounded-full bg-accent px-1.5 text-center text-xs leading-5 font-medium text-on-accent tabular-nums">
-                  {itemCount}<span className="sr-only">{itemCount === 1 ? ' item' : ' items'}</span>
-                </span>
-              )}
+              <CartCount />
             </NavLink>
           </nav>
         </div>
       </header>
-      <main id="main" ref={main} tabIndex={-1} aria-busy={isLoading} className={`mx-auto w-full max-w-6xl flex-1 px-4 py-8 outline-none ${whenOld(isLoading)}`}>
+      <main
+        id="main" ref={main} tabIndex={-1} aria-busy={isLoading}
+        // As high as the screen while something loads, so that the footer does not jump down when it arrives.
+        className={`mx-auto w-full max-w-6xl flex-1 px-4 py-8 outline-none has-[[data-loading]]:min-h-dvh ${whenOld(isLoading)}`}
+      >
         <Outlet />
       </main>
-      <footer className="border-t border-line">
-        <p className="mx-auto max-w-6xl px-4 py-6 text-sm text-muted">{name}. All prices include tax.</p>
-      </footer>
+      <Footer />
       {/* A new filter is a new address, but the list should not jump. */}
       <ScrollRestoration getKey={({ pathname: path, key }) => (path === '/' ? path : key)} />
     </div>
+  )
+}
+
+function NavItem({ to, icon: Icon, name }: { to: string; icon: LucideIcon; name: string }) {
+  // Without the icons, all of it fits next to each other on a phone.
+  return <NavLink to={to} className={NAV}><Icon size={18} aria-hidden className="max-sm:hidden" />{name}</NavLink>
+}
+
+/** Moves for a moment when the number changes, but not when the page opens. */
+function CartCount() {
+  const itemCount = useCart().reduce((sum, item) => sum + item.quantity, 0)
+  const [first] = useState(itemCount)
+  if (itemCount === 0) return null
+  return (
+    <span
+      // A new element, so that the motion starts again.
+      key={itemCount}
+      className={`min-w-5 rounded-full bg-count px-1.5 text-center text-xs leading-5 font-semibold text-on-count tabular-nums ${itemCount === first ? '' : 'animate-pop'}`}
+    >
+      {itemCount}<span className="sr-only">{itemCount === 1 ? ' item' : ' items'}</span>
+    </span>
   )
 }

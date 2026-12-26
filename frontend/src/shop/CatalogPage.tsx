@@ -1,5 +1,6 @@
 import { api } from '@webshop/shared'
 import { useQuery } from '@tanstack/react-query'
+import { PackageOpen, SearchX } from 'lucide-react'
 import { readPage } from '../api/queries.ts'
 import { useListStart } from '../lib/focus.ts'
 import { count } from '../lib/format.ts'
@@ -48,8 +49,8 @@ export function Component() {
               {result.items.length === 0 && (result.totalCount > 0
                 ? <PastTheEnd onFirst={() => set({})} />
                 : isNothingFound
-                  ? <Empty title="Nothing found" text="Try another word or fewer filters."><Button onClick={clear}>Clear filters</Button></Empty>
-                  : <Empty title="No products yet" text="Please come back later." />)}
+                  ? <Empty icon={SearchX} tone="amber" title="Nothing found" text="Try another word or fewer filters."><Button onClick={clear}>Clear filters</Button></Empty>
+                  : <Empty icon={PackageOpen} title="No products yet" text="Please come back later." />)}
               {result.items.length > 0 && <Pagination page={result} />}
             </>
           )}

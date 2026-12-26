@@ -13,8 +13,9 @@ test('from the search to a paid order, with a new account on the way', { tag: '@
   await page.getByRole('searchbox', { name: 'Search products' }).fill(word)
   await page.keyboard.press('Enter')
   await expect(page.getByText('3 products')).toBeVisible()
-  await page.getByRole('combobox', { name: 'Category' }).click()
-  await page.getByRole('option', { name: category }).click()
+  const choice = page.getByRole('group', { name: 'Category' })
+  await choice.getByRole('button', { name: category }).click()
+  await expect(choice.getByRole('button', { name: category })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByText('2 products')).toBeVisible()
   const more = page.getByRole('button', { name: 'More filters' })
   if (await more.isVisible()) await more.click()
@@ -331,7 +332,7 @@ test('an unpaid order can be canceled, and its products are for sale again', asy
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel the order' }).click()
   await expect(page.getByText('This order was canceled.')).toBeVisible()
   await expect(page.getByText('You canceled it before it was paid.')).toBeVisible()
-  await expect(page.getByRole('region', { name: 'History' })).toContainText('Canceled by you')
+  await expect(page.getByRole('region', { name: 'Progress' })).toContainText('Canceled by you')
   await expect(page.getByLabel('Card number')).toHaveCount(0)
 
   const order = await shop.orderOf(email)
@@ -351,7 +352,7 @@ test('an order that is too small for Stripe is cancelled, and its products are i
   await shop.setTotal(order.id, 20)
   await page.goto(`/orders/${order.id}`)
   await expect(page.getByText('This order is too small to be paid online, so we canceled it.')).toBeVisible()
-  await expect(page.getByRole('region', { name: 'History' })).toContainText('Canceled by the shop')
+  await expect(page.getByRole('region', { name: 'Progress' })).toContainText('Canceled by the shop')
   expect(await shop.orderOf(email)).toMatchObject({ status: 'cancelled', cancelReason: 'shop' })
   expect(await shop.stockOf(product.id)).toBe(10)
 
@@ -522,6 +523,34 @@ test('the number in the cart is the one that counts', async ({ page, shop }) => 
   await expect(field).toBeFocused()
   await expect(field).toHaveValue('5')
   await expect(page.getByRole('link', { name: 'Cart 5 items' })).toBeVisible()
+})
+
+test('twenty categories, also with long names, are one row that scrolls by itself on a phone', async ({ page, shop }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  const word = unique()
+  // The last one in the alphabet, so that it is far to the right.
+  const last = `Zz ${word} ${'with a very long name '.repeat(2)}`.trim()
+  for (const category of [...Array.from({ length: 19 }, (_, i) => `Shelf ${i} ${word}`), last]) await shop.product({ name: `Box ${unique()} ${word}`, category })
+  await page.goto('/')
+  const row = page.getByRole('group', { name: 'Category' })
+  const chosen = row.getByRole('button', { name: last })
+  await expect(chosen).toBeAttached()
+  const tops = await row.getByRole('button').evaluateAll((all) => all.map((one) => one.getBoundingClientRect().top))
+  expect(tops.length).toBeGreaterThan(20)
+  expect(new Set(tops).size, 'rows').toBe(1)
+  const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  expect(await overflow()).toBe(0)
+
+  // From a link: the chosen one is in view, although it is the last one, and the page has not moved.
+  await page.goto(`/?category=${encodeURIComponent(last)}`)
+  await expect(page.getByText('1 product', { exact: true })).toBeVisible()
+  await expect(chosen).toHaveAttribute('aria-pressed', 'true')
+  await expect(chosen).toBeInViewport({ ratio: 1 })
+  expect(await overflow()).toBe(0)
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+  await row.getByRole('button', { name: 'All', exact: true }).click()
+  await expect(page).toHaveURL('/')
+  await expect(row.getByRole('button', { name: 'All', exact: true })).toBeInViewport({ ratio: 1 })
 })
 
 test('a filter that comes back with the Back button can be seen on a phone', async ({ page }) => {

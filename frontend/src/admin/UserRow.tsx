@@ -1,7 +1,9 @@
 import type { AdminUserDTO } from '@webshop/shared'
+import { Ban, CircleCheck, ShieldCheck, User } from 'lucide-react'
 import { useUser } from '../api/queries.ts'
 import { formatDate } from '../lib/format.ts'
 import { Button } from '../ui/controls.tsx'
+import { Badge } from '../ui/toned.tsx'
 import { CELL, ROW } from './tableStyles.ts'
 import { changeBlock, changeRole, type Change } from './userChanges.ts'
 
@@ -13,8 +15,12 @@ export function UserRow({ user, onChange }: { user: AdminUserDTO; onChange: (cha
         <span className="font-medium">{user.name}</span>
         <span className="block text-muted">{user.email}</span>
       </td>
-      <td role="cell" className={CELL}>{user.role === 'admin' ? 'Admin' : 'Customer'}</td>
-      <td role="cell" className={`${CELL} max-md:text-right ${user.isBlocked ? 'font-medium text-danger' : 'text-muted'}`}>{user.isBlocked ? 'Blocked' : 'Active'}</td>
+      <td role="cell" className={CELL}>
+        {user.role === 'admin' ? <Badge look={{ tone: 'violet', icon: ShieldCheck }}>Admin</Badge> : <Badge look={{ tone: 'gray', icon: User }}>Customer</Badge>}
+      </td>
+      <td role="cell" className={`${CELL} max-md:text-right`}>
+        {user.isBlocked ? <Badge look={{ tone: 'red', icon: Ban }}>Blocked</Badge> : <Badge look={{ tone: 'green', icon: CircleCheck }}>Active</Badge>}
+      </td>
       <td role="cell" className={`${CELL} whitespace-nowrap text-muted max-md:col-span-2`}><span className="md:hidden">Since </span>{formatDate(user.createdAt)}</td>
       <td role="cell" className={`${CELL} max-md:col-span-2 max-md:mt-2`}>
         {/* Nobody can take the rights or the account away from themselves by accident. Another admin can do it. */}

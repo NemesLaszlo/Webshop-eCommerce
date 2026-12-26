@@ -1,23 +1,30 @@
-import { imageUrl, IMAGE_SIZES, type AddressDTO, type Currency, type ImageSize, type OrderStatus, type TotalsDTO } from '@webshop/shared'
+import { imageUrl, IMAGE_SIZES, type AddressDTO, type Currency, type ImageSize, type TotalsDTO } from '@webshop/shared'
 import { ImageOff, Search, Star } from 'lucide-react'
 import { useState } from 'react'
-import { countryName, STATUS_NAMES, useMoney } from '../lib/format.ts'
+import { countryName, useMoney } from '../lib/format.ts'
+import { categoryLook } from './categoryLook.ts'
 import { FIELD } from './styles.ts'
+import { TONES, type Look } from './tones.ts'
+
+const NO_PICTURE: Look = { tone: 'gray', icon: ImageOff }
 
 /** A picture of a product, in a square. Its name stands next to it, so it needs no description of its own. */
-export function ProductImage({ imageId, size = 'small', alt = '', isFirst = false, className = '' }: {
+export function ProductImage({ imageId, size = 'small', alt = '', category, isFirst = false, className = '' }: {
   imageId: string | null
+  /** What stands there without a picture: the icon of this category. */
+  category?: string
   size?: ImageSize
   alt?: string
   /** In view when the page opens, so it is not loaded late. */
   isFirst?: boolean
   className?: string
 }) {
+  const { tone, icon: Icon } = category === undefined ? NO_PICTURE : categoryLook(category)
   return (
-    <div className={`flex aspect-square items-center justify-center overflow-hidden bg-sunken text-muted ${className}`}>
+    <div className={`flex aspect-square items-center justify-center overflow-hidden ${imageId ? 'bg-sunken' : TONES[tone]} ${className}`}>
       {imageId
         ? <img src={imageUrl(imageId, size)} alt={alt} width={IMAGE_SIZES[size]} height={IMAGE_SIZES[size]} loading={isFirst ? 'eager' : 'lazy'} className="size-full object-cover" />
-        : <ImageOff aria-hidden className="size-1/4 max-w-12" strokeWidth={1.25} />}
+        : <Icon aria-hidden className="size-1/4 max-w-12" strokeWidth={1.25} />}
     </div>
   )
 }
@@ -32,14 +39,6 @@ export function Rating({ value, count }: { value: number | null; count?: number 
   )
 }
 
-const BADGES: Record<OrderStatus, string> = {
-  pendingPayment: 'border-warning text-warning', paid: 'border-accent bg-accent text-on-accent', shipped: 'border-accent text-accent', delivered: 'border-line text-ink',
-  cancelled: 'border-line text-muted', refunded: 'border-line text-muted',
-}
-export const StatusBadge = ({ status }: { status: OrderStatus }) => (
-  <span className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ${BADGES[status]}`}>{STATUS_NAMES[status]}</span>
-)
-
 export function Totals({ totals, taxPercent, refunded = 0, currency }: {
   totals: TotalsDTO
   taxPercent: number
@@ -52,10 +51,10 @@ export function Totals({ totals, taxPercent, refunded = 0, currency }: {
   return (
     <dl className="space-y-1.5 text-sm tabular-nums">
       <div className={row}><dt>Items</dt><dd>{money(totals.items)}</dd></div>
-      <div className={row}><dt>Shipping</dt><dd>{totals.shipping ? money(totals.shipping) : 'Free'}</dd></div>
-      <div className={`${row} border-t border-line pt-2 text-base font-semibold`}><dt>Total</dt><dd>{money(totals.total)}</dd></div>
+      <div className={row}><dt>Shipping</dt><dd>{totals.shipping ? money(totals.shipping) : <span className="font-medium text-green">Free</span>}</dd></div>
+      <div className={`${row} border-t border-line pt-2.5 font-heading text-lg font-bold`}><dt>Total</dt><dd>{money(totals.total)}</dd></div>
       <div className={`${row} text-muted`}><dt>Including tax ({taxPercent}%)</dt><dd>{money(totals.tax)}</dd></div>
-      {refunded > 0 && <div className={row}><dt>Refunded</dt><dd>−{money(refunded)}</dd></div>}
+      {refunded > 0 && <div className={`${row} font-medium text-red`}><dt>Refunded</dt><dd>−{money(refunded)}</dd></div>}
     </dl>
   )
 }

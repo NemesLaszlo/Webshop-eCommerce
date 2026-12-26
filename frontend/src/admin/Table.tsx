@@ -14,7 +14,7 @@ export function Table({ label, columns, children }: { label: string; columns: Co
         <thead role="rowgroup" className="max-md:sr-only">
           <tr role="row">
             {columns.map(({ title, isNumber }) => (
-              <th key={title} role="columnheader" scope="col" className={`px-4 py-2.5 font-medium whitespace-nowrap text-muted ${isNumber ? 'text-right' : 'text-left'}`}>{title}</th>
+              <th key={title} role="columnheader" scope="col" className={`bg-sunken/70 px-4 py-2.5 font-medium whitespace-nowrap text-muted ${isNumber ? 'text-right' : 'text-left'}`}>{title}</th>
             ))}
           </tr>
         </thead>

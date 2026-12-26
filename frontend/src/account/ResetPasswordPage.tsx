@@ -1,4 +1,5 @@
 import { resetPasswordDTO } from '@webshop/shared'
+import { KeyRound } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { focusMain } from '../lib/focus.ts'
@@ -25,7 +26,7 @@ export function Component() {
   }, [token])
 
   return (
-    <AuthPage title="Set a new password">
+    <AuthPage title="Set a new password" icon={KeyRound}>
       {!token
         ? <NewLink text="Open the link from the email again, or ask for a new one." />
         // The form has no place for this error.

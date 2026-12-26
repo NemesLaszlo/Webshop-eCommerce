@@ -1,15 +1,21 @@
-import type { AdminOrderDTO, Currency, RefundDTO } from '@webshop/shared'
-import { CircleAlert, ExternalLink } from 'lucide-react'
+import type { AdminOrderDTO, Currency, RefundDTO, RefundStatus } from '@webshop/shared'
+import { CircleAlert, CircleCheck, Clock, CreditCard, ExternalLink } from 'lucide-react'
 import { useConfig } from '../api/queries.ts'
 import { formatDateTime, REFUND_NAMES, useMoney } from '../lib/format.ts'
 import { Section } from '../ui/page.tsx'
 import { LINK } from '../ui/styles.ts'
+import { Badge } from '../ui/toned.tsx'
+import type { Look } from '../ui/tones.ts'
+
+const REFUND_LOOKS: Record<RefundStatus, Look> = {
+  pending: { tone: 'amber', icon: Clock }, succeeded: { tone: 'green', icon: CircleCheck }, failed: { tone: 'red', icon: CircleAlert },
+}
 
 /** The payment at Stripe and every refund of it. */
 export function OrderPayment({ order }: { order: AdminOrderDTO }) {
   const money = useMoney(order.currency)
   return (
-    <Section title="Payment">
+    <Section title="Payment" icon={CreditCard}>
       <div className="space-y-2 text-sm">
         {order.paymentIntentId ? <StripeLink paymentIntentId={order.paymentIntentId} /> : <p className="text-muted">There is no payment at Stripe for this order.</p>}
         {order.isPaymentProcessing && <p>The bank is still working on this payment.</p>}
@@ -17,7 +23,7 @@ export function OrderPayment({ order }: { order: AdminOrderDTO }) {
       </div>
       {order.refunds.length > 0 && (
         <>
-          <h3 className="mt-5 mb-2 text-sm font-semibold">Refunds</h3>
+          <h3 className="mt-5 mb-2 font-heading font-bold">Refunds</h3>
           {/* Not in the entry that failed: a later refund may have paid it by now. */}
           {order.moneyBack.owed > 0 && <p className="mb-3 text-sm font-medium text-danger">The customer is still owed {money(order.moneyBack.owed)}. Start a new refund.</p>}
           <ul className="space-y-2">
@@ -44,9 +50,9 @@ function Refund({ refund, currency }: { refund: RefundDTO; currency: Currency })
   const isFailed = refund.status === 'failed'
   return (
     <li className={`rounded-md border px-3 py-2.5 text-sm ${isFailed ? 'border-danger' : 'border-line'}`}>
-      <div className="flex flex-wrap justify-between gap-x-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-4">
         <p className="font-medium tabular-nums">{money(refund.amount)}</p>
-        <p className={isFailed ? 'flex items-center gap-1.5 font-medium text-danger' : ''}>{isFailed && <CircleAlert size={16} aria-hidden />}{REFUND_NAMES[refund.status]}</p>
+        <Badge look={REFUND_LOOKS[refund.status]}>{REFUND_NAMES[refund.status]}</Badge>
       </div>
       <p className="mt-0.5 text-muted [overflow-wrap:anywhere]">{formatDateTime(refund.createdAt)}. {refund.reason}</p>
       {isFailed && (

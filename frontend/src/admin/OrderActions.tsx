@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { api, type AdminOrderDTO, type RefundOrderDTO, type RefundStatus, type ShipOrderDTO } from '@webshop/shared'
+import { PackageCheck, Truck, Undo2 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { call, hasCode } from '../api/client.ts'
 import { keepAnswer, read, useRefresh } from '../api/queries.ts'
@@ -68,13 +69,13 @@ export function OrderActions({ order }: { order: AdminOrderDTO }) {
   return (
     <>
       <div ref={resultPlace} tabIndex={-1} className="outline-none">
-        {shown && <div className="mb-4">{shown.isError ? <ErrorNote>{shown.text}</ErrorNote> : <Note>{shown.text}</Note>}</div>}
+        {shown && <div className="mb-4">{shown.isError ? <ErrorNote>{shown.text}</ErrorNote> : <Note isSuccess>{shown.text}</Note>}</div>}
       </div>
       {(order.isToBeShipped || order.status === 'shipped' || canRefund(order)) && (
         <div className="mb-6 flex flex-wrap gap-2">
-          {order.isToBeShipped && <Button look="primary" onClick={() => setOpen('ship')}>Mark as shipped</Button>}
-          {order.status === 'shipped' && <Button look="primary" onClick={() => setOpen('deliver')}>Mark as delivered</Button>}
-          {canRefund(order) && <Button onClick={openRefund}>Refund</Button>}
+          {order.isToBeShipped && <Button look="primary" onClick={() => setOpen('ship')}><Truck size={17} aria-hidden />Mark as shipped</Button>}
+          {order.status === 'shipped' && <Button look="primary" onClick={() => setOpen('deliver')}><PackageCheck size={17} aria-hidden />Mark as delivered</Button>}
+          {canRefund(order) && <Button onClick={openRefund}><Undo2 size={17} aria-hidden />Refund</Button>}
         </div>
       )}
       {open === 'ship' && <ShipDialog onShip={ship} onClose={() => setOpen(undefined)} />}

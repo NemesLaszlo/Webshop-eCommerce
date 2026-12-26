@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@webshop/shared'
+import { Plus } from 'lucide-react'
 import { readPage } from '../api/queries.ts'
 import { readSearch } from '../lib/address.ts'
 import { useFilters } from '../lib/useFilters.ts'
@@ -23,7 +24,7 @@ export function Component() {
   const products = useQuery(readPage(api.admin.products, { query: { page, pageSize: 20, search, isActive, ...(isLowStock && { lowStock: 'true' }) } }))
   return (
     <>
-      <PageHeading title="Products"><ButtonLink look="primary" to="/admin/products/new">Add product</ButtonLink></PageHeading>
+      <PageHeading title="Products"><ButtonLink look="primary" to="/admin/products/new"><Plus size={17} aria-hidden />Add product</ButtonLink></PageHeading>
       <div className="mb-5 flex flex-wrap items-center gap-x-5 gap-y-3">
         <SearchForm label="Name, brand or category" value={search} onSearch={(text) => set({ search: text })} className="min-w-0 flex-[1_1_16rem]" />
         <Select label="Status" isLabelHidden value={isActive ?? ''} options={STATES} onChange={(value) => set({ isActive: value })} className="flex-[1_1_12rem] sm:max-w-56" />

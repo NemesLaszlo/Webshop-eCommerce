@@ -1,4 +1,5 @@
 import { api, loginDTO } from '@webshop/shared'
+import { LogIn } from 'lucide-react'
 import { Navigate, useLocation, useSearchParams } from 'react-router'
 import { call } from '../api/client.ts'
 import { useSessionActions, useUser } from '../api/queries.ts'
@@ -22,7 +23,7 @@ export function Component() {
   // Also the way on after signing in.
   if (useUser()) return <Navigate to={readNextPage(params)} replace />
   return (
-    <AuthPage title="Sign in" below={<>New here? <TextLink to={withNext('/register', params)} replace>Create an account</TextLink></>}>
+    <AuthPage title="Sign in" icon={LogIn} below={<>New here? <TextLink to={withNext('/register', params)} replace>Create an account</TextLink></>}>
       <form noValidate onSubmit={form.submit} className="space-y-4">
         {payment
           ? <Note>{PAYMENT_NOTES[payment]}</Note>

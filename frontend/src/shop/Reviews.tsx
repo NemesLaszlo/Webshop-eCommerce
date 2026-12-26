@@ -20,7 +20,7 @@ export function Reviews({ productId }: { productId: string }) {
 
   return (
     <section aria-labelledby="reviews" className="mt-12 border-t border-line pt-8 *:max-w-2xl">
-      <h2 id="reviews" ref={start} tabIndex={-1} className="scroll-mt-4 text-lg font-semibold outline-none">Reviews</h2>
+      <h2 id="reviews" ref={start} tabIndex={-1} className="scroll-mt-4 font-heading text-2xl font-bold outline-none">Reviews</h2>
       {own.data?.canReview
         ? <OwnReview productId={productId} review={own.data.review} />
         : user && own.isError && !own.data

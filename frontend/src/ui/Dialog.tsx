@@ -1,6 +1,7 @@
 import { X } from 'lucide-react'
 import { createContext, use, useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { Button, IconButton } from './controls.tsx'
+import { HEADING } from './styles.ts'
 
 const Close = createContext(() => {})
 
@@ -35,7 +36,7 @@ export function Dialog({ title, isBusy = false, onClose, children }: {
       className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto overscroll-contain rounded-lg bg-surface text-ink outline-none backdrop:bg-black/50"
     >
       <div className="flex items-start gap-3 px-5 pt-4">
-        <h2 id={titleId} className="min-w-0 flex-1 py-1.5 text-lg font-semibold">{title}</h2>
+        <h2 id={titleId} className={`${HEADING} min-w-0 flex-1 py-1.5`}>{title}</h2>
         <IconButton icon={X} label="Close" onClick={close} />
       </div>
       <div className="px-5 pt-3 pb-5"><Close value={close}>{children}</Close></div>
