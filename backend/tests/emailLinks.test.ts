@@ -3,7 +3,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { api } from '@webshop/shared'
-import { ObjectId } from 'mongodb'
+import { ObjectId, type CommandStartedEvent } from 'mongodb'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { blockDemoAccounts, DEMO_PASSWORD } from '../src/accounts/demoAccounts.ts'
 import { hashPassword } from '../src/accounts/password.ts'
@@ -66,16 +66,21 @@ const beforeUse = (work: () => Promise<unknown>) => {
 }
 const accountsWith = (email: string) => shop.database.users.countDocuments({ email })
 
-/** What the database did meanwhile, in its order: `insert mails`, for example. */
+/** What the shop asked the database for meanwhile, in its order: `insert mails`, for example. The profiler of MongoDB can leave something out under load. */
 const watchDatabase = async (work: () => Promise<unknown>): Promise<string[]> => {
   const { db } = shop.database
-  const profile = db.collection<{ op: string; ns: string; command: object }>('system.profile')
-  await profile.drop()
-  await db.command({ profile: 2 })
-  await work()
-  await db.command({ profile: 0 })
-  const entries = await profile.find({ ns: { $not: /system\.profile/ } }).sort({ $natural: 1 }).toArray()
-  return entries.map(({ op, ns, command }) => `${op === 'command' ? Object.keys(command)[0] : op} ${ns.split('.').slice(1).join('.')}`)
+  const commands: string[] = []
+  const note = ({ databaseName, commandName, command }: CommandStartedEvent) => {
+    // The first field of a command names it, and the collection.
+    if (databaseName === db.databaseName) commands.push(`${commandName} ${String(command[commandName])}`)
+  }
+  db.client.on('commandStarted', note)
+  try {
+    await work()
+  } finally {
+    db.client.off('commandStarted', note)
+  }
+  return commands
 }
 
 describe('a new customer', () => {

@@ -86,6 +86,8 @@ export class TestShop {
     const stripe = new StripeStandIn()
     const mongoUri = new URL(inject('mongoUri'))
     mongoUri.pathname = `/test-${crypto.randomUUID()}`
+    // For tests that look at what the shop asks the database.
+    mongoUri.searchParams.set('monitorCommands', 'true')
     const folder = await mkdtemp(join(tmpdir(), 'webshop-files-'))
     const config = readConfig({
       NODE_ENV: 'test', LOG_LEVEL: 'silent', MONGODB_URI: mongoUri.href, STRIPE_API_URL: await stripe.start(),
