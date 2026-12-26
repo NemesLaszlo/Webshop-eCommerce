@@ -25,7 +25,7 @@ If no folder is given, use the plan this conversation approved; if there is none
 ### Phase 1: Preparation
 
 1. Take the Tasks table in order. The plan names the agent of each: `clean-code-architect` for the server,
-   `shared`, tests and docs, `frontend-developer` for `frontend`, `devops-automator` for Docker and the workflows.
+   `shared`, their tests and docs, `frontend-developer` for `frontend` and `tests/e2e`, `devops-automator` for Docker and the workflows.
 2. Show the task table (task, agent, files, proven by, status) and ask the owner to confirm before the first task.
 3. Set the plan's `status: in-progress`.
 
