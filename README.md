@@ -12,6 +12,10 @@ Express and MongoDB.
 
 What it does not do is in [Limits](docs/architecture.md#limits), for example orders without an account, or tax for several countries.
 
+![The catalog of the shop](docs/images/catalog.webp)
+
+More pictures are in the [guide](docs/guide.md).
+
 ## Try it
 
 You need [Docker](https://docs.docker.com/get-docker/) and a free [Stripe](https://dashboard.stripe.com/register) account in test mode.
@@ -44,6 +48,7 @@ CVC. The emails of the shop arrive at <http://localhost:8026>.
 
 | Page | For |
 |---|---|
+| [Using the shop](docs/guide.md) | what customers and admins can do, with pictures |
 | [Architecture](docs/architecture.md) | how the parts work together, where to change what, decisions and limits |
 | [Payments](docs/payments.md) | the way of a payment, what happens when something fails, setting up Stripe |
 | [Running the shop](docs/deployment.md) | a server of your own, all settings, updates, backup |
