@@ -1,9 +1,11 @@
+import { readFile } from 'node:fs/promises'
 import AxeBuilder from '@axe-core/playwright'
 import type { Locator, Page } from '@playwright/test'
-import { api, type AdminPaymentDTO } from '@webshop/shared'
+import { api, type AdminPaymentDTO, type ImageDTO } from '@webshop/shared'
+import { PICTURE } from './support/app.ts'
 import { ADDRESS, call, PASSWORD, payOrder, placeOrder, placePaidOrder, unique } from './support/shop.ts'
 import { CARDS } from './support/stripe.ts'
-import { askForLink, expect, fillCart, finishAccount, holdBack, linkTo, menu, signUp, signUpAdmin, test } from './support/test.ts'
+import { askForLink, changeSettings, expect, fillCart, finishAccount, holdBack, linkTo, menu, signUp, signUpAdmin, test } from './support/test.ts'
 
 /** A page, with something that is there only when all of it has arrived, and what has to be opened first. */
 interface View { path: string; ready: (page: Page) => Locator; open?: (page: Page) => Promise<void> }
@@ -228,6 +230,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
         { path: '/admin/products/new', ready: heading('Add product') },
         { path: `/admin/products/${product.id}`, ready: (on) => on.getByRole('textbox', { name: 'Name' }) },
         { path: '/admin/users', ready: heading('Users') },
+      ])
+
+      const { id } = await (await page.request.post('/api/admin/images', { data: await readFile(PICTURE), headers: { 'content-type': 'image/jpeg' } })).json() as ImageDTO
+      const full = await shop.product({ imageIds: [id], stock: 0 })
+      await changeSettings(page, { picturesPerProduct: 1, lowStock: 0 })
+      await check(page, [
+        { path: '/admin', ready: heading('Sold-out products') },
+        { path: `/admin/products/${full.id}`, ready: (on) => on.getByText('To add another, remove one first.') },
       ])
     })
   })

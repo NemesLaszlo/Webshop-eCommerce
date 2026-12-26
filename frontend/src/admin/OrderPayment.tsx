@@ -2,11 +2,9 @@ import { api, type AdminOrderDTO, type Currency, type RefundDTO, type RefundStat
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { CircleAlert, Clock, CreditCard } from 'lucide-react'
 import { useState } from 'react'
-import { call } from '../api/client.ts'
 import { read, useConfig } from '../api/queries.ts'
 import { formatDateTime, REFUND_NAMES, useMoney } from '../lib/format.ts'
 import { paidWithText } from '../lib/paidWith.ts'
-import { reword, TOO_MANY_PAYMENT_CALLS } from '../lib/serverErrors.ts'
 import { Button, ErrorNote, OutsideLink } from '../ui/controls.tsx'
 import { Loading, Section } from '../ui/page.tsx'
 import { whenOld } from '../ui/styles.ts'
@@ -27,7 +25,6 @@ export function OrderPayment({ order }: { order: AdminOrderDTO }) {
     ...read(api.admin.orderPayment, request),
     // Whatever changes the payment, such as a refund, is also an event of the order. Then it is read again.
     queryKey: [api.admin.orderPayment.path, request, order.events.length],
-    queryFn: ({ signal }) => call(api.admin.orderPayment, request, signal).catch(reword({ 'generic.too_many_requests': TOO_MANY_PAYMENT_CALLS })),
     placeholderData: keepPreviousData,
     // Read each time the page is opened, but not each time its window gets the focus: that would be up to three requests to Stripe.
     staleTime: 0,

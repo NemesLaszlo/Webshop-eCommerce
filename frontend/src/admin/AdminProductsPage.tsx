@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@webshop/shared'
 import { Plus } from 'lucide-react'
-import { readPage } from '../api/queries.ts'
+import { readPage, useConfig } from '../api/queries.ts'
 import { readSearch } from '../lib/address.ts'
 import { useFilters } from '../lib/useFilters.ts'
 import { ButtonLink } from '../ui/controls.tsx'
@@ -11,6 +11,7 @@ import { Select, type SelectOption } from '../ui/Select.tsx'
 import { SearchForm } from '../ui/shopParts.tsx'
 import { BUTTON_ICON } from '../ui/styles.ts'
 import { Listing } from './Listing.tsx'
+import { lowStockWords } from './lowStockWords.ts'
 import { ProductRow } from './ProductRow.tsx'
 import { Table } from './Table.tsx'
 
@@ -18,6 +19,7 @@ const STATES: SelectOption<'' | 'true' | 'false'>[] = [{ value: '', label: 'Acti
 const COLUMNS = [{ title: 'Product' }, { title: 'Status' }, { title: 'In stock', isNumber: true }, { title: 'Price', isNumber: true }]
 
 export function Component() {
+  const { lowStock } = useConfig()
   const { get, page, set } = useFilters()
   const search = readSearch(get)
   const isLowStock = get('lowStock') === 'true'
@@ -29,7 +31,7 @@ export function Component() {
       <div className="mb-5 flex flex-wrap items-center gap-x-5 gap-y-3">
         <SearchForm label="Name, brand or category" value={search} onSearch={(text) => set({ search: text })} className="min-w-0 flex-[1_1_16rem]" />
         <Select label="Status" isLabelHidden value={isActive ?? ''} options={STATES} onChange={(value) => set({ isActive: value })} className="flex-[1_1_12rem] sm:max-w-56" />
-        <Checkbox label="Only low stock" value={isLowStock} onChange={(isOn) => set({ lowStock: isOn ? 'true' : '' })} />
+        <Checkbox label={lowStockWords(lowStock).only} value={isLowStock} onChange={(isOn) => set({ lowStock: isOn ? 'true' : '' })} />
       </div>
       <Listing
         query={products} one="product" isFiltered={Boolean(search || isActive || isLowStock)}

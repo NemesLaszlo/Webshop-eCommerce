@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto'
 import { test as base, expect, type BrowserContext, type Locator, type Page } from '@playwright/test'
-import { api, type CartItemDTO } from '@webshop/shared'
+import { api, type CartItemDTO, type ShopConfigDTO } from '@webshop/shared'
 import { CONTROL_URL, SHOP_URL } from './settings.ts'
 import { ADDRESS, call, PASSWORD, Shop, unique } from './shop.ts'
 import { routeStripe } from './stripe.ts'
@@ -129,6 +129,13 @@ export async function signIn(page: Page, email: string, password = PASSWORD): Pr
   await page.getByLabel('Password', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Sign in' }).click()
 }
+
+/** The shop as it is with other settings, from the next page on. */
+export const changeSettings = (page: Page, settings: Partial<ShopConfigDTO>) =>
+  page.route('**/api/config', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...await response.json() as ShopConfigDTO, ...settings } })
+  })
 
 /** The server gets the next order, but the browser never hears of it. */
 export const loseNextOrder = (page: Page) =>

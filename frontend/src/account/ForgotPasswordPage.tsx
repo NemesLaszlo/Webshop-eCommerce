@@ -1,12 +1,14 @@
-import { api, requestPasswordResetDTO } from '@webshop/shared'
+import { api, requestPasswordResetDTO, toDurationText } from '@webshop/shared'
 import { useState } from 'react'
 import { call } from '../api/client.ts'
+import { useConfig } from '../api/queries.ts'
 import { useForm } from '../lib/useForm.ts'
 import { Button, ErrorNote, TextLink } from '../ui/controls.tsx'
 import { TextField } from '../ui/fields.tsx'
 import { AuthPage } from './AuthPage.tsx'
 
 export function Component() {
+  const { resetLinkMinutes } = useConfig()
   const [sentTo, setSentTo] = useState('')
   const form = useForm(requestPasswordResetDTO, { email: '' }, async (body) => {
     await call(api.account.requestPasswordReset, { body })
@@ -21,7 +23,8 @@ export function Component() {
         <Button type="submit" look="primary" className="w-full" isBusy={form.isBusy}>Send link</Button>
         {/* The same words whether there is an account or not, or anybody could find out who shops here. */}
         <p role="status" className="text-sm [overflow-wrap:anywhere] empty:hidden">
-          {sentTo && !form.isBusy && !form.error && `If there is an account for ${sentTo}, the link is on its way. It works for one hour. Look in the spam folder too.`}
+          {sentTo && !form.isBusy && !form.error &&
+            `If there is an account for ${sentTo}, the link is on its way. It works for ${toDurationText(resetLinkMinutes)}. Look in the spam folder too.`}
         </p>
       </form>
     </AuthPage>

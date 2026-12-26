@@ -100,7 +100,7 @@ way it was paid. Refunds that are made in the Stripe Dashboard appear here too.
 
 ![A product with its pictures and its stock](images/admin-product.webp)
 
-- Up to eight pictures, which can be moved and removed. The first one is shown in the lists.
+- Up to eight pictures by default, which can be moved and removed. The first one is shown in the lists.
 - The stock is changed by adding and taking away, so that an order that arrives in the same moment is not lost.
 - A product cannot be deleted, because orders refer to it. Set it to inactive, and customers do not see it any more.
 - When two admins edit the same product, the second one is told and nothing is overwritten.

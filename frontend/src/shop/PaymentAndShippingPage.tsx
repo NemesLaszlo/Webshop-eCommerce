@@ -1,3 +1,4 @@
+import { toDurationText } from '@webshop/shared'
 import { CreditCard, Lock, Percent, Truck, Undo2 } from 'lucide-react'
 import { useConfig } from '../api/queries.ts'
 import { listCountries, useShippingCost } from '../lib/format.ts'
@@ -18,7 +19,7 @@ export function Component() {
             payment arrives.
           </p>
           <p>
-            We hold the products for {reservationMinutes} minutes after you order. Until then, you can pay or cancel from &quot;Your orders&quot;. If you have not paid by then, we
+            We hold the products for {toDurationText(reservationMinutes)} after you order. Until then, you can pay or cancel from &quot;Your orders&quot;. If you have not paid by then, we
             cancel the order and email you, and you are not charged. Starting a new order also cancels an unpaid one.
           </p>
         </Section>

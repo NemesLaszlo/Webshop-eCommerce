@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, hasCode, uploadImage } from '../api/client.ts'
 import { followSession, useConfig } from '../api/queries.ts'
+import { notReadableText, tooManyText } from './pictureTexts.ts'
 
 export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 
@@ -17,8 +18,7 @@ interface Upload {
 
 /** Uploads pictures one after the other. They stand in the order in which they were chosen, also one that needs a second try. `value` are the ids that are there. */
 export function useUploads(value: string[], onChange: (value: string[]) => void) {
-  const { pictureMaxMb, picturesPerProduct } = useConfig()
-  const tooMany = `A product can have ${picturesPerProduct} pictures. Remove one first.`
+  const { pictureMaxMb, pictureMaxMegapixels, picturesPerProduct } = useConfig()
   const [uploads, setUploads] = useState<Upload[]>([])
   const queue = useRef<Upload[]>([])
   const isRunning = useRef(false)
@@ -51,7 +51,9 @@ export function useUploads(value: string[], onChange: (value: string[]) => void)
       } catch (error) {
         followSession(error)
         change(upload.key, {
-          state: 'failed', error: error instanceof ApiError ? error.message : 'This did not work.', canRetry: !hasCode(error, 'image.not_readable', 'image.too_large'),
+          state: 'failed',
+          error: hasCode(error, 'image.not_readable') ? notReadableText(pictureMaxMegapixels) : error instanceof ApiError ? error.message : 'This did not work.',
+          canRetry: !hasCode(error, 'image.not_readable', 'image.too_large'),
         })
       }
     }
@@ -62,10 +64,12 @@ export function useUploads(value: string[], onChange: (value: string[]) => void)
     void run()
   }
 
-  const countFree = () => picturesPerProduct - value.length - uploads.filter(({ state }) => state !== 'failed').length
+  /** With those that are on their way. */
+  const taken = value.length + uploads.filter(({ state }) => state !== 'failed').length
+  const tooMany = tooManyText(picturesPerProduct, taken)
 
   const add = (files: File[]) => {
-    let free = countFree()
+    let free = picturesPerProduct - taken
     const added = files.map((file): Upload => {
       const error = !IMAGE_TYPES.includes(file.type) ? 'Only JPEG, PNG and WebP can be used.'
         : file.size > pictureMaxMb * 1024 * 1024 ? `Larger than ${pictureMaxMb} MB.`
@@ -77,7 +81,7 @@ export function useUploads(value: string[], onChange: (value: string[]) => void)
     start(added.filter(({ state }) => state === 'waiting'))
   }
   const retry = (upload: Upload) => {
-    if (countFree() <= 0) return change(upload.key, { error: tooMany })
+    if (taken >= picturesPerProduct) return change(upload.key, { error: tooMany })
     change(upload.key, { state: 'waiting' })
     start([upload])
   }
