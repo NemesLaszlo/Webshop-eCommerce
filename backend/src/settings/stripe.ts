@@ -6,7 +6,7 @@ const MIN_WEBHOOK_SECRET = 24
 
 /** One of the values from Stripe. Without them, nobody could pay. */
 const fromStripe = (start: RegExp, message: string) => z.string(message).regex(start, message)
-const isLive = (key: string): boolean => key.includes('_live_')
+export const isLive = (key: string): boolean => key.includes('_live_')
 
 export const stripeSettings = z.object({
   STRIPE_SECRET_KEY: fromStripe(/^(sk|rk|rkcs)_/, 'It is needed, and starts with sk_ or rk_.'),

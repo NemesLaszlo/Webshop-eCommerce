@@ -83,7 +83,7 @@ it('are blocked by the server before it opens', { timeout: 30_000 }, async () =>
       messages.push((JSON.parse(line) as { msg: string }).msg)
       if (line.includes('The shop is open')) break
     }
-    expect(messages).toEqual([expect.stringContaining('Accounts with the password of the demo were blocked'), 'The shop is open'])
+    expect(messages).toEqual([expect.stringContaining('Emails go to 127.0.0.1'), expect.stringContaining('Accounts with the password of the demo were blocked'), 'The shop is open'])
     expect(await isBlocked(admin.email)).toBe(true)
   } finally {
     // One that has ended already never reports it again.

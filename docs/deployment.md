@@ -93,15 +93,13 @@ docker compose up -d --wait
 docker compose exec shop node backend/dist/cli.js test-email you@example.com
 ```
 
-It also tells when the server took the email without asking for the password. That often means a wrong server or port.
-
 | Name | Default | What |
 |---|---|---|
 | `SMTP_HOST` | `localhost`, in Compose `mailbox`: the test mailbox | the name of the mail server, without a port. In the test mailbox, nobody gets an email |
 | `SMTP_PORT` | `587`, with `tls` `465`, with `none` `25`, for the test mailbox `1025` | set it only when your provider names another one |
 | `SMTP_SECURITY` | `starttls`, for port 465 `tls`, for the test mailbox `none` | how the connection is encrypted. `starttls` begins without encryption and switches it on, and sends nothing when the server cannot. `tls` is encrypted from the start; providers also call it SSL. `none` is never encrypted, and is refused together with a password |
 | `SMTP_USER`, `SMTP_PASSWORD` | none | both or neither. Some providers want a password that is only for programs |
-| `SMTP_TIMEOUT` | `30s` | how long the server may take to answer, from `5s` to `5m`. An email that fails is tried again later |
+| `SMTP_TIMEOUT` | `30s` | how long the server may take to answer, from `5s` to `5m`. An email that fails is tried again later. When emails arrive twice, the server needs more than a minute to take one: raise it, for example to `3m` |
 | `MAIL_FROM` | `Webshop <shop@example.com>` | the sender of all emails: an address, or a name and an address. Most providers refuse an address that is not yours |
 
 - **Copy the password as it is**, in single quotes. Then `#`, `$`, `%` and `\` need no special care. When it has a single quote in it, put it in double
@@ -109,6 +107,7 @@ It also tells when the server took the email without asking for the password. Th
 - The server needs a certificate that is valid for the name in `SMTP_HOST`. When it comes from an authority of your own, for example in a company, tell Node.js
   about it: `NODE_EXTRA_CA_CERTS=/path/to/authority.pem`. In Docker, the file has to be in the container, so mount it as a volume.
 - `localhost`, `127.0.0.1`, `::1` and `mailbox` count as a test mailbox. For a real mail server on the same computer, set `SMTP_PORT` and `SMTP_SECURITY` too.
+  A shop that looks real, with a public address, live keys or `SMTP_USER`, writes a warning to its log when it starts with one of these names.
 
 ### Server
 
@@ -152,8 +151,8 @@ Orders keep the fee, the tax and the end of their reservation they were made wit
 | Name | Default | What |
 |---|---|---|
 | `PICTURE_MAX_MB` | `8` | the largest file that admins can upload, from 1 to 50 MB |
-| `PICTURE_MAX_MEGAPIXELS` | `50` | the largest picture, from 1 to 100 million pixels. A PNG of 100 megapixels can take 600 MB of memory while the shop makes it smaller |
-| `PICTURES_PER_PRODUCT` | `8` | from 1 to 30. A product that has more from before can keep them, but gets no new ones |
+| `PICTURE_MAX_MEGAPIXELS` | `50` | the largest picture, from 1 to 100 million pixels. More needs more memory: with a PNG of 100 megapixels, we measured up to 570 MB while the shop makes it smaller |
+| `PICTURES_PER_PRODUCT` | `8` | from 1 to 30. A product that has more from before can keep or swap them, up to the number it has |
 
 A proxy in front of the shop can refuse large files itself. Caddy does not. nginx stops at 1 MB, so raise `client_max_body_size` there to at least `PICTURE_MAX_MB`.
 
@@ -172,8 +171,8 @@ A link that is sent already keeps the end it had.
 ### Limits
 
 `10/15m` means ten times in 15 minutes. The defaults fit most shops. Raise those for one network when many customers share one, such as a school or a
-company. The limits protect accounts against guessing and mailboxes against flooding, so most of them allow at most 100 times, in `15m` to `24h`. `LIMIT_ORDER` and
-`LIMIT_PAYMENT` only save work, so they can be higher, and their time can be as short as `1m`.
+company; only `LIMIT_LOGIN_ADDRESS` is at its highest already. The limits protect accounts against guessing and mailboxes against flooding, so most of them allow
+at most 100 times, in `15m` to `24h`. `LIMIT_ORDER` and `LIMIT_PAYMENT` only save work, so they can be higher, and their time can be as short as `1m`.
 
 | Name | Default | At most | What it counts |
 |---|---|---|---|
