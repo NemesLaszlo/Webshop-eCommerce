@@ -18,7 +18,10 @@ import type { ShopSettings } from '../settings/shop.ts'
 import type { PolicyService } from '../shop/policy.service.ts'
 import type { RateLimiter } from '../shop/rateLimiter.ts'
 import { toAdminOrderSummaryDTO, toOrderSummaryDTO } from './order.mapper.ts'
-import { addEvent, HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_TO_BE_SHIPPED, isToBeShipped, type OrderStore } from './order.store.ts'
+import {
+  addEvent, HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_TO_BE_SHIPPED, HAS_WITHDRAWAL_TO_PAY_BACK, isToBeShipped, type OrderStore,
+} from './order.store.ts'
+import { keepsMoney } from './orderMoney.ts'
 import type { PaymentService } from './payment.service.ts'
 
 const FIRST_NUMBER = 100_000
@@ -109,7 +112,7 @@ export class OrderService {
   query(input: QueryAdminOrdersDTO): Promise<PageDTO<AdminOrderSummaryDTO>> {
     const conditions: Filter<OrderDocument>[] = []
     if (input.status) conditions.push({ status: input.status })
-    if (input.needsAttention) conditions.push({ $or: [HAS_OPEN_DISPUTE, HAS_OWED_REFUND] })
+    if (input.needsAttention) conditions.push({ $or: [HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_WITHDRAWAL_TO_PAY_BACK] })
     if (input.toShip) conditions.push(HAS_TO_BE_SHIPPED)
     if (input.search) {
       const text = containsText(input.search)
@@ -133,7 +136,8 @@ export class OrderService {
     return this.store.change(orderId, async (order, session) => {
       if (order.status !== 'paid') throw Errors.orderWrongStatus()
       if (order.isRestocked) throw Errors.orderWrongStatus('The goods of this order are back in the stock.')
-      if (!isToBeShipped(order)) throw Errors.orderWrongStatus('The money of this order went back or is going back.')
+      if (!keepsMoney(order)) throw Errors.orderWrongStatus('The money of this order went back or is going back.')
+      if (!isToBeShipped(order)) throw Errors.orderWrongStatus('The customer withdrew from this order. Pay it back or close the request first.')
       order.status = 'shipped'
       order.shipment = { ...input, shippedAt: new Date() }
       addEvent(order, 'shipped', by, [input.carrier, input.trackingNumber].filter(Boolean).join(' '))
@@ -220,6 +224,7 @@ export class OrderService {
       lostAmount: 0,
       isRestocked: false,
       disputes: [],
+      withdrawals: [],
       events: [],
       personalDataRemovedAt: null,
       createdAt: now,

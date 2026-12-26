@@ -9,7 +9,7 @@ import type { AlertService } from '../mail/alert.service.ts'
 import type { MailService } from '../mail/mail.service.ts'
 import type { MailTemplates } from '../mail/templates.ts'
 import type { DisputeService } from './dispute.service.ts'
-import { addEvent, type OrderStore } from './order.store.ts'
+import { addEvent, openWithdrawalOf, type OrderStore } from './order.store.ts'
 import { countFailedRefund, countRefund, fitsPayment, isBlocked, owedOf, refundableOf, restOf, settleMoney } from './orderMoney.ts'
 import { idOf, StripeRefusal, type StripeGateway } from './stripe.gateway.ts'
 
@@ -72,6 +72,10 @@ export class RefundService {
       if (!order.paymentIntentId) throw Errors.orderWrongStatus('This order has no payment at Stripe.')
       if (isBlocked(order)) throw Errors.refundDisputed()
       if (input.amount > refundableOf(order)) throw Errors.refundTooHigh()
+      // The goods that the customer keeps would be back in the stock too, and an order that is back in the stock can never be shipped.
+      if (input.restock && openWithdrawalOf(order)?.productIds) {
+        throw Errors.orderWrongStatus('The customer withdrew from a part of this order, so not all items go back into stock. Add them under Products.')
+      }
       this.addRefund(order, input.refundId, input.amount, input.reason, by)
       if (input.restock && !order.isRestocked) {
         await this.store.returnStock(order.lines, session)

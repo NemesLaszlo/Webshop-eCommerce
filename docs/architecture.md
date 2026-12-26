@@ -31,6 +31,7 @@ cancel: defineEndpoint({
 | What the shop looks up when an event of Stripe was lost | `backend/src/orders/eventCatchUp.service.ts` |
 | What `check-stripe` looks at | `backend/src/orders/stripeCheck.ts` |
 | What a refund or a dispute does to the money of an order | `backend/src/orders/orderMoney.ts` |
+| What happens when a customer withdraws | `backend/src/orders/withdrawal.service.ts`, `takesWithdrawal` in `shared/src/orders.ts` |
 | What admins see of a payment | `backend/src/orders/adminPayment.service.ts` |
 | Shipping cost and tax | `shared/src/money.ts` |
 | A collection or an index | a new migration in `backend/src/database/migrations.ts` |
@@ -164,6 +165,32 @@ the one with the highest number is current. An empty text is a version too, and 
 - **No HTML.** The server stores and sends what was typed. `parsePolicyText` makes typed parts of it, and `PolicyText` makes elements of those. A lint rule forbids
   `dangerouslySetInnerHTML`.
 
+### Withdrawals
+
+A customer who withdraws from the contract leaves a statement on the order. `WithdrawalService` takes it. It changes no money, no stock and no status:
+see [Payments](payments.md#when-a-customer-withdraws).
+
+| Endpoint | For | What |
+|---|---|---|
+| `POST /api/orders/:id/withdrawal` | the customer of the order | withdraws from the whole order, or from the products in `productIds` |
+| `POST /api/withdrawals` | everybody | the form with a name, the number of the order and an email address, always for the whole order |
+| `POST /api/admin/orders/:id/withdrawal/close` | admins | closes the statement with the time in `statedAt`, and no newer one |
+
+`withdrawals` on the order holds all statements: when the server received each one, the name, the email address, whether it came through the account, the products or null for
+the whole order, and when and by whom it was closed.
+
+- **At most one is open.** One that adds items holds those of the open one too and takes its place. The one before is then closed by nobody. A statement
+  that adds nothing changes nothing, so a second click or a lost answer does no harm.
+- **The day to pay back** counts from the oldest statement since the last one that an admin closed.
+- **The email is written in the same transaction** as the statement, so there is never one without the other. The time in it is the one when the request arrived.
+  When the statement adds items, the email also says what was withdrawn before, and when.
+- **The form tells nobody whether an order exists.** It answers 204 whether there is one or not. The email goes to the typed address, which has to be the one of the order or of its account. When the
+  account has another one, it goes there too.
+- **The name in the form is typed by a stranger** and is in that email, so its rule lets no web address, email address or number through.
+- **The limit** `LIMIT_WITHDRAWAL` counts for each network at the form, and for each customer who is signed in. It counts before the order is looked up.
+- **The index** on `withdrawals.isOpen` holds only orders with an open statement that are paid, shipped or delivered. The overview and the list of what needs attention use it.
+  `HAS_WITHDRAWAL_TO_PAY_BACK` is the rule for the database, and `hasWithdrawalToPayBack` the same one for an order that is loaded.
+
 ### Pictures
 
 Pictures are files in the storage that `STORAGE` names. `FileStore` has one class for each of them, and all pass the same tests. The
@@ -209,6 +236,7 @@ classes, one in the memory of the server and one for Redis, and both pass the sa
 | Script injection | React escapes text, also that of the pages that admins write, and a strict content security policy allows scripts only from the shop and from Stripe |
 | Guessing passwords | limits for each account and address, counted in the database |
 | Finding out who is a customer | registering and changing the address answer the same for every address; only its mailbox gets to know more. See [Accounts](#accounts) |
+| Finding out who ordered what | the form to withdraw without an account answers the same for every number and address; only the mailbox of the customer gets to know more. See [Withdrawals](#withdrawals) |
 | An account with the address of somebody else | it is made, or gets a new address, only with a link that was sent there |
 | Flooding a mailbox | by default, at most three emails an hour for a new password for one account, and three to confirm an address. The last link stays valid. The [settings](deployment.md#limits) have a fixed maximum |
 | Holding the stock without paying | one unpaid order at a time, except while a bank is still working on the payment or Stripe does not answer; after ten in 24 hours that were given up, the customer has to wait |
@@ -242,4 +270,6 @@ classes, one in the memory of the server and one for Redis, and both pass the sa
 - Pages are drawn in the browser, so search engines that run no scripts see an empty page. Whether the review of Stripe runs them, when it looks for your terms and
   contact details, is not known.
 - The shop writes no legal texts and checks none, and does not know whether an email with the terms is enough for the law of a country.
+- The shop takes a withdrawal for every paid order. It does not check the 14 days, and does not know which products come without this right. Whether the way it
+  does it is enough for the law is for somebody who knows the law.
 - Invoices are not made. The Stripe Dashboard can send receipts.

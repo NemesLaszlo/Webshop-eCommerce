@@ -13,7 +13,11 @@ export function Footer() {
   const shipping = useShippingCost()
   const user = useUser()
   const policies = usePolicyVersions()
-  const links: [to: string, text: string][] = [['/', 'All products'], ['/cart', 'Your cart'], user ? ['/orders', 'Your orders'] : ['/login', 'Sign in'], ['/payment-and-shipping', 'Payment and shipping']]
+  const links: [to: string, text: string][] = [
+    ['/', 'All products'], ['/cart', 'Your cart'], user ? ['/orders', 'Your orders'] : ['/login', 'Sign in'], ['/payment-and-shipping', 'Payment and shipping'],
+    // The words of Article 11a of Directive 2011/83/EU. The link has to be on every page.
+    ['/withdraw', 'Withdraw from contract here'],
+  ]
   const policyLinks = POLICY_SLUGS.filter((slug) => policies[slug]).map((slug): [string, string] => [`/${slug}`, POLICY_TITLES[slug]])
   return (
     <footer className="border-t border-line bg-sunken">

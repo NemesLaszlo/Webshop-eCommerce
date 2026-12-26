@@ -143,6 +143,17 @@ const MIGRATIONS: Migration[] = [
       if (!(await db.listCollections({ name: 'stripeStatus' }).hasNext())) await db.createCollection('stripeStatus')
     },
   },
+  {
+    name: '2026-12-26-order-withdrawals',
+    // The version before still makes orders without the field, which count as orders without a statement. It keeps the field of the others.
+    run: async ({ orders }) => {
+      await orders.updateMany({ withdrawals: { $exists: false } }, { $set: { withdrawals: [] } })
+      // A refund ends no statement, so a refunded order can keep an open one for good. With the status, only the orders that wait for an admin are in it.
+      await orders.createIndex(
+        { 'withdrawals.isOpen': 1 }, { partialFilterExpression: { 'withdrawals.isOpen': true, status: { $in: ['paid', 'shipped', 'delivered'] } } },
+      )
+    },
+  },
 ]
 
 /** Brings the database to the state that this version needs. When several servers start at once, one does it and the others wait. */

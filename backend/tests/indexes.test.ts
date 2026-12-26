@@ -6,7 +6,7 @@ import type { OrderDocument } from '../src/database/documents.ts'
 import { openPayments } from '../src/orders/eventCatchUp.service.ts'
 import { givenUpOrdersOf } from '../src/orders/order.service.ts'
 import { oldOrdersWithoutAccount } from '../src/orders/oldOrder.service.ts'
-import { HAS_OPEN_DISPUTE, HAS_OWED_REFUND } from '../src/orders/order.store.ts'
+import { HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_WITHDRAWAL_TO_PAY_BACK } from '../src/orders/order.store.ts'
 import { ADDRESS, TestShop } from './support/shop.ts'
 
 let shop: TestShop
@@ -27,7 +27,9 @@ it('finds the orders that wait for something without reading all of them', async
   expect(await indexesFor(orders, { paymentIntentId: 'pi_1' })).toEqual(['paymentIntentId_1'])
   expect(await indexesFor(orders, openPayments(['pi_1', 'pi_2']))).toEqual(['paymentIntentId_1'])
   expect(await indexesFor(orders, { 'refunds.status': 'pending' })).toEqual(['refunds.status_1'])
-  expect((await indexesFor(orders, { $and: [{ $or: [HAS_OPEN_DISPUTE, HAS_OWED_REFUND] }] })).sort()).toEqual(['disputes.isOpen_1', 'owedAmount_1'])
+  expect(await indexesFor(orders, HAS_WITHDRAWAL_TO_PAY_BACK)).toEqual(['withdrawals.isOpen_1'])
+  expect((await indexesFor(orders, { $and: [{ $or: [HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_WITHDRAWAL_TO_PAY_BACK] }] })).sort())
+    .toEqual(['disputes.isOpen_1', 'owedAmount_1', 'withdrawals.isOpen_1'])
 })
 
 it('counts the orders that a customer gave up without reading those of others or older ones', async () => {

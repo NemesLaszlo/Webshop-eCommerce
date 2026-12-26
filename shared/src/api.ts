@@ -10,8 +10,8 @@ import {
 import { idParams, pageOf, pageQuery } from './common.ts'
 import { defineEndpoint } from './endpoint.ts'
 import {
-  adminOrderDTO, adminOrderSummaryDTO, adminPaymentDTO, createOrderDTO, orderDTO, orderSummaryDTO, overviewDTO, paymentDTO, queryAdminOrdersDTO, queryOrdersDTO,
-  quoteCartDTO, quoteDTO, refundOrderDTO, settleRefundDTO, shipOrderDTO, shopConfigDTO,
+  adminOrderDTO, adminOrderSummaryDTO, adminPaymentDTO, closeWithdrawalDTO, createOrderDTO, orderDTO, orderSummaryDTO, overviewDTO, paymentDTO, queryAdminOrdersDTO,
+  queryOrdersDTO, quoteCartDTO, quoteDTO, refundOrderDTO, settleRefundDTO, shipOrderDTO, shopConfigDTO, withdrawByNumberDTO, withdrawOrderDTO,
 } from './orders.ts'
 import { adminPolicyDTO, adminPolicySummaryDTO, policyDTO, policyParams, policySummaryDTO, publishPolicyDTO, queryPolicyDTO } from './pages.ts'
 
@@ -153,6 +153,16 @@ export const api = {
       params: idParams, response: orderDTO,
       errors: ['order.not_found', 'order.wrong_status', 'payment.in_progress', 'payment.unavailable', 'generic.too_many_requests'],
     }),
+    withdraw: defineEndpoint({
+      method: 'post', path: '/api/orders/:id/withdrawal', access: 'customer',
+      summary: 'Takes the statement that the customer withdraws from an order or from some of its products, and confirms it by email. It moves no money',
+      params: idParams, body: withdrawOrderDTO, response: orderDTO, errors: ['order.not_found', 'order.wrong_status', 'generic.too_many_requests'],
+    }),
+    withdrawByNumber: defineEndpoint({
+      method: 'post', path: '/api/withdrawals', access: 'public',
+      summary: 'The same without a sign-in, for a whole order. Answers the same when there is no such order',
+      body: withdrawByNumberDTO, errors: ['generic.too_many_requests'],
+    }),
   },
 
   admin: {
@@ -231,6 +241,11 @@ export const api = {
       summary: 'Records that owed money is paid back another way than through Stripe, and tells the customer. It moves no money',
       params: idParams, body: settleRefundDTO, response: adminOrderDTO,
       errors: ['order.not_found', 'order.wrong_status', 'refund.too_high', 'refund.disputed', 'payment.unavailable'],
+    }),
+    closeWithdrawal: defineEndpoint({
+      method: 'post', path: '/api/admin/orders/:id/withdrawal/close', access: 'admin',
+      summary: 'Closes the withdrawal of a customer, when nothing more will be paid back for it. The customer gets no email, and can withdraw again',
+      params: idParams, body: closeWithdrawalDTO, response: adminOrderDTO, errors: ['order.not_found', 'order.wrong_status'],
     }),
     users: defineEndpoint({
       method: 'get', path: '/api/admin/users', access: 'admin', summary: 'The accounts, the newest first',

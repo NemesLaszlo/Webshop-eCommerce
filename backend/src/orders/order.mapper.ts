@@ -1,6 +1,9 @@
-import type { AdminOrderDTO, AdminOrderSummaryDTO, DisputeDTO, OrderDTO, OrderSummaryDTO, RefundDTO } from '@webshop/shared'
-import type { OrderDispute, OrderDocument, OrderRefund } from '../database/documents.ts'
-import { isToBeShipped } from './order.store.ts'
+import {
+  WITHDRAWAL_PAYBACK_DAYS, type AdminOrderDTO, type AdminOrderSummaryDTO, type AdminWithdrawalDTO, type DisputeDTO, type OrderDTO, type OrderSummaryDTO, type RefundDTO,
+  type WithdrawalDTO,
+} from '@webshop/shared'
+import type { OrderDispute, OrderDocument, OrderRefund, OrderWithdrawal } from '../database/documents.ts'
+import { hasWithdrawalToPayBack, isToBeShipped, withdrawalRequestOf } from './order.store.ts'
 import { contradictedRefundsOf, disputeStateOf, isBlocked, lostAmountOf, owedOf, refundableOf, sumOfRefunds } from './orderMoney.ts'
 
 const toText = (date: Date | null): string | null => date && date.toISOString()
@@ -35,6 +38,21 @@ const toDisputeDTO = (dispute: OrderDispute): DisputeDTO => {
   return { id, state: disputeStateOf(dispute), amount, currency, dueBy: toText(dueBy), isRefundable }
 }
 
+const toWithdrawalDTO = ({ statedAt, email, productIds, closedAt }: OrderWithdrawal): WithdrawalDTO =>
+  ({ statedAt: statedAt.toISOString(), email, productIds: productIds && productIds.map((id) => id.toHexString()), closedAt: toText(closedAt) })
+
+const toAdminWithdrawalDTO = (withdrawal: OrderWithdrawal): AdminWithdrawalDTO =>
+  ({ ...toWithdrawalDTO(withdrawal), name: withdrawal.name, isSignedIn: withdrawal.isSignedIn, closedBy: withdrawal.closedBy })
+
+/** From the first statement of the request: adding an item later gives the shop no more time. */
+const payBackDay = (order: OrderDocument): string | null => {
+  if (!hasWithdrawalToPayBack(order)) return null
+  // Two servers may write in another order than they received, so the first in the list is not always the oldest.
+  const day = new Date(Math.min(...withdrawalRequestOf(order).map(({ statedAt }) => statedAt.getTime())))
+  day.setUTCDate(day.getUTCDate() + WITHDRAWAL_PAYBACK_DAYS)
+  return day.toISOString()
+}
+
 export const toOrderSummaryDTO = (order: OrderDocument): OrderSummaryDTO => ({
   id: order._id.toHexString(),
   number: order.number,
@@ -47,7 +65,7 @@ export const toOrderSummaryDTO = (order: OrderDocument): OrderSummaryDTO => ({
 
 export const toAdminOrderSummaryDTO = (order: OrderDocument): AdminOrderSummaryDTO => ({
   ...toOrderSummaryDTO(order), customerName: order.customer.name, customerEmail: order.customer.email, isDisputed: isDisputed(order),
-  personalDataRemovedAt: removalDate(order),
+  hasWithdrawalToPayBack: hasWithdrawalToPayBack(order), personalDataRemovedAt: removalDate(order),
 })
 
 export const toOrderDTO = (order: OrderDocument): OrderDTO => ({
@@ -71,6 +89,8 @@ export const toOrderDTO = (order: OrderDocument): OrderDTO => ({
   cancelReason: order.cancelReason,
   refundedAmount: order.refundedAmount,
   moneyBack: toMoneyBack(order),
+  // Missing in the same orders as `paidWith` above.
+  withdrawal: (order.withdrawals ?? []).map(toWithdrawalDTO).at(-1) ?? null,
 })
 
 export const toAdminOrderDTO = (order: OrderDocument): AdminOrderDTO => ({
@@ -83,5 +103,7 @@ export const toAdminOrderDTO = (order: OrderDocument): AdminOrderDTO => ({
   disputes: order.disputes.map(toDisputeDTO),
   paymentIntentId: order.paymentIntentId,
   personalDataRemovedAt: removalDate(order),
+  withdrawals: (order.withdrawals ?? []).map(toAdminWithdrawalDTO),
+  payBackBy: payBackDay(order),
   events: order.events.map((event) => ({ ...event, at: event.at.toISOString() })),
 })

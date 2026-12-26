@@ -47,6 +47,23 @@ may ask for an approval. An order that is not paid in time is canceled and costs
 The page of the order shows its state, the address and what happened when. When the way it was paid is known, it is there too, for example "Visa ending in
 4242". Emails arrive when it is paid, shipped or refunded, and when it was canceled because nobody paid.
 
+### Withdrawing from an order
+
+"Withdraw from contract here" is on the page of every order that is paid, until you withdrew from all of it or all of its money went back. It is also at the bottom of
+every page.
+
+- **From the order,** signed in: tick the items and confirm. An item is taken with its whole quantity.
+- **From the bottom of a page,** also without an account: type your name, the number of the order and its email address, or the one that your account has now. This form
+  is always for the whole order.
+
+An email confirms what you stated, with the date and the time. The form says the same whether it found the order or not, so look for the email. When none comes,
+check the number and the address and send the form again.
+
+You can add items as long as the shop has not closed the request. What you stated cannot be taken back in the shop, so write to it if it was a mistake. An order that is
+not paid yet can be canceled on its page. While a bank is still working on the payment, write to the shop.
+
+The page of the order shows your latest statement, and when the shop closed the request. An order that is not on its way yet is not sent until the shop has decided.
+
 ### Making an account
 
 1. Enter an email address. The page stays open, so a typo can be corrected and the link sent again. By default, one address gets at most three emails an hour.
@@ -82,7 +99,7 @@ The first admin is made on the [command line](deployment.md#on-one-server). Admi
 ![Paid orders to ship, products that run out, and the revenue of 30 days](images/admin-overview.webp)
 
 What has to be shipped, what runs out, which [pages](#pages) customers cannot read, and the revenue of the last 30 days without refunds and lost disputes. When a
-customer disputes a payment, a bank asks about one, or a refund failed, a box at the top says so and leads to these orders. The same box names the pages that customers cannot read.
+customer disputes a payment, a bank asks about one, a refund failed, or a customer [withdrew](#when-a-customer-withdraws), a box at the top says so and leads to these orders. The same box names the pages that customers cannot read.
 
 ### Orders
 
@@ -110,6 +127,30 @@ When something is wrong with the money, the order says it at the top:
   money yourself, for example by bank transfer. The customer gets an email.
 
 More about it is in [Payments](payments.md#disputes).
+
+### When a customer withdraws
+
+The overview counts these orders, and they have the mark "Withdrawn" in the list. The order says at the top what the customer withdrew from, when, and until when to pay
+back: 14 days after the statement. When the customer added items later, the days count from the first statement of the request.
+With [`SHOP_ALERT_EMAIL`](payments.md#emails-when-something-is-wrong), the shop also gets an email for each statement.
+
+**Nothing happens by itself.** You decide, and you act by that day:
+
+| The order | What to do |
+|---|---|
+| Not shipped, all of it withdrawn | "Refund" the whole amount, and tick that all items go back into the stock |
+| Not shipped, a part withdrawn | "Refund" the amount for these items, add them to the stock under "Products", then "Close the request". After that, the rest can be shipped |
+| Shipped or delivered | you may wait until the goods are back or the customer shows that they sent them. Then "Refund". Put into the stock what came back. If money of the order is left, "Close the request" |
+| The customer has no right to withdraw | "Close the request", and write to the customer. The shop sends no email about it |
+
+- "Refund" suggests all that is left of the payment. For a part, type the amount yourself. The shop does not calculate it, and does not know what you have to pay back
+  of the shipping costs.
+- A refund of a part does not close the request. The order needs attention until you close it or all of its money went back.
+- A closed request cannot be opened again, but the customer can withdraw again.
+- While a payment is disputed, nothing can be paid back. The bank decides first.
+
+**What the shop does not know.** It does not check the 14 days that a customer has to withdraw. It takes the statement for every paid order, however old. It does not know which products come without this right,
+such as goods made to order. Whether all of this is enough for the law of your country is a question for somebody who knows that law.
 
 ### Products
 

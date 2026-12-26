@@ -1,7 +1,8 @@
-import { formatMoney, toDurationText } from '@webshop/shared'
-import type { OrderDocument, PolicyVersionDocument } from '../database/documents.ts'
+import { formatMoney, toDurationText, WITHDRAWAL_PAYBACK_DAYS } from '@webshop/shared'
+import type { ObjectId } from 'mongodb'
+import type { OrderDocument, OrderWithdrawal, PolicyVersionDocument } from '../database/documents.ts'
 import type { AccountSettings } from '../settings/accounts.ts'
-import { policyLinks, policyParagraphs } from './policyTexts.ts'
+import { dateFormat, linkTo, policyLinks, policyParagraphs } from './policyTexts.ts'
 
 export interface MailContent {
   subject: string
@@ -34,6 +35,11 @@ const ORDER_ALERTS = {
     text: (order: string, amount: string) =>
       `Stripe reports a refund of ${amount} for the order ${order} that does not fit what the shop has written down. Look at the payment in the Stripe Dashboard before you pay anything back.`,
   },
+  withdrawal: {
+    subject: 'A customer withdrew',
+    text: (order: string, amount: string) =>
+      `A customer withdrew from the order ${order} or from a part of it. ${amount} of the payment is left. Pay back or close the request within ${WITHDRAWAL_PAYBACK_DAYS} days, which count from the first statement when the customer adds items.`,
+  },
 }
 export type OrderAlert = keyof typeof ORDER_ALERTS
 
@@ -41,6 +47,9 @@ export type OrderAlert = keyof typeof ORDER_ALERTS
 export type EventProblem = { kind: 'thin' } | { kind: 'missed'; at: Date } | { kind: 'away'; since: Date; until: Date }
 
 const toMinute = (date: Date): string => `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`
+
+/** With the letters UTC, because the server does not know the time zone of the customer. */
+const momentFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeStyle: 'long', timeZone: 'UTC' })
 
 /** Seconds are left out, so an email never promises more time than there is. */
 const lasts = (lifetime: number): string => toDurationText(Math.floor(lifetime / 60_000))
@@ -50,6 +59,10 @@ const lasts = (lifetime: number): string => toDurationText(Math.floor(lifetime /
  * stranger can trigger holds a text of theirs. Links for new customers go to any address that somebody types in. An account from before
  * addresses were confirmed can have the address of somebody else, and a name such as "You won, see example.com". So a name is only in
  * emails about an order that was paid. That email also holds what an admin wrote as Terms and Returns.
+ *
+ * `withdrawalReceived` is the one email with a text that a stranger may have typed, because it has to repeat the statement. It only goes to the
+ * customer of the order, for the form also to the address of the account when it differs, once for each statement. It says where the name comes
+ * from, and `withdrawByNumberDTO` lets no link into it.
  */
 export class MailTemplates {
   private readonly publicUrl: URL
@@ -99,6 +112,35 @@ export class MailTemplates {
   orderRefundedOutside(order: OrderDocument, amount: number): MailContent {
     return this.build(`A refund for your order ${order.number}`, order.customer.name, [
       `${formatMoney(amount, order.currency)} goes back to you another way, not through your payment.`,
+      this.orderLink(order),
+    ])
+  }
+
+  /**
+   * Confirms that the statement arrived, with its content and its time, and nothing else. Whether the customer has the right is for an admin to say.
+   * `earlier` are the statements that this one adds to, the first one first. It repeats their items, which were withdrawn at another time.
+   */
+  withdrawalReceived(order: OrderDocument, { statedAt, name, email, isSignedIn, productIds }: OrderWithdrawal, earlier: OrderWithdrawal[]): MailContent {
+    const itemsOf = (ids: ObjectId[]) =>
+      order.lines.filter(({ productId }) => ids.some((id) => id.equals(productId))).map((line) => `${line.quantity} × ${line.name}`)
+    const before = earlier.map((one, index) => {
+      const known = earlier[index - 1]?.productIds ?? []
+      const added = (one.productIds ?? []).filter((id) => !known.some((other) => other.equals(id)))
+      return `You already withdrew from ${itemsOf(added).join(', ')} on ${momentFormat.format(one.statedAt)}.`
+    })
+    const returns = order.policies?.returns
+    return this.build(`We received your withdrawal from order ${order.number}`, null, [
+      `We received your withdrawal from the contract on ${momentFormat.format(statedAt)}.`,
+      [
+        'Your statement:',
+        `${isSignedIn ? 'Name of the account' : 'Name given in the form'}: ${name}`,
+        `Order: ${order.number} of ${dateFormat.format(order.createdAt)}`,
+        ...(productIds ? ['Withdrawn from:', ...itemsOf(productIds)] : ['Withdrawn from: the whole order']),
+        `Confirmation sent to: ${email}`,
+      ].join('\n'),
+      ...(before.length ? [before.join(' ')] : []),
+      'Keep this email. It confirms that your statement arrived.\nIf this was not you, or it was a mistake, please contact the shop right away.',
+      ...(returns ? [`How returns work, in the version of your order: ${linkTo('returns', returns, this.publicUrl)}`] : []),
       this.orderLink(order),
     ])
   }

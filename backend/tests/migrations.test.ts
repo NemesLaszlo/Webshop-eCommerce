@@ -193,6 +193,28 @@ it('starts to count what banks took, and the database refuses to give away more 
   await expect(orders.updateOne({ _id: old }, { $set: { refundedAmount: total + 1 } })).rejects.toMatchObject(refused)
 })
 
+it('says of old orders that nobody withdrew, leaves the others alone, and makes the index', async () => {
+  const customer = await shop.customer()
+  const items = [{ productId: (await shop.product()).id, quantity: 1 }]
+  const old = new ObjectId((await shop.placeOrder(customer, items)).order.id)
+  const withdrawn = new ObjectId((await shop.placeOrder(customer, items)).order.id)
+  const { migrations, orders } = shop.database
+  const withdrawals = [{ statedAt: usedAt, name: 'Anna Kiss', email: 'a@example.com', isSignedIn: true, productIds: null, isOpen: true, closedAt: null, closedBy: null }]
+  await orders.updateOne({ _id: old }, { $unset: { withdrawals: 1 } })
+  await orders.updateOne({ _id: withdrawn }, { $set: { withdrawals } })
+  await orders.dropIndex('withdrawals.isOpen_1')
+  const before = await orders.findOne({ _id: old })
+  for (let i = 0; i < 2; i++) {
+    await migrations.deleteOne({ _id: '2026-12-26-order-withdrawals' })
+    await migrate(shop.database, shop.files, log)
+    expect(await orders.findOne({ _id: old })).toEqual({ ...before, withdrawals: [] })
+    expect(await orders.findOne({ _id: withdrawn })).toHaveProperty('withdrawals', withdrawals)
+    expect((await orders.indexes()).find(({ name }) => name === 'withdrawals.isOpen_1')).toMatchObject({
+      partialFilterExpression: { 'withdrawals.isOpen': true, status: { $in: ['paid', 'shipped', 'delivered'] } },
+    })
+  }
+})
+
 it('makes room for the versions of the pages, and says of old orders that none were recorded', async () => {
   const customer = await shop.customer()
   const items = [{ productId: (await shop.product()).id, quantity: 1 }]

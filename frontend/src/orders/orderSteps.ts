@@ -1,6 +1,7 @@
 import { formatMoney, type OrderDTO } from '@webshop/shared'
 import { Ban } from 'lucide-react'
 import { STATUS_NAMES } from '../lib/format.ts'
+import { openWithdrawal } from '../lib/withdrawal.ts'
 import { ORDERED_LOOK, STATUS_LOOKS, type Look } from '../ui/tones.ts'
 import { CANCEL_TEXTS } from './cancelReasons.ts'
 
@@ -34,6 +35,7 @@ export function toSteps(order: OrderDTO): OrderStep[] {
   }
   // All of it went back, by refunds or through the bank. There is no single day for it: it can be several of them.
   if (status === 'refunded') return [...done, { name: STATUS_NAMES.refunded, look: STATUS_LOOKS.refunded, note: formatMoney(order.totals.total, order.currency), isDone: true }]
-  if (status === 'paid' && !order.isToBeShipped) return [...done, { name: 'Not shipped', look: { tone: 'gray', icon: Ban }, isDone: true }]
+  // While the shop looks at a withdrawal, it can still close the request and ship the order.
+  if (status === 'paid' && !order.isToBeShipped && !openWithdrawal(order)) return [...done, { name: 'Not shipped', look: { tone: 'gray', icon: Ban }, isDone: true }]
   return steps
 }

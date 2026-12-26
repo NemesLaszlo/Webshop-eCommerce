@@ -73,6 +73,11 @@ export class Shop {
     await this.services.oldOrders.removePersonalData()
   }
 
+  /** As if the open statement of the customer had arrived so many days ago. */
+  async ageWithdrawal(orderId: string, days: number): Promise<void> {
+    await this.database.orders.updateOne({ _id: new ObjectId(orderId), 'withdrawals.isOpen': true }, { $set: { 'withdrawals.$.statedAt': new Date(Date.now() - days * 24 * 60 * 60 * 1_000) } })
+  }
+
   async setRole(email: string, role: UserRole): Promise<void> {
     await this.database.users.updateOne({ email }, { $set: { role } })
   }
@@ -82,6 +87,11 @@ export class Shop {
     const order = await this.database.orders.findOne({ 'customer.email': email }, { sort: { createdAt: -1 } })
     if (!order) throw new Error(`${email} has no order`)
     return order
+  }
+
+  /** The texts of all emails with this subject, the oldest first. The server stores them before it answers, so there is nothing to wait for. */
+  async mailsTo(email: string, subject: string): Promise<string[]> {
+    return (await this.database.mails.find({ to: email, subject: { $regex: `^${subject}` } }, { sort: { _id: 1 } }).toArray()).map(({ text }) => text)
   }
 
   /** The text of an email that waits to be sent. */

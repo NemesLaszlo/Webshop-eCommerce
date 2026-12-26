@@ -55,6 +55,8 @@ export const limitSettings = z.object({
   LIMIT_PASSWORD_RESET_ACCOUNT: rule('3/1h', TRIES),
   /** One address that opens such links: slows down guessing one. */
   LIMIT_RESET_TOKEN: rule('20/1h', TRIES),
+  /** One address, or one customer who is signed in: slows down finding the order of somebody whose email address is known. */
+  LIMIT_WITHDRAWAL: rule('10/15m', TRIES),
   /** One customer. */
   LIMIT_ORDER: rule('30/1h', REQUESTS),
   /** Each of them can ask Stripe, which has a limit of its own for the whole shop. */
@@ -71,6 +73,7 @@ export const limitSettings = z.object({
   passwordResetAddress: values.LIMIT_PASSWORD_RESET_ADDRESS,
   passwordResetAccount: values.LIMIT_PASSWORD_RESET_ACCOUNT,
   resetToken: values.LIMIT_RESET_TOKEN,
+  withdrawal: values.LIMIT_WITHDRAWAL,
   order: values.LIMIT_ORDER,
   payment: values.LIMIT_PAYMENT,
 }))

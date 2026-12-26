@@ -293,6 +293,48 @@ describe('refunds', () => {
     expect(await shop.stripe.sendEvent(shop.url, 'refund.failed', entry)).toBe(200)
   }
 
+  describe('after a customer withdrew', () => {
+    const withdrawnOrder = async (isPart: boolean) => {
+      const [customer, admin] = [await shop.customer(), await shop.admin()]
+      const products = [await shop.product({ price: 5_000, stock: 5 }), await shop.product({ price: 3_000, stock: 5 })]
+      const { order, intentId } = await shop.placeOrder(customer, products.map(({ id }) => ({ productId: id, quantity: 2 })))
+      await shop.pay(intentId)
+      const params = { id: order.id }
+      const { data } = await customer.call(api.orders.withdraw, { params, body: { productIds: isPart ? [products[0]?.id ?? ''] : null } })
+      return {
+        params, total: order.totals.total,
+        pay: (amount: number, restock: boolean) => admin.call(api.admin.refundOrder, { params, body: refund(amount, restock) }),
+        close: () => admin.call(api.admin.closeWithdrawal, { params, body: { statedAt: data.withdrawal?.statedAt ?? '' } }),
+        ship: () => admin.call(api.admin.shipOrder, { params, body: { carrier: 'GLS' } }),
+        stock: () => Promise.all(products.map(({ id }) => shop.stockOf(id))),
+      }
+    }
+
+    it('from a part, do not put all items back into the stock, so that the rest can still be shipped', async () => {
+      const { params, pay, close, ship, stock } = await withdrawnOrder(true)
+      const [before, sent] = [await stored(params.id), refundsSent()]
+      expect((await pay(10_000, true)).error).toMatchObject({
+        code: 'order.wrong_status', message: 'The customer withdrew from a part of this order, so not all items go back into stock. Add them under Products.',
+      })
+      expect(await stored(params.id)).toEqual(before)
+      expect([await stock(), refundsSent()]).toEqual([[3, 3], sent])
+
+      expect((await pay(10_000, false)).data).toMatchObject({ status: 'paid', refundedAmount: 10_000, isRestocked: false })
+      expect((await ship()).error?.code).toBe('order.wrong_status')
+      expect((await close()).data.isToBeShipped).toBe(true)
+      expect((await ship()).data.status).toBe('shipped')
+    })
+
+    it('from the whole order, put everything back, and so they do once the request for a part is closed', async () => {
+      const [whole, part] = [await withdrawnOrder(false), await withdrawnOrder(true)]
+      await part.close()
+      for (const { pay, stock, total } of [whole, part]) {
+        expect((await pay(total, true)).data).toMatchObject({ status: 'refunded', isRestocked: true })
+        expect(await stock()).toEqual([5, 5])
+      }
+    })
+  })
+
   describe('while the payment is disputed', () => {
     it('are refused before anything is written or sent when a chargeback is open', async () => {
       const { admin, order, intentId } = await paidOrder()

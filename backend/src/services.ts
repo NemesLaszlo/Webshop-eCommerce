@@ -27,6 +27,7 @@ import { RefundService } from './orders/refund.service.ts'
 import { StripeCheck } from './orders/stripeCheck.ts'
 import { StripeGateway } from './orders/stripe.gateway.ts'
 import { StripeStatus } from './orders/stripeStatus.ts'
+import { WithdrawalService } from './orders/withdrawal.service.ts'
 import { PolicyService } from './shop/policy.service.ts'
 import { RateLimiter } from './shop/rateLimiter.ts'
 import type { FileStore } from './storage/fileStore.ts'
@@ -62,6 +63,7 @@ export function createServices({ database, files, cache, config, log }: Parts) {
   const eventCatchUp = new EventCatchUpService({ database, gateway, payments, stripeStatus, alerts, isOnline: config.isOnline, log })
   const adminPayments = new AdminPaymentService({ store, gateway, disputes, limiter, log })
   const orders = new OrderService({ database, shop, store, payments, policies, users, mails, templates, limiter, log })
+  const withdrawals = new WithdrawalService({ database, store, alerts, mails, templates, limiter })
   const oldOrders = new OldOrderService({ database, shop, store, log })
   const stripeCheck = new StripeCheck({ gateway, stripeStatus, secretKey: config.stripe.secretKey, publicUrl, currency: shop.currency })
   const overview = new OverviewService(database, shop, policies, stripeStatus)
@@ -77,7 +79,7 @@ export function createServices({ database, files, cache, config, log }: Parts) {
 
   return {
     accounts, adminPayments, alerts, catalog, emailLinks, eventCatchUp, gateway, images, mails, oldOrders, orders, overview, payments, policies, products, refunds, reviews,
-    sessions, store, stripeCheck, stripeStatus, users,
+    sessions, store, stripeCheck, stripeStatus, users, withdrawals,
   }
 }
 

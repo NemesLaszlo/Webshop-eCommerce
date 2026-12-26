@@ -1,4 +1,4 @@
-import { MAX_LOW_STOCK_NAMED, POLICY_TITLES, type OverviewDTO } from '@webshop/shared'
+import { MAX_LOW_STOCK_NAMED, POLICY_TITLES, WITHDRAWAL_PAYBACK_DAYS, type OverviewDTO } from '@webshop/shared'
 import { Banknote, ChartColumn, CircleAlert, Package, PackageMinus, ShoppingBag } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
 import { useConfig } from '../api/queries.ts'
@@ -15,10 +15,10 @@ import { StripeEvents } from './StripeEvents.tsx'
 
 /** What needs somebody first, then the money. */
 export function Overview({ overview }: { overview: OverviewDTO }) {
-  // The version before sends no pages. It can still answer while the shop is being updated.
-  const { openDisputeCount, owedRefundCount, emptyPages = [], toShipCount, lowStock, revenue, orderCount, days } = overview
+  // The version before sends no pages and no withdrawals. It can still answer while the shop is being updated.
+  const { openDisputeCount, owedRefundCount, emptyPages = [], withdrawalCount = 0, toShipCount, lowStock, revenue, orderCount, days } = overview
   const money = useMoney()
-  const hasOrders = openDisputeCount > 0 || owedRefundCount > 0
+  const hasOrders = openDisputeCount > 0 || owedRefundCount > 0 || withdrawalCount > 0
   const words = lowStockWords(useConfig().lowStock)
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
@@ -27,15 +27,23 @@ export function Overview({ overview }: { overview: OverviewDTO }) {
           <CircleAlert size={20} aria-hidden className="mt-0.5 shrink-0" />
           <div className="min-w-0 text-sm">
             <h2 id="attention" className={`${HEADING} mb-2`}>Needs attention</h2>
-            {/* One order can be in both, so there is no sum. */}
-            <ul className="space-y-1">
-              {openDisputeCount > 0 && <li>{count(openDisputeCount, 'order')} with an open dispute or a question from a bank. Answer in the Stripe Dashboard in time.</li>}
-              {owedRefundCount > 0 && <li>{count(owedRefundCount, 'order')} with a failed refund. The customer still waits for the money.</li>}
-              {emptyPages.length > 0 && (
-                <li>Customers cannot read: {emptyPages.map((slug) => POLICY_TITLES[slug]).join(', ')}. <TextLink to="/admin/pages" className="text-inherit!">Write the pages</TextLink></li>
-              )}
-            </ul>
-            {hasOrders && <p className="mt-2"><TextLink to="/admin/orders?needsAttention=true" className="text-danger!">See what needs attention</TextLink></p>}
+            {hasOrders && (
+              <>
+                {/* One order can be in more than one line, so there is no sum. */}
+                <ul className="space-y-1.5">
+                  {openDisputeCount > 0 && <li>{count(openDisputeCount, 'order')} with an open dispute or a question from a bank. Answer in the Stripe Dashboard in time.</li>}
+                  {owedRefundCount > 0 && <li>{count(owedRefundCount, 'order')} with a failed refund. The customer still waits for the money.</li>}
+                  {withdrawalCount > 0 && <li>{count(withdrawalCount, 'order')} with a withdrawal. Pay back or close the request within {WITHDRAWAL_PAYBACK_DAYS} days of the statement.</li>}
+                </ul>
+                <p className="mt-2"><TextLink to="/admin/orders?needsAttention=true" className="text-danger!">See what needs attention</TextLink></p>
+              </>
+            )}
+            {/* After the link, which does not lead to them. */}
+            {emptyPages.length > 0 && (
+              <p className={hasOrders ? 'mt-4' : ''}>
+                Customers cannot read: {emptyPages.map((slug) => POLICY_TITLES[slug]).join(', ')}. <TextLink to="/admin/pages" className="text-inherit!">Write the pages</TextLink>
+              </p>
+            )}
           </div>
         </section>
       )}

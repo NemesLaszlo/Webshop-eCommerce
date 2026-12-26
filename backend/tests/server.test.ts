@@ -153,6 +153,12 @@ describe('the server', () => {
       post: { security: [{ session: [] }], responses: { 409: { description: 'order.wrong_status, refund.too_high, refund.disputed' }, 502: { description: 'payment.unavailable' } } },
     })
     expect(document.paths['/api/admin/orders/{id}/refunds']).toMatchObject({ post: { responses: { 409: { description: 'order.wrong_status, refund.too_high, refund.disputed' } } } })
+    expect(document.paths['/api/orders/{id}/withdrawal']).toMatchObject({ post: { security: [{ session: [] }], responses: { 409: { description: 'order.wrong_status' } } } })
+    expect(document.paths['/api/admin/orders/{id}/withdrawal/close']).toMatchObject({ post: { security: [{ session: [] }], responses: { 409: { description: 'order.wrong_status' } } } })
+    // The public one names no error that would tell whether an order exists.
+    expect(document.paths['/api/withdrawals']).toMatchObject({ post: { responses: { 204: {}, 429: { description: 'generic.too_many_requests' } } } })
+    expect(document.paths['/api/withdrawals']).not.toHaveProperty('post.security')
+    expect(document.paths['/api/withdrawals']).not.toHaveProperty('post.responses.404')
     expect(document.components.schemas).toMatchObject({
       SettleRefundDTO: { required: ['refundId', 'amount', 'reason'] }, DisputeDTO: { properties: { state: { enum: ['inquiry', 'open', 'won', 'lost', 'closed'] } } },
     })

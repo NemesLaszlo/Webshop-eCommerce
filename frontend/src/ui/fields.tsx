@@ -78,10 +78,17 @@ export function TextArea({ label, hint, error, value, onChange, name, rows = 4, 
   )
 }
 
-export function Checkbox({ label, value, onChange }: { label: ReactNode; value: boolean; onChange: (value: boolean) => void }) {
+export function Checkbox({ label, value, onChange, errorId, className = 'w-fit py-1.5' }: {
+  label: ReactNode
+  value: boolean
+  onChange: (value: boolean) => void
+  /** Where it stands what is wrong with it, or with the group that it belongs to. */
+  errorId?: string | undefined
+  className?: string
+}) {
   return (
-    <label className="flex w-fit items-center gap-2.5 py-1.5 text-sm">
-      <input type="checkbox" checked={value} onChange={(event) => onChange(event.target.checked)} />
+    <label className={`flex items-center gap-2.5 text-sm ${className}`}>
+      <input type="checkbox" checked={value} aria-invalid={errorId ? true : undefined} aria-describedby={errorId} onChange={(event) => onChange(event.target.checked)} />
       {label}
     </label>
   )

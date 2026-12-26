@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { emailSchema } from './account.ts'
 import { amountSchema, dateSchema, flagQuery, idSchema, MAX_AMOUNT, optionalText, pageQuery, searchQuery, text } from './common.ts'
 import { CURRENCIES } from './money.ts'
 import { orderPoliciesDTO, POLICY_SLUGS } from './pages.ts'
@@ -21,6 +22,20 @@ export type CancelReason = (typeof CANCEL_REASONS)[number]
 /** Whether anything may be paid back. A cancelled order has a refund when its money came too late, and when that one failed, an admin can try it again. */
 export const isRefundable = ({ status, refunds }: { status: OrderStatus; refunds: readonly unknown[] }): boolean =>
   ['paid', 'shipped', 'delivered'].includes(status) || (status === 'cancelled' && refunds.length > 0)
+
+/** "Pay back by" on the order of a customer who withdrew is so many days after the statement. */
+export const WITHDRAWAL_PAYBACK_DAYS = 14
+
+/**
+ * Whether a customer can withdraw from the order now, or from more of it: it is paid, not all of it went back, and no statement for the whole order
+ * is open. `withdrawal` is the last statement. One that an admin closed does not count. No date is checked, because the shop cannot know when the
+ * right ends. The server decides with it, and the pages show the link.
+ */
+export const takesWithdrawal = ({ status, withdrawal }: {
+  status: OrderStatus
+  withdrawal?: { closedAt: unknown; productIds: readonly unknown[] | null } | null | undefined
+}): boolean =>
+  ['paid', 'shipped', 'delivered'].includes(status) && (!withdrawal || withdrawal.closedAt !== null || withdrawal.productIds !== null)
 
 export const REFUND_STATUSES = ['pending', 'succeeded', 'failed'] as const
 export type RefundStatus = (typeof REFUND_STATUSES)[number]
@@ -130,6 +145,22 @@ export const orderSummaryDTO = z.object({
 }).meta({ id: 'OrderSummaryDTO' })
 export type OrderSummaryDTO = z.infer<typeof orderSummaryDTO>
 
+/** Null is the whole order. Otherwise whole lines of it, by their product. */
+const withdrawnProducts = z.array(idSchema).nullable()
+
+/** The last statement of the customer that they withdraw from the contract. It moves no money and changes no status. */
+export const withdrawalDTO = z.object({
+  /** When the shop received it. */
+  statedAt: dateSchema,
+  /** Where the confirmation went. For the form without a sign-in, also to the address of the account when that is another one. */
+  email: z.string(),
+  /** Together with the items of the statement that it replaced, if there was an open one. */
+  productIds: withdrawnProducts,
+  /** When an admin closed it, or when a statement with more items replaced it. Null while it is open. */
+  closedAt: dateSchema.nullable(),
+}).meta({ id: 'WithdrawalDTO' })
+export type WithdrawalDTO = z.infer<typeof withdrawalDTO>
+
 export const orderDTO = orderSummaryDTO.omit({ total: true }).extend({
   lines: z.array(orderLineDTO),
   totals: totalsDTO,
@@ -146,7 +177,10 @@ export const orderDTO = orderSummaryDTO.omit({ total: true }).extend({
   paidAt: dateSchema.nullable(),
   /** Null until it is paid, and also afterwards when Stripe did not tell. So never take it for the sign that an order is paid. */
   paidWith: paidWithDTO.nullable(),
-  /** A paid order waits for its parcel. False for a paid order means that its goods or all of its money went back, so none will be sent. */
+  /**
+   * A paid order waits for its parcel. False for a paid order means that its goods or all of its money went back, so none will be sent,
+   * or the customer withdrew and the shop has not decided yet.
+   */
   isToBeShipped: z.boolean(),
   shipment: shipmentDTO.nullable(),
   deliveredAt: dateSchema.nullable(),
@@ -169,6 +203,8 @@ export const orderDTO = orderSummaryDTO.omit({ total: true }).extend({
     /** Something is owed, but a dispute is open, and the bank decides first who gets the money. */
     isWaitingForBank: z.boolean(),
   }),
+  /** Null when the customer never withdrew. `takesWithdrawal` says whether they can now. */
+  withdrawal: withdrawalDTO.nullable(),
 }).meta({ id: 'OrderDTO' })
 export type OrderDTO = z.infer<typeof orderDTO>
 
@@ -219,6 +255,16 @@ export const orderEventDTO = z.object({
 }).meta({ id: 'OrderEventDTO' })
 export type OrderEventDTO = z.infer<typeof orderEventDTO>
 
+export const adminWithdrawalDTO = withdrawalDTO.extend({
+  /** As typed in the form without a sign-in, or the name of the account. Like `email`, it means nothing once the personal data was removed. */
+  name: z.string(),
+  /** True when it came through the account, false for the form without a sign-in. */
+  isSignedIn: z.boolean(),
+  /** The name of the admin. Null while it is open, and when a statement with more items replaced it. */
+  closedBy: z.string().nullable(),
+}).meta({ id: 'AdminWithdrawalDTO' })
+export type AdminWithdrawalDTO = z.infer<typeof adminWithdrawalDTO>
+
 export const adminOrderDTO = orderDTO.extend({
   customer: z.object({ id: idSchema, name: z.string(), email: z.string() }),
   refunds: z.array(refundDTO),
@@ -231,6 +277,13 @@ export const adminOrderDTO = orderDTO.extend({
   paymentIntentId: z.string().nullable(),
   /** Since then the name, the email and the address are gone, and the texts in their place mean nothing. Only the country is still true. */
   personalDataRemovedAt: dateSchema.nullable(),
+  /** All statements, the oldest first. Only the last one can be open. */
+  withdrawals: z.array(adminWithdrawalDTO),
+  /**
+   * `WITHDRAWAL_PAYBACK_DAYS` after the statement. When items were added to it, after the first one of the request. Null when no statement is open, or
+   * when no money of the order is left.
+   */
+  payBackBy: dateSchema.nullable(),
   events: z.array(orderEventDTO),
 }).meta({ id: 'AdminOrderDTO' })
 export type AdminOrderDTO = z.infer<typeof adminOrderDTO>
@@ -284,6 +337,8 @@ export const adminOrderSummaryDTO = orderSummaryDTO.extend({
   customerName: z.string(),
   customerEmail: z.string(),
   isDisputed: z.boolean(),
+  /** A statement is open, and money of the order is left. */
+  hasWithdrawalToPayBack: z.boolean(),
   /** See `adminOrderDTO`. */
   personalDataRemovedAt: dateSchema.nullable(),
 }).meta({ id: 'AdminOrderSummaryDTO' })
@@ -294,7 +349,7 @@ export const queryAdminOrdersDTO = z.object({
   status: z.enum(ORDER_STATUSES).optional(),
   /** The number of the order, or a part of the customer's name or email address. */
   search: searchQuery,
-  /** The orders that the overview counts in `openDisputeCount` and `owedRefundCount`. */
+  /** The orders that the overview counts in `openDisputeCount`, `owedRefundCount` and `withdrawalCount`. */
   needsAttention: flagQuery.optional(),
   /** The orders that the overview counts in `toShipCount`. */
   toShip: flagQuery.optional(),
@@ -318,6 +373,38 @@ export type RefundOrderDTO = z.infer<typeof refundOrderDTO>
 export const settleRefundDTO = refundOrderDTO.omit({ restock: true }).meta({ id: 'SettleRefundDTO' })
 export type SettleRefundDTO = z.infer<typeof settleRefundDTO>
 
+/**
+ * Null is the whole order. The server checks that they are lines of the order. While a statement for a part is open, they are added to it, so it does
+ * not matter whether its items are repeated here.
+ */
+export const withdrawOrderDTO = z.object({
+  productIds: z.array(idSchema).min(1, 'Choose at least one item.').max(MAX_CART_LINES)
+    .refine((ids) => new Set(ids).size === ids.length, 'Every product may appear only once.').nullable(),
+}).meta({ id: 'WithdrawOrderDTO' })
+export type WithdrawOrderDTO = z.infer<typeof withdrawOrderDTO>
+
+/**
+ * The name is printed in an email of the shop, and a stranger may have typed it. So it holds nothing that a mail program turns into a link: no
+ * web address, no email address, no phone number. A period with two letters behind it is an address, also with characters between them that nobody
+ * sees. The periods of other scripts count too, between any letters: browsers open "买买提．中国" as an address.
+ */
+const NAME_WITHOUT_LINKS = /^(?!.*[.．。｡][\p{M}\p{Cf}]*\p{L}[\p{M}\p{Cf}]*\p{L})[^\p{Nd}/:@／：＠]*$/u
+
+const NAME_MESSAGE = 'Write only the name, without digits, slashes, colons or @. Put a space after a period, as in "Dr. Kovács".'
+
+/** For somebody who is not signed in. It is always the whole order. */
+export const withdrawByNumberDTO = z.object({
+  name: text(100).regex(NAME_WITHOUT_LINKS, NAME_MESSAGE),
+  orderNumber: z.string().trim().regex(/^[0-9]{1,12}$/, 'Write the number of the order, only digits.'),
+  /** The address of the order, or the one that its account has today. */
+  email: emailSchema,
+}).meta({ id: 'WithdrawByNumberDTO' })
+export type WithdrawByNumberDTO = z.infer<typeof withdrawByNumberDTO>
+
+/** The statement that the admin has read. A newer one stays open, whether it replaced that one or came after another admin closed it. */
+export const closeWithdrawalDTO = z.object({ statedAt: dateSchema }).meta({ id: 'CloseWithdrawalDTO' })
+export type CloseWithdrawalDTO = z.infer<typeof closeWithdrawalDTO>
+
 /** `thin`: Stripe sends events in a form that the shop cannot read. `failed`: the shop could not handle one, and Stripe sends it again. */
 export const WEBHOOK_REFUSALS = ['thin', 'failed'] as const
 export type WebhookRefusal = (typeof WEBHOOK_REFUSALS)[number]
@@ -332,6 +419,8 @@ export const overviewDTO = z.object({
   openDisputeCount: z.int(),
   /** Orders with a refund that failed and was not repeated, so that the customer still waits for the money. Not those where the bank took it. */
   owedRefundCount: z.int(),
+  /** Orders with an open withdrawal and money that is left, so that an admin has to pay it back or close the request. */
+  withdrawalCount: z.int(),
   lowStock: z.array(z.object({ id: idSchema, name: z.string(), stock: z.int() })),
   /** One entry for each of the last 30 days, the oldest first. */
   days: z.array(z.object({ day: z.iso.date(), revenue: z.int(), orderCount: z.int() })),

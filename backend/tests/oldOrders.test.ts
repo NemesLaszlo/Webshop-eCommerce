@@ -90,6 +90,11 @@ describe('what is removed', () => {
     await shop.stripe.sendEvent(shop.url, 'charge.dispute.created', shop.stripe.setDispute('dp_old', intentId, 'needs_response'))
     await shop.stripe.sendEvent(shop.url, 'charge.dispute.closed', shop.stripe.setDispute('dp_old', intentId, 'lost'))
     await change(id, { $set: { 'shippingAddress.line2': 'Door 4', 'shippingAddress.state': 'Pest', policies: { terms: 2, returns: null } } })
+    const withdrawal = { statedAt: TOO_OLD, name: 'Anna Kiss', email: customer.email, isOpen: false, closedAt: TOO_OLD, closedBy: 'Shop Admin' }
+    const withdrawals = [
+      { ...withdrawal, isSignedIn: true, productIds: [new ObjectId()] }, { ...withdrawal, isSignedIn: false, productIds: null },
+    ]
+    await change(id, { $set: { withdrawals } })
     await deleteAccount(customer)
     const before = await stored(id)
     expect(before.paidWith).toEqual({ type: 'card', brand: 'visa', last4: '4242' })
@@ -114,6 +119,7 @@ describe('what is removed', () => {
       shipment: { carrier: 'GLS', trackingNumber: '', shippedAt: before.shipment?.shippedAt },
       refunds: before.refunds.map((entry, index) => ({ ...entry, reason: ['', '', 'Made in the Stripe Dashboard'][index] })),
       events: before.events.map(({ at }, index) => ({ type: events[index]?.[0], at, by: events[index]?.[1], note: events[index]?.[2] })),
+      withdrawals: withdrawals.map((entry) => ({ ...entry, name: '', email: '' })),
       personalDataRemovedAt: expect.any(Date) as Date,
       updatedAt: expect.any(Date) as Date,
     })
@@ -204,6 +210,19 @@ describe('what is removed', () => {
     expect((await stored(id)).personalDataRemovedAt).toBeInstanceOf(Date)
   })
 
+  it('is also what the form needs to find the order, so nobody can withdraw from it any more', async () => {
+    const { customer, id } = await oldOrderWithoutAccount()
+    const { number: orderNumber } = await stored(id)
+    const send = async (email: string) =>
+      (await shop.visitor().call(api.orders.withdrawByNumber, { body: { name: 'Anna Kiss', orderNumber, email } })).status
+    await runJob()
+    const after = await stored(id)
+    // What stands on the order now is no address, so nobody can send it.
+    expect([await send(customer.email), await send(after.customer.email), await send(after.customer.name)]).toEqual([204, 400, 400])
+    expect(await stored(id)).toEqual(after)
+    expect(after.withdrawals).toEqual([])
+  })
+
   it('is also the note of an event that the job does not know', async () => {
     const { id } = await oldOrderWithoutAccount()
     const event = { type: 'commented' as OrderEventType, at: TOO_OLD, by: 'Shop Admin', note: 'Anna Kiss called' }
@@ -261,19 +280,22 @@ describe('what stays as it is', () => {
     ['still owes a part after the bank took the rest', {
       owedAmount: 5_990, lostAmount: 5_989, disputes: [{ id: 'dp_1', isOpen: false, status: 'lost', amount: 5_989, currency: 'eur', dueBy: null, isRefundable: false }],
     }],
+    ['is to be paid back after its customer withdrew', {
+      withdrawals: [{ statedAt: TOO_OLD, name: 'Anna Kiss', email: 'a@example.com', isSignedIn: true, productIds: null, isOpen: true, closedAt: null, closedBy: null }],
+    }],
     ['has a refund on its way', {
       refundedAmount: 1, refunds: [{ id: 'r1', stripeRefundId: 're_1', amount: 1, status: 'pending', reason: 'Broken', createdAt: TOO_OLD }],
     }],
   ])('is an order that %s', async (_, open) => {
     const { id } = await oldOrderWithoutAccount()
-    const { status, disputes, owedAmount, lostAmount = 0, refundedAmount, refunds } = await stored(id)
+    const { status, disputes, owedAmount, lostAmount = 0, refundedAmount, refunds, withdrawals = [] } = await stored(id)
     await change(id, { $set: open })
     const before = await stored(id)
     await runJob()
     expect(await stored(id)).toEqual(before)
 
     // The same order when nothing is open any more, so it was this that kept it.
-    await change(id, { $set: { status, disputes, owedAmount, lostAmount, refundedAmount, refunds } })
+    await change(id, { $set: { status, disputes, owedAmount, lostAmount, refundedAmount, refunds, withdrawals } })
     await runJob()
     expect((await stored(id)).personalDataRemovedAt).toBeInstanceOf(Date)
   })

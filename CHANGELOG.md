@@ -51,7 +51,10 @@ The shop is new. It shares its name and its idea with the version of 2021, but n
 - The shop asks Stripe every 15 minutes for events that the webhook did not bring, so a refund from the Dashboard or a dispute is not lost. If you already run the shop
   with a restricted key, give it the right to read Events.
 - `npm run cli -- check-stripe` says whether the keys, the webhook, the domain and the account at Stripe are right. It charges nobody, also with live keys.
-- `SHOP_ALERT_EMAIL`: an address that gets an email when a refund failed, a payment does not fit its order, or the events of Stripe do not arrive.
+- `SHOP_ALERT_EMAIL`: an address that gets an email when a refund failed, a payment does not fit its order, a customer withdrew, or the events of Stripe do not arrive.
+- Customers can withdraw from an order that is paid, from its page or with a form that needs no account, and get an email with the date and the time. They can add
+  items while the request is open. Admins see it on the order and on the overview, and pay the money back or close the request. Nothing is paid back or put into stock
+  by itself, and an order is not shipped until an admin has decided. The new limit is `LIMIT_WITHDRAWAL`.
 - Emails about orders, payments, parcels and refunds.
 - Docker image and Compose file, health checks, migrations, tests with a real database.
 
