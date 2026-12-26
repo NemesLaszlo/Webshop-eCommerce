@@ -1,4 +1,4 @@
-import { api } from '@webshop/shared'
+import { api, type OrderEventType } from '@webshop/shared'
 import { ObjectId, type AggregationCursor, type UpdateFilter } from 'mongodb'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OrderDocument } from '../src/database/documents.ts'
@@ -16,7 +16,7 @@ beforeAll(async () => {
 afterAll(() => shop[Symbol.asyncDispose]())
 beforeEach(async () => {
   await shop.database.orders.deleteMany({})
-  shop.stripe.refundStatus = 'succeeded'
+  Object.assign(shop.stripe, { refundStatus: 'succeeded', refundRefusal: null })
 })
 afterEach(() => vi.restoreAllMocks())
 
@@ -78,8 +78,16 @@ const countRemoved = () => shop.database.orders.countDocuments({ personalDataRem
 
 describe('what is removed', () => {
   it('is every trace of the person, and nothing that the books need', async () => {
-    const { customer, id } = await oldOrder()
+    const { customer, id, intentId } = await oldOrder()
     await refund(id, 1_000)
+    // One that Stripe refuses, and then somebody pays it back in the Dashboard.
+    shop.stripe.refundRefusal = 'Your balance is too low.'
+    await refund(id, 500)
+    const inDashboard = { id: 're_dashboard', object: 'refund' as const, amount: 500, payment_intent: intentId, status: 'succeeded', failure_reason: null, metadata: {} }
+    shop.stripe.refunds.set(inDashboard.id, inDashboard)
+    await shop.stripe.sendEvent(shop.url, 'refund.created', inDashboard)
+    await shop.stripe.sendEvent(shop.url, 'charge.dispute.created', shop.stripe.setDispute('dp_old', intentId, 'needs_response'))
+    await shop.stripe.sendEvent(shop.url, 'charge.dispute.closed', shop.stripe.setDispute('dp_old', intentId, 'lost'))
     await change(id, { $set: { 'shippingAddress.line2': 'Door 4', 'shippingAddress.state': 'Pest' } })
     await deleteAccount(customer)
     const before = await stored(id)
@@ -88,8 +96,13 @@ describe('what is removed', () => {
     await runJob()
     const after = await stored(id)
     const events = [
-      ['created', null], ['paid', null], ['shipped', 'Shop Admin'], ['delivered', 'Shop Admin'], ['refundRequested', 'Shop Admin'], ['refundSucceeded', null],
-    ]
+      ['created', null, ''], ['paid', null, ''], ['shipped', 'Shop Admin', ''], ['delivered', 'Shop Admin', ''],
+      ['refundRequested', 'Shop Admin', ''], ['refundSucceeded', null, ''],
+      ['refundRequested', 'Shop Admin', ''], ['refundFailed', null, 'Your balance is too low.'],
+      ['refundRequested', null, 'Made in the Stripe Dashboard'], ['refundSucceeded', null, ''],
+      ['disputeOpened', null, 'fraudulent'], ['disputeClosed', null, 'lost'],
+    ] as const
+    expect(before.events).toHaveLength(events.length)
     // The whole document, so that nothing else can change unnoticed: amounts, lines, tax, number, dates and the id of the payment.
     expect(after).toEqual({
       ...before,
@@ -98,12 +111,13 @@ describe('what is removed', () => {
       checkoutHash: '',
       paidWith: null,
       shipment: { carrier: 'GLS', trackingNumber: '', shippedAt: before.shipment?.shippedAt },
-      refunds: [{ ...before.refunds[0], reason: '' }],
-      events: before.events.map(({ at }, index) => ({ type: events[index]?.[0], at, by: events[index]?.[1], note: '' })),
+      refunds: before.refunds.map((entry, index) => ({ ...entry, reason: ['', '', 'Made in the Stripe Dashboard'][index] })),
+      events: before.events.map(({ at }, index) => ({ type: events[index]?.[0], at, by: events[index]?.[1], note: events[index]?.[2] })),
       personalDataRemovedAt: expect.any(Date) as Date,
       updatedAt: expect.any(Date) as Date,
     })
-    expect(JSON.stringify(after)).not.toMatch(/kiss|person\d|fő utca|door 4|budapest|pest|1011|4242/i)
+    // Only texts that no random id can hold.
+    expect(JSON.stringify(after)).not.toMatch(/kiss|person\d|fő utca|door 4|budapest|visa/i)
   })
 
   it('is also the name of a customer who canceled', async () => {
@@ -115,7 +129,37 @@ describe('what is removed', () => {
     await change(id, { $set: { createdAt: TOO_OLD } })
     expect((await stored(id)).events).toMatchObject([{ by: 'Anna Kiss' }, { type: 'cancelled', by: 'Anna Kiss' }])
     await runJob()
-    expect(await stored(id)).toMatchObject({ status: 'cancelled', cancelReason: 'customer', shipment: null, events: [{ by: null }, { type: 'cancelled', by: null, note: '' }] })
+    expect(await stored(id)).toMatchObject({ status: 'cancelled', cancelReason: 'customer', shipment: null, events: [{ by: null }, { type: 'cancelled', by: null, note: 'Canceled by the customer.' }] })
+  })
+
+  it('is what Stripe said about a try to pay, but not why the order was canceled and the late money went back', async () => {
+    const customer = await shop.customer()
+    const { order, intentId } = await shop.placeOrder(customer, [{ productId: (await shop.product()).id, quantity: 1 }])
+    const id = new ObjectId(order.id)
+    const declined = shop.stripe.setIntent(intentId, 'requires_payment_method', 'The name Anna Kiss does not fit the card.')
+    await shop.stripe.sendEvent(shop.url, 'payment_intent.payment_failed', declined)
+    await customer.call(api.orders.cancel, { params: { id: order.id } })
+    await shop.pay(intentId)
+    await deleteAccount(customer)
+    await change(id, { $set: { createdAt: TOO_OLD } })
+    const before = await stored(id)
+    expect(before).toMatchObject({ paymentError: 'The name Anna Kiss does not fit the card.', refunds: [{ status: 'succeeded' }] })
+
+    await runJob()
+    const reason = 'The payment arrived after the order was canceled.'
+    const after = await stored(id)
+    expect(after).toMatchObject({ paymentError: null, refunds: [{ reason }] })
+    expect(after.events.map(({ type, note }) => [type, note])).toEqual([
+      ['created', ''], ['paymentFailed', ''], ['cancelled', 'Canceled by the customer.'], ['refundRequested', reason], ['refundSucceeded', ''],
+    ])
+  })
+
+  it('is also the note of an event that the job does not know', async () => {
+    const { id } = await oldOrderWithoutAccount()
+    const event = { type: 'commented' as OrderEventType, at: TOO_OLD, by: 'Shop Admin', note: 'Anna Kiss called' }
+    await change(id, { $push: { events: event } })
+    await runJob()
+    expect((await stored(id)).events.at(-1)).toEqual({ ...event, note: '' })
   })
 
   it('also goes from an order that the version before made without the new field', async () => {
@@ -184,7 +228,9 @@ describe('what stays as it is', () => {
   it('is an order whose refund starts while the job writes', async () => {
     const { id } = await oldOrderWithoutAccount()
     shop.stripe.refundStatus = 'pending'
-    const { store } = shop.services
+    const lines: string[] = []
+    const services = servicesWith({ lines })
+    const { store } = services
     const original = store.change.bind(store)
     let rounds = 0
     vi.spyOn(store, 'change').mockImplementationOnce((orderId, edit) => original(orderId, async (order, session) => {
@@ -193,8 +239,10 @@ describe('what stays as it is', () => {
       if (++rounds === 1) expect((await refund(id, 1_000)).status).toBe(200)
       return result
     }))
-    await runJob()
+    await runJob(services)
     expect(rounds).toBe(2)
+    // Nor is it counted.
+    expect(lines).toEqual([])
     expect(await stored(id)).toMatchObject({
       customer: { name: 'Anna Kiss' }, personalDataRemovedAt: null, refunds: [{ amount: 1_000, status: 'pending', reason: 'Anna Kiss sent it back' }],
     })
@@ -265,9 +313,24 @@ describe('the job', () => {
   it('does not write an order twice when two servers run it at the same moment', async () => {
     await copies(20)
     const lines: string[] = []
-    await Promise.all([runJob(servicesWith({ lines })), runJob(servicesWith({ lines }))])
+    const servers = [servicesWith({ lines }), servicesWith({ lines })]
+    const { promise: bothHaveTheList, resolve: go } = Promise.withResolvers<void>()
+    let waiting = 0
+    for (const { store } of servers) {
+      const original = store.change.bind(store)
+      // Nobody writes before both have found all 20 orders.
+      vi.spyOn(store, 'change').mockImplementationOnce(async (id, edit) => {
+        if (++waiting === servers.length) go()
+        await bothHaveTheList
+        return original(id, edit)
+      })
+    }
+    await Promise.all(servers.map((services) => runJob(services)))
     expect(await countRemoved()).toBe(20)
-    expect(lines.filter((line) => line.includes('could not be removed'))).toEqual([])
+    // Each order is counted by the server that cleared it. One that cleared none says nothing.
+    const entries = lines.map((line) => JSON.parse(line) as { level: number; orderCount: number })
+    expect(entries.every(({ level }) => level === 30)).toBe(true)
+    expect(entries.reduce((sum, { orderCount }) => sum + orderCount, 0)).toBe(20)
   })
 
   it('gets through more than one batch, also behind many orders of accounts that exist', async () => {

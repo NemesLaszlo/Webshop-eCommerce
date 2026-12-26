@@ -1,12 +1,19 @@
+import type { OrderEventType } from '@webshop/shared'
 import type { Document, ObjectId } from 'mongodb'
 import type { Config } from '../config.ts'
 import type { Database } from '../database/database.ts'
 import type { OrderDocument } from '../database/documents.ts'
 import type { Logger } from '../log.ts'
 import { isToBeShipped, type OrderStore } from './order.store.ts'
+import { SHOP_REASONS } from './refund.service.ts'
 
 /** Stands where the DTO of an address promises a text that is not empty. */
 const REMOVED = 'Removed'
+/**
+ * The events whose note is always from the shop, or a fixed word or an answer of Stripe about ids and amounts. Every other note is removed, also that of a
+ * type that is new. `paymentFailed` is not here: its text answers what the customer typed into the payment form, and could repeat it.
+ */
+const HARMLESS_NOTES: readonly OrderEventType[] = ['cancelled', 'refundFailed', 'disputeOpened', 'disputeClosed']
 /** Small, because MongoDB forgets a query when the next batch is not fetched within ten minutes. */
 const BATCH = 100
 
@@ -28,7 +35,7 @@ const isSettled = (order: OrderDocument): boolean =>
 
 /**
  * Takes the personal data out of old orders of deleted accounts. What the books need stays: the number, the products, all amounts, the
- * dates, the country, the id of the payment, and what admins did.
+ * dates, the country, the id of the payment, what admins did, and what the shop or Stripe wrote about refunds, disputes and the cancellation.
  */
 export class OldOrderService {
   private readonly database: Database
@@ -50,8 +57,7 @@ export class OldOrderService {
     let orderCount = 0
     for await (const { _id } of orders) {
       try {
-        const { personalDataRemovedAt } = await this.removeFrom(_id)
-        if (personalDataRemovedAt) orderCount++
+        if (await this.removeFrom(_id)) orderCount++
       } catch (error) {
         this.log.error({ err: error, orderId: _id }, 'The personal data of an old order could not be removed. It is tried again')
       }
@@ -59,15 +65,25 @@ export class OldOrderService {
     if (orderCount > 0) this.log.info({ orderCount, createdBefore }, 'The personal data of old orders was removed')
   }
 
-  /** Looks at the order again, because a refund can start at the same moment. The account is not looked up again: a deleted one never comes back. */
-  private removeFrom(id: ObjectId): Promise<OrderDocument> {
-    return this.store.change(id, (order) => {
+  /**
+   * Returns whether this call removed the data. It looks at the order again, because a refund can start at the same moment, or another server can
+   * be faster. The account is not looked up again: a deleted one never comes back.
+   */
+  private async removeFrom(id: ObjectId): Promise<boolean> {
+    let isRemoved = false
+    await this.store.change(id, (order) => {
+      // `change` starts again when somebody else was faster. Then the first round did not count.
+      isRemoved = false
       if (order.personalDataRemovedAt || !isSettled(order)) return false
       clearPersonalData(order)
       order.personalDataRemovedAt = new Date()
+      isRemoved = true
     })
+    return isRemoved
   }
 }
+
+const isFromShop = (reason: string): boolean => Object.values(SHOP_REASONS).includes(reason)
 
 function clearPersonalData(order: OrderDocument): void {
   // The id stays: it is in a unique index, and no other account ever gets it.
@@ -77,9 +93,14 @@ function clearPersonalData(order: OrderDocument): void {
   order.checkoutHash = ''
   order.paidWith = null
   if (order.shipment) order.shipment.trackingNumber = ''
-  for (const refund of order.refunds) refund.reason = ''
+  // The same text as in the notes of `paymentFailed`.
+  order.paymentError = null
+  for (const refund of order.refunds) {
+    if (!isFromShop(refund.reason)) refund.reason = ''
+  }
   for (const event of order.events) {
-    event.note = ''
+    // The note of a refund is its reason.
+    if (!HARMLESS_NOTES.includes(event.type) && !isFromShop(event.note)) event.note = ''
     // Everything else is done by admins, whose names stay.
     if (event.type === 'created' || event.type === 'cancelled') event.by = null
   }
