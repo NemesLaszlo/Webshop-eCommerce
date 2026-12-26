@@ -178,10 +178,14 @@ describe('the account', () => {
     const caller = { id: new ObjectId(client.id), name: 'Anna Kiss', email: client.email, role: 'customer' as const }
     await client.call(api.account.updateProfile, { body: { name: 'Anna Kiss', email: 'newer@example.com', password: PASSWORD } })
     await client.call(api.account.confirmEmail, { body: { token: await shop.tokenTo('newer@example.com'), password: PASSWORD } })
+    const mails = await shop.mailsTo(client.email)
     // This request was read before the address changed, so to it the old address is no change.
     const profile = await shop.services.accounts.updateProfile(caller, { name: 'Anna Nagy', email: client.email }, '192.0.2.4')
     expect(profile).toMatchObject({ name: 'Anna Nagy', email: 'newer@example.com' })
     expect(await shop.database.users.findOne({ _id: caller.id })).toMatchObject({ name: 'Anna Nagy', email: 'newer@example.com' })
+    // Not even a link: the password was not asked for.
+    expect(await shop.database.emailLinks.countDocuments({ email: client.email })).toBe(0)
+    expect(await shop.mailsTo(client.email)).toEqual(mails)
   })
 
   it('signs out all other devices with a new password', async () => {

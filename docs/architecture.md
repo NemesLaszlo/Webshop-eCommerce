@@ -102,7 +102,7 @@ Migrations run when the server starts. Each one runs once, and other servers wai
 An account belongs to an address whose owner opened a link. `EmailLinkService` sends the links, and `emailLinks` holds the hash of the token, the
 address, the account that wants to have it, or null for a new customer, and the end after 24 hours.
 
-1. `POST /api/account/register` takes only the address and always answers 204. A free address gets a link, and one with an account an email that
+1. `POST /api/account/register` takes only the address and answers 204 whether it has an account or not. A free address gets a link, and one with an account an email that
    says so. A blocked account gets nothing.
 2. `POST /api/account/email-link` tells the page whether the link still works and for which address. It does not use the link up.
 3. `POST /api/account/register/confirm` takes the token, the name and the password, makes the account and signs in. The two come after the link on
