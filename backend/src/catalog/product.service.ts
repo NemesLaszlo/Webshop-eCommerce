@@ -46,13 +46,17 @@ export class ProductService {
   }
 
   async update(id: ObjectId, { version, ...input }: UpdateProductDTO): Promise<AdminProductDTO> {
+    const before = await this.database.products.findOne({ _id: id }, { projection: { version: 1, imageIds: 1 } })
+    if (!before) throw Errors.productNotFound()
+    if (before.version !== version) throw Errors.productChanged()
     const fields = await this.toFields(input)
+    // Also those that stay, which does no harm. Before the product changes: a server that stops in between must not cost the others their last day.
+    await this.images.release(before.imageIds)
     const product = await this.refuseTakenSlug(() => this.database.products.findOneAndUpdate(
       { _id: id, version }, { $set: { ...fields, updatedAt: new Date() }, $inc: { version: 1 } }, { returnDocument: 'after' },
     ))
-    if (product) return toAdminProductDTO(product)
-    await this.get(id)
-    throw Errors.productChanged()
+    if (!product) throw Errors.productChanged()
+    return toAdminProductDTO(product)
   }
 
   /**

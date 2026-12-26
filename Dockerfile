@@ -22,7 +22,7 @@ COPY shared/package.json shared/
 RUN npm ci --omit=dev --workspace backend --no-audit --no-fund
 
 FROM node:26-alpine
-ENV NODE_ENV=production PORT=8080
+ENV NODE_ENV=production PORT=8080 STORAGE_FOLDER=/data/files
 WORKDIR /shop
 COPY --from=packages /shop/node_modules node_modules
 COPY package.json ./
@@ -30,7 +30,9 @@ COPY backend/package.json backend/
 COPY backend/seed/images backend/seed/images
 COPY --from=build /shop/backend/dist backend/dist
 COPY --from=build /shop/frontend/dist frontend/dist
-# A user without rights, who cannot change the files either.
+# The only place where the shop writes. A new volume at this place gets the same owner.
+RUN install -d -o node -g node /data/files
+# A user without rights, who cannot change the files of the program either.
 USER node
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --start-interval=1s \

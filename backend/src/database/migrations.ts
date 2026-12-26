@@ -1,5 +1,6 @@
-import { ObjectId } from 'mongodb'
+import { ObjectId, type Binary } from 'mongodb'
 import type { Logger } from 'pino'
+import type { FileStore } from '../storage/fileStore.ts'
 import type { Database } from './database.ts'
 import { withLease } from './lease.ts'
 
@@ -7,7 +8,7 @@ interface Migration {
   /** Never changes once it is published: the name records that the migration ran. */
   name: string
   /** Must be safe to run again, in case the server stopped in the middle. */
-  run: (database: Database) => Promise<void>
+  run: (database: Database, files: FileStore) => Promise<void>
 }
 
 /** The document disappears at the time in the field. */
@@ -72,16 +73,32 @@ const MIGRATIONS: Migration[] = [
       ])
     },
   },
+  {
+    name: '2026-12-26-move-images-to-storage',
+    // The version before cannot show a picture that has moved, so it has to be stopped first.
+    run: async (database, files) => {
+      const images = database.db.collection<{ _id: ObjectId; small?: Binary; large?: Binary; isDeleting?: boolean }>('images')
+      await images.updateMany({ isDeleting: { $exists: false } }, { $set: { isDeleting: false } })
+      // In small batches: MongoDB forgets a query when the next batch is not fetched within ten minutes.
+      for await (const { _id, small, large } of images.find({ small: { $exists: true } }, { batchSize: 10 })) {
+        for (const [size, content] of Object.entries({ small, large })) {
+          if (content) await files.save(`images/${_id.toHexString()}-${size}.webp`, Buffer.from(content.buffer))
+        }
+        // Only now. When the server stops before, the next start copies the picture again.
+        await images.updateOne({ _id }, { $unset: { small: 1, large: 1 } })
+      }
+    },
+  },
 ]
 
 /** Brings the database to the state that this version needs. When several servers start at once, one does it and the others wait. */
-export async function migrate(database: Database, log: Logger): Promise<void> {
+export async function migrate(database: Database, files: FileStore, log: Logger): Promise<void> {
   const work = async () => {
     const applied = new Set((await database.migrations.find().toArray()).map((migration) => migration._id))
     for (const migration of MIGRATIONS) {
       if (applied.has(migration.name)) continue
       log.info({ migration: migration.name }, 'Migrating the database')
-      await migration.run(database)
+      await migration.run(database, files)
       await database.migrations.insertOne({ _id: migration.name, appliedAt: new Date() })
     }
   }

@@ -58,7 +58,7 @@ not available, name opus for the run and record that the second opinion was lost
 | Path | What |
 |---|---|
 | `shared/` | Every endpoint with who may call it, what it takes and what it returns; the error codes; how money is counted. The server and the web client both use it |
-| `backend/src/` | The server: `accounts/`, `catalog/`, `orders/` (with payments and refunds), `mail/`, `jobs/`, `database/`, `http/`. `services.ts` puts them together |
+| `backend/src/` | The server: `accounts/`, `catalog/`, `orders/` (with payments and refunds), `mail/`, `jobs/`, `database/`, `storage/` (files in a folder, S3 or Azure), `http/`. `services.ts` puts them together |
 | `backend/tests/` | Tests against a real MongoDB, with a stand-in for Stripe; `stripe-contract.test.ts` checks the stand-in's side against Stripe |
 | `frontend/src/` | The pages: `shop/`, `orders/`, `account/`, `admin/`, with `ui/` (own controls), `api/` (typed calls), `layout/` and `lib/` |
 | `frontend/tests/` | Tests of what the pages decide without a browser |
@@ -91,7 +91,8 @@ npm run test:e2e                              # needs Docker too, and once: npx 
 ```
 
 With `STRIPE_MOCK_URL` or `STRIPE_TEST_SECRET_KEY` set, `npm test` also checks the requests against `stripe-mock` or a test
-account.
+account. With `S3_TEST_ENDPOINT` or `AZURE_TEST_CONNECTION_STRING` set, it also runs the tests of the storage against a stand-in: see
+`storage.test.ts`, and `ci.yml` for the images.
 
 ### Hard invariants and one-way doors
 

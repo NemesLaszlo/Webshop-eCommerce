@@ -12,6 +12,8 @@
     "build": "node build.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1197.0",
+    "@azure/storage-blob": "^12.34.0",
     "@webshop/shared": "*",
     "express": "^5.3.0",
     "helmet": "^9.0.0",

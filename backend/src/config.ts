@@ -22,6 +22,9 @@ const environment = z.object({
   /** A stand-in for Stripe in tests. Refused in production. */
   STRIPE_API_URL: optional(z.url().optional()),
 
+  /** Where files are kept. The settings of each one are in `storages`. */
+  STORAGE: optional(z.enum(['folder', 's3', 'azure']).default('folder')),
+
   SMTP_URL: optional(z.string().regex(/^smtps?:\/\//).default('smtp://localhost:1025')),
   MAIL_FROM: optional(z.string().default('Webshop <shop@example.com>')),
 
@@ -35,6 +38,41 @@ const environment = z.object({
   SHOP_TAX_PERCENT: optional(z.coerce.number().min(0).max(100).default(27)),
 })
 
+/** The settings of each storage. Only those of the chosen one are read. */
+const storages = {
+  folder: z.object({ STORAGE_FOLDER: optional(z.string().default('files')) }),
+  s3: z.object({
+    S3_BUCKET: optional(z.string('It is needed for STORAGE=s3.')),
+    S3_REGION: optional(z.string('It is needed for STORAGE=s3. Providers without regions often want "auto" or "us-east-1".')),
+    /** Only for other providers than Amazon. */
+    S3_ENDPOINT: optional(z.url({ protocol: /^https?$/ }).optional()),
+  }),
+  azure: z.object({
+    AZURE_STORAGE_CONTAINER: optional(z.string('It is needed for STORAGE=azure.')),
+    AZURE_STORAGE_CONNECTION_STRING: optional(z.string('It is needed for STORAGE=azure.')),
+  }),
+}
+
+export interface FolderSettings {
+  kind: 'folder'
+  folder: string
+}
+
+export interface S3Settings {
+  kind: 's3'
+  bucket: string
+  region: string
+  endpoint: string | null
+}
+
+export interface AzureSettings {
+  kind: 'azure'
+  container: string
+  connectionString: string
+}
+
+export type StorageSettings = FolderSettings | S3Settings | AzureSettings
+
 export interface Config {
   isProduction: boolean
   /** In production and at a real address, so that strangers can open it. */
@@ -45,6 +83,7 @@ export interface Config {
   logLevel: string
   mongoUri: string
   stripe: { secretKey: string; publishableKey: string; webhookSecret: string; apiUrl: URL | null }
+  storage: StorageSettings
   mail: { smtpUrl: string; from: string }
   shop: {
     name: string
@@ -64,14 +103,33 @@ const countryNames = new Intl.DisplayNames(['en'], { type: 'region', fallback: '
 const isCountry = (code: string): boolean =>
   /^[A-Z]{2}$/.test(code) && countryNames.of(code) !== undefined && new Intl.Locale(`und-${code}`).region === code
 
-/** Reads and checks all settings at once, so that a wrong one stops the start and not the first order. */
-export function readConfig(env: NodeJS.ProcessEnv): Config {
-  const result = environment.safeParse(env)
+function check<T extends z.ZodType>(schema: T, env: NodeJS.ProcessEnv): z.output<T> {
+  const result = schema.safeParse(env)
   // Only names and messages: a value could be a secret.
   if (!result.success) {
     throw new Error(`Wrong settings:\n${result.error.issues.map((issue) => `  ${issue.path.join('.')}: ${issue.message}`).join('\n')}`)
   }
-  const values = result.data
+  return result.data
+}
+
+function readStorage(kind: StorageSettings['kind'], env: NodeJS.ProcessEnv): StorageSettings {
+  switch (kind) {
+    case 'folder':
+      return { kind, folder: check(storages.folder, env).STORAGE_FOLDER }
+    case 's3': {
+      const { S3_BUCKET: bucket, S3_REGION: region, S3_ENDPOINT: endpoint = null } = check(storages.s3, env)
+      return { kind, bucket, region, endpoint }
+    }
+    case 'azure': {
+      const { AZURE_STORAGE_CONTAINER: container, AZURE_STORAGE_CONNECTION_STRING: connectionString } = check(storages.azure, env)
+      return { kind, container, connectionString }
+    }
+  }
+}
+
+/** Reads and checks all settings at once, so that a wrong one stops the start and not the first order. */
+export function readConfig(env: NodeJS.ProcessEnv): Config {
+  const values = check(environment, env)
   const isProduction = values.NODE_ENV === 'production'
   const publicUrl = new URL(values.PUBLIC_URL)
   const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(publicUrl.hostname)
@@ -115,6 +173,7 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
       webhookSecret: values.STRIPE_WEBHOOK_SECRET,
       apiUrl: values.STRIPE_API_URL ? new URL(values.STRIPE_API_URL) : null,
     },
+    storage: readStorage(values.STORAGE, env),
     mail: { smtpUrl: values.SMTP_URL, from: values.MAIL_FROM },
     shop: {
       name: values.SHOP_NAME,

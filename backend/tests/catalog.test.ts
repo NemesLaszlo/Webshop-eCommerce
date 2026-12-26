@@ -1,7 +1,15 @@
+import { readdir } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { join } from 'node:path'
 import { api, imageUrl, MAX_IMAGE_BYTES } from '@webshop/shared'
 import { ObjectId } from 'mongodb'
 import sharp from 'sharp'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { ImageService } from '../src/catalog/image.service.ts'
+import { createApp } from '../src/http/app.ts'
+import { createLog } from '../src/log.ts'
+import type { FileStore } from '../src/storage/fileStore.ts'
 import { PASSWORD, TestShop } from './support/shop.ts'
 
 let shop: TestShop
@@ -183,14 +191,117 @@ describe('pictures', () => {
     await shop.services.images.deleteUnused()
     expect((await shop.visitor().fetch(imageUrl(used ?? '', 'small'))).status).toBe(200)
     expect((await shop.visitor().fetch(imageUrl(unused ?? '', 'small'))).status).toBe(404)
+    expect(await shop.database.images.countDocuments({ _id: new ObjectId(unused) })).toBe(0)
+    expect(await filesOf(unused ?? '')).toEqual([])
   })
 
   it('are not deleted while a product is being saved with them', async () => {
-    const { id } = (await (await upload(await shop.admin(), new Uint8Array(await picture(10, 10).png().toBuffer()))).json()) as { id: string }
-    await shop.database.images.updateMany({}, { $set: { usedAt: new Date(0) } })
+    const id = await add()
+    await makeOld()
     await shop.services.images.reserve([new ObjectId(id)])
     await shop.services.images.deleteUnused()
     expect((await shop.visitor().fetch(imageUrl(id, 'small'))).status).toBe(200)
+  })
+
+  /** Uploads a small picture, past the pages. */
+  const add = async () => (await shop.services.images.add(await picture(10, 10).png().toBuffer())).id
+  /** As if all pictures were used for the last time long ago. */
+  const makeOld = () => shop.database.images.updateMany({}, { $set: { usedAt: new Date(0) } })
+  const filesOf = async (id: string) => (await readdir(join(shop.folder, 'images'))).filter((name) => name.includes(id)).sort()
+  /** The files of the shop, but with something else in place of one step. */
+  const filesWith = (changes: Partial<FileStore>): FileStore => ({
+    save: (name, content) => shop.files.save(name, content), read: (name) => shop.files.read(name), delete: (name) => shop.files.delete(name), ...changes,
+  })
+
+  it('are files, and the database only knows that they are there', async () => {
+    const id = await add()
+    expect(await filesOf(id)).toEqual([`${id}-large.webp`, `${id}-small.webp`])
+    expect(await shop.database.images.findOne({ _id: new ObjectId(id) }))
+      .toEqual({ _id: new ObjectId(id), usedAt: expect.any(Date) as Date, isDeleting: false })
+  })
+
+  it.each([0, 1])('leave nothing behind when the server stops after %i of their files', async (savedFiles) => {
+    let count = 0
+    const images = new ImageService(shop.database, filesWith({
+      save: async (name, content) => {
+        if (count++ === savedFiles) throw new Error('The server stopped')
+        await shop.files.save(name, content)
+      },
+    }))
+    const known = (await shop.database.images.distinct('_id')).map(String)
+    await expect(images.add(await picture(10, 10).png().toBuffer())).rejects.toThrow('The server stopped')
+    const id = (await shop.database.images.distinct('_id')).map(String).find((one) => !known.includes(one)) ?? ''
+    expect(await filesOf(id)).toHaveLength(savedFiles)
+    await makeOld()
+    await shop.services.images.deleteUnused()
+    expect(await shop.database.images.countDocuments({ _id: new ObjectId(id) })).toBe(0)
+    expect(await filesOf(id)).toEqual([])
+  })
+
+  it('are refused for a product as soon as their files are being deleted', async () => {
+    const id = await add()
+    await makeOld()
+    const { promise: isDeleting, resolve: started } = Promise.withResolvers<void>()
+    const { promise: maySave, resolve: goOn } = Promise.withResolvers<void>()
+    const images = new ImageService(shop.database, filesWith({
+      delete: async (name) => {
+        started()
+        await maySave
+        await shop.files.delete(name)
+      },
+    }))
+    const job = images.deleteUnused()
+    await isDeleting
+    // An admin whose form was open for a day saves it in this moment.
+    await expect(shop.product({ imageIds: [id] })).rejects.toMatchObject({ code: 'image.not_found' })
+    goOn()
+    await job
+    expect(await filesOf(id)).toEqual([])
+  })
+
+  it('are deleted by the next run when the storage did not answer', async () => {
+    const id = await add()
+    await makeOld()
+    const broken = new ImageService(shop.database, filesWith({ delete: () => Promise.reject(new Error('Out of order')) }))
+    await expect(broken.deleteUnused()).rejects.toThrow('Out of order')
+    expect((await shop.database.images.findOne({ _id: new ObjectId(id) }))?.isDeleting).toBe(true)
+    await shop.services.images.deleteUnused()
+    expect([await shop.database.images.countDocuments({ _id: new ObjectId(id) }), await filesOf(id)]).toEqual([0, []])
+  })
+
+  it('stay for a day after a product stopped showing them, so that a backup of the files still has them', async () => {
+    const admin = await shop.admin()
+    const [dropped, kept] = [await add(), await add()]
+    const { id, version, name, slug, brand, category, description, price, isActive } = await shop.product({ imageIds: [dropped, kept] })
+    await makeOld()
+    const body = { version, name, slug, brand, category, description, price, isActive, imageIds: [kept] }
+    expect((await admin.call(api.admin.updateProduct, { params: { id }, body })).status).toBe(200)
+    await shop.services.images.deleteUnused()
+    expect(await filesOf(dropped)).toHaveLength(2)
+
+    await shop.database.images.updateMany({}, { $set: { usedAt: new Date(Date.now() - 25 * 60 * 60_000) } })
+    await shop.services.images.deleteUnused()
+    expect([(await filesOf(dropped)).length, (await filesOf(kept)).length]).toEqual([0, 2])
+  })
+
+  it('that cannot be read are an error of their own, and the shop goes on', async () => {
+    const id = await add()
+    const lines: string[] = []
+    const log = createLog({ logLevel: 'info', isProduction: true }, { write: (line) => void lines.push(line) })
+    const images = new ImageService(shop.database, filesWith({ read: () => Promise.reject(new Error('Out of order')) }))
+    const server = createServer(createApp({ ...shop, services: { ...shop.services, images }, log }))
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const get = (path: string) => fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`)
+      const response = await get(imageUrl(id, 'small'))
+      expect([response.status, response.headers.get('cache-control')]).toEqual([500, 'no-store'])
+      expect(await response.text()).not.toContain('Out of order')
+      expect(lines.map((line) => JSON.parse(line) as object)).toMatchObject([{ level: 50, err: { message: 'Out of order' } }])
+      expect([(await get('/api/products')).status, (await get('/health/ready')).status]).toEqual([200, 200])
+    } finally {
+      server.closeAllConnections()
+      server.close()
+    }
   })
 })
 

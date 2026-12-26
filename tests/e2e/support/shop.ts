@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { expect, type APIRequestContext } from '@playwright/test'
 import { api, toSlug, type AddressDTO, type AdminProductDTO, type CartItemDTO, type CreateProductDTO, type Endpoint, type OrderDTO, type RequestOf, type ResponseOf, type UserRole } from '@webshop/shared'
 import { ObjectId } from 'mongodb'
-import { createLog, createServices, Database, readConfig, type OrderDocument, type Services } from './app.ts'
+import { createLog, createServices, Database, openFileStore, readConfig, type OrderDocument, type Services } from './app.ts'
 import { CONTROL_URL, shopSettings } from './settings.ts'
 import { setPayment, type PaymentStatus } from './stripe.ts'
 
@@ -25,8 +25,9 @@ export class Shop {
   static async open(): Promise<Shop> {
     const { mongoUri, stripeUrl } = (await (await fetch(`${CONTROL_URL}/addresses`)).json()) as { mongoUri: string; stripeUrl: string }
     const config = readConfig(shopSettings(mongoUri, stripeUrl, 'whsec_unused'))
+    const files = await openFileStore(config.storage)
     const database = await Database.connect(config.mongoUri)
-    return new Shop(database, createServices(database, config, createLog(config)))
+    return new Shop(database, createServices({ database, files, config, log: createLog(config) }))
   }
 
   async close(): Promise<void> {

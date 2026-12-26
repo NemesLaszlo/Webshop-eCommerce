@@ -8,17 +8,19 @@ import { createApp } from './http/app.ts'
 import { JobRunner } from './jobs/jobRunner.ts'
 import { createLog } from './log.ts'
 import { createJobs, createServices } from './services.ts'
+import { openFileStore } from './storage/fileStore.ts'
 
-/** Docker waits 10 seconds before it kills a container. */
+/** compose.yaml lets Docker wait 10 seconds before it kills the container. */
 const STOP_TIMEOUT = 8_000
 
 const config = readConfig(process.env)
 const log = createLog(config)
 
+const files = await openFileStore(config.storage)
 const database = await Database.connect(config.mongoUri)
-await migrate(database, log)
+await migrate(database, files, log)
 
-const services = createServices(database, config, log)
+const services = createServices({ database, files, config, log })
 await blockDemoAccounts({ database, config, sessions: services.sessions, log })
 const webRoot = resolve(process.env.WEB_ROOT ?? resolve(import.meta.dirname, '../../frontend/dist'))
 const server = createServer(createApp({ database, config, services, log, webRoot }))

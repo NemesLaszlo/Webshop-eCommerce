@@ -7,8 +7,8 @@ Express and MongoDB.
   stopped server are all handled, and [tested](docs/payments.md#how-it-is-tested).
 - **Stock that stays correct.** An order takes its goods at once, holds them for 30 minutes and gives them back when nobody pays.
 - **Also in it.** Accounts, reviews, emails, partial refunds, parcel numbers, disputes, low stock.
-- **Few parts.** One container, MongoDB, a Stripe account and a mail server. No Redis, no queue, no storage for files. Several servers can
-  share the work.
+- **Few parts.** One container, MongoDB, a Stripe account and a mail server. No Redis, no queue. Pictures are in a folder, in S3 or in Azure Blob
+  Storage. Several servers can share the work.
 
 What it does not do is in [Limits](docs/architecture.md#limits), for example orders without an account, or tax for several countries.
 
@@ -35,7 +35,7 @@ CVC. The emails of the shop arrive at <http://localhost:8026>.
 
 ## How it works
 
-![The browser, the server with its modules, and Stripe, the mail server and MongoDB around it](docs/diagrams/architecture.png)
+![The browser, the server with its modules, and Stripe, the mail server, MongoDB and the storage for files around it](docs/diagrams/architecture.png)
 
 | Folder | What is in it |
 |---|---|

@@ -35,6 +35,7 @@ jobs:
         run: npm audit --omit=dev
 
   test:
+    # The rules for `main` wait for a check with this name.
     name: Tests with MongoDB and stripe-mock
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -43,6 +44,13 @@ jobs:
         # Nothing updates it by itself. Take the newest one together with a new version of the `stripe` package.
         image: stripe/stripe-mock:v0.208.0@sha256:ecaee43a151c7313ada1c02db1ef299da6b0d1cee8f0b9414a8ac1df980c5dbf
         ports: ["12111:12111"]
+      # Stand-ins for the two storage services. Take the newest ones together with new versions of their packages.
+      s3mock:
+        image: adobe/s3mock:5.2.3@sha256:ab01a6946750f451ca215a47e91030695b260e4003b8a5a6201d25029b8fca92
+        ports: ["9090:9090"]
+      azurite:
+        image: mcr.microsoft.com/azure-storage/azurite:3.38.0@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec
+        ports: ["10000:10000"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,6 +63,8 @@ jobs:
       - run: npm test
         env:
           STRIPE_MOCK_URL: http://127.0.0.1:12111
+          S3_TEST_ENDPOINT: http://127.0.0.1:9090
+          AZURE_TEST_CONNECTION_STRING: UseDevelopmentStorage=true
 
   e2e:
     name: End-to-end tests in browsers

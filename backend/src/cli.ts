@@ -5,6 +5,7 @@ import { migrate } from './database/migrations.ts'
 import { createLog } from './log.ts'
 import { seed } from './seed.ts'
 import { createServices } from './services.ts'
+import { openFileStore } from './storage/fileStore.ts'
 
 const HELP = `Commands for the shop:
   migrate         brings the database up to date. The server also does it when it starts
@@ -19,10 +20,11 @@ if (!command || !['migrate', 'seed', 'admin'].includes(command) || (command === 
 
 const config = readConfig(process.env)
 const log = createLog({ ...config, logLevel: 'warn' })
+const files = await openFileStore(config.storage)
 const database = await Database.connect(config.mongoUri)
-const services = createServices(database, config, log)
+const services = createServices({ database, files, config, log })
 try {
-  await migrate(database, log)
+  await migrate(database, files, log)
   if (command === 'seed') {
     if (config.isOnline) {
       throw new Error('The password of the demo accounts is public, so they are not for a shop that is online.')
