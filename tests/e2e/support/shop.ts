@@ -28,7 +28,7 @@ export class Shop {
     const files = await openFileStore(config.storage)
     const log = createLog(config)
     const cache = await openCache(config, log)
-    const database = await Database.connect(config.mongoUri)
+    const database = await Database.connect(config.mongoUri, log)
     return new Shop(database, createServices({ database, files, cache, config, log }))
   }
 

@@ -21,7 +21,7 @@ warnAboutTestMailbox(config, log)
 
 const files = await openFileStore(config.storage)
 const cache = await openCache(config, log)
-const database = await Database.connect(config.mongoUri)
+const database = await Database.connect(config.mongoUri, log)
 await migrate(database, files, log)
 
 const services = createServices({ database, files, cache, config, log })

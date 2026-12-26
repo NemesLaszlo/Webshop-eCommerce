@@ -36,6 +36,8 @@ The shop is new. It shares its name and its idea with the version of 2021, but n
 - A cache for the catalog, in the memory of the server or, with `CACHE=redis`, in Redis for several servers. What an admin changes shows at once. Stock that an
   order takes can be 30 seconds old in the catalog, and `CACHE_CATALOG_LIFETIME` changes that. The checkout always uses the real price and stock. See
   [Cache](docs/deployment.md#cache).
+- When a new connection to the database gets no answer, a request waits 5 seconds for it and no longer 30, then the shop tries again. The log
+  gets the warning "A new connection to the database failed".
 - Emails about orders, payments, parcels and refunds.
 - Docker image and Compose file, health checks, migrations, tests with a real database.
 
