@@ -11,7 +11,7 @@ import { idParams, pageOf, pageQuery } from './common.ts'
 import { defineEndpoint } from './endpoint.ts'
 import {
   adminOrderDTO, adminOrderSummaryDTO, adminPaymentDTO, createOrderDTO, orderDTO, orderSummaryDTO, overviewDTO, paymentDTO, queryAdminOrdersDTO, queryOrdersDTO,
-  quoteCartDTO, quoteDTO, refundOrderDTO, shipOrderDTO, shopConfigDTO,
+  quoteCartDTO, quoteDTO, refundOrderDTO, settleRefundDTO, shipOrderDTO, shopConfigDTO,
 } from './orders.ts'
 import { adminPolicyDTO, adminPolicySummaryDTO, policyDTO, policyParams, policySummaryDTO, publishPolicyDTO, queryPolicyDTO } from './pages.ts'
 
@@ -224,7 +224,13 @@ export const api = {
     }),
     refundOrder: defineEndpoint({
       method: 'post', path: '/api/admin/orders/:id/refunds', access: 'admin', summary: 'Pays back a part of an order or all of it. Also of a canceled order that has a refund, when that one failed',
-      params: idParams, body: refundOrderDTO, response: adminOrderDTO, errors: ['order.not_found', 'order.wrong_status', 'refund.too_high'],
+      params: idParams, body: refundOrderDTO, response: adminOrderDTO, errors: ['order.not_found', 'order.wrong_status', 'refund.too_high', 'refund.disputed'],
+    }),
+    settleRefund: defineEndpoint({
+      method: 'post', path: '/api/admin/orders/:id/refunds/outside', access: 'admin',
+      summary: 'Records that owed money is paid back another way than through Stripe, and tells the customer. It moves no money',
+      params: idParams, body: settleRefundDTO, response: adminOrderDTO,
+      errors: ['order.not_found', 'order.wrong_status', 'refund.too_high', 'refund.disputed', 'payment.unavailable'],
     }),
     users: defineEndpoint({
       method: 'get', path: '/api/admin/users', access: 'admin', summary: 'The accounts, the newest first',

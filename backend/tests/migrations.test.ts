@@ -4,6 +4,7 @@ import { imageUrl } from '@webshop/shared'
 import { Binary, ObjectId } from 'mongodb'
 import sharp from 'sharp'
 import { afterAll, beforeEach, expect, it } from 'vitest'
+import type { OrderDocument } from '../src/database/documents.ts'
 import { withLease } from '../src/database/lease.ts'
 import { migrate } from '../src/database/migrations.ts'
 import { createLog } from '../src/log.ts'
@@ -143,6 +144,38 @@ it('makes the links to email addresses expire, and leaves accounts as they are',
     expect(indexes.find(({ name }) => name === 'expiresAt_1')).toMatchObject({ expireAfterSeconds: 0 })
   }
   expect(await users.findOne({ email })).toEqual(account)
+})
+
+it('starts to count what banks took, and the database refuses to give away more than was paid', async () => {
+  const customer = await shop.customer()
+  const items = [{ productId: (await shop.product()).id, quantity: 1 }]
+  const [first, second] = [await shop.placeOrder(customer, items), await shop.placeOrder(await shop.customer(), items)]
+  const { orders, migrations } = shop.database
+  const [old, lost] = [new ObjectId(first.order.id), new ObjectId(second.order.id)]
+  const { total } = first.order.totals
+  // As the version before stored them.
+  const written = { disputes: [{ id: 'dp_1', isOpen: true }], refundedAmount: total, refunds: [{ id: 'r1', stripeRefundId: 're_1', amount: total, status: 'succeeded' as const, reason: '', createdAt: usedAt }] }
+  await orders.updateOne({ _id: old }, { $set: written, $unset: { lostAmount: 1 } })
+  await orders.updateOne({ _id: lost }, { $set: { lostAmount: 1_000 } })
+  const before = await orders.findOne({ _id: old })
+  for (let i = 0; i < 2; i++) {
+    await migrations.deleteOne({ _id: '2026-12-26-order-lost-amount' })
+    await migrate(shop.database, shop.files, log)
+    // Nothing else of the order changes, the disputes and refunds neither.
+    expect(await orders.findOne({ _id: old })).toEqual({ ...before, lostAmount: 0 })
+    expect(await orders.findOne({ _id: lost })).toHaveProperty('lostAmount', 1_000)
+  }
+
+  const change = (values: Partial<OrderDocument>) => orders.updateOne({ _id: lost }, { $set: values })
+  const refused = { code: 121 }
+  await expect(change({ refundedAmount: total - 999 })).rejects.toMatchObject(refused)
+  await expect(change({ refundedAmount: -1 })).rejects.toMatchObject(refused)
+  // It would make room for a refund above the total.
+  await expect(change({ refundedAmount: total + 1, lostAmount: -1 })).rejects.toMatchObject(refused)
+  expect((await change({ refundedAmount: total - 1_000 })).modifiedCount).toBe(1)
+  // An order of the version before, while both run.
+  expect((await orders.updateOne({ _id: old }, { $unset: { lostAmount: 1 } })).modifiedCount).toBe(1)
+  await expect(orders.updateOne({ _id: old }, { $set: { refundedAmount: total + 1 } })).rejects.toMatchObject(refused)
 })
 
 it('makes room for the versions of the pages, and says of old orders that none were recorded', async () => {

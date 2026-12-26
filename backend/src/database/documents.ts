@@ -107,6 +107,29 @@ export interface OrderRefund {
   status: RefundStatus
   reason: string
   createdAt: Date
+  /** An admin paid it another way than through Stripe, and `stripeRefundId` stays null. Missing in a refund of the version before, which means no. */
+  isOutsideStripe?: boolean
+  /** It failed here, but Stripe says that it succeeded. It still does not count as paid back: a person has to look. Missing means no. */
+  isSucceededAtStripe?: boolean
+}
+
+/**
+ * What Stripe said about a dispute when it was read last. In an entry of the version before, everything after `isOpen` is missing until
+ * the next report about it. `disputeStateOf` and `isBlocked` in `orderMoney.ts` say what it means.
+ */
+export interface OrderDispute {
+  /** Stripe's. */
+  id: string
+  isOpen: boolean
+  /** Stripe's word for it, also one that Stripe adds later. */
+  status?: string
+  amount?: number
+  /** Can be another one than that of the order. */
+  currency?: string
+  /** Until when Stripe takes an answer. */
+  dueBy?: Date | null
+  /** Whether Stripe pays back while it is open. */
+  isRefundable?: boolean
 }
 
 export interface OrderEvent {
@@ -146,11 +169,16 @@ export interface OrderDocument {
   refunds: OrderRefund[]
   /** The refunds that succeeded or are on their way. */
   refundedAmount: number
-  /** What the customer should have got back, but did not, because a refund failed. A later refund counts as its repetition. */
+  /**
+   * What the customer should have got back, but did not, because a refund failed. A later refund counts as its repetition. A dispute never
+   * changes it, so what is owed after the bank took money is less: see `owedOf`.
+   */
   owedAmount: number
+  /** What the bank took back because of disputes, for the queries. Everything else asks `lostAmountOf`. Missing in an order that the version before made while both ran. */
+  lostAmount?: number
   isRestocked: boolean
   /** By Stripe's id. One payment can have several, and the end of one can be reported before its start. */
-  disputes: { id: string; isOpen: boolean }[]
+  disputes: OrderDispute[]
   events: OrderEvent[]
   /** Since then the name, the addresses and every text that could lead to the person are gone, for good. Null while they are there. See `OldOrderService`. */
   personalDataRemovedAt: Date | null

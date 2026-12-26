@@ -115,6 +115,19 @@ const MIGRATIONS: Migration[] = [
     },
   },
   {
+    name: '2026-12-26-order-lost-amount',
+    // The version before makes orders without the field and keeps it where it is, so the rule takes a missing one for 0, as `orderMoney.ts` does.
+    run: async ({ db, orders }) => {
+      await orders.updateMany({ lostAmount: { $exists: false } }, { $set: { lostAmount: 0 } })
+      const lostAmount = { $ifNull: ['$lostAmount', 0] }
+      // What was paid back and what the bank took are never more than what was paid. Neither may be negative, or it would make room for the other.
+      const validator = {
+        $expr: { $and: [{ $gte: ['$refundedAmount', 0] }, { $gte: [lostAmount, 0] }, { $lte: [{ $add: ['$refundedAmount', lostAmount] }, '$totals.total'] }] },
+      }
+      await db.command({ collMod: 'orders', validator, validationLevel: 'strict', validationAction: 'error' })
+    },
+  },
+  {
     name: '2026-12-26-policy-versions',
     // Makes the collection too, which the version before does not know. It still makes orders without `policies`, and they count as null.
     run: async ({ orders, policyVersions }) => {

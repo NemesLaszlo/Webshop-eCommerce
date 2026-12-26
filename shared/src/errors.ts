@@ -51,6 +51,8 @@ export const ERROR_STATUS = {
   'payment.in_progress': 409,
   'payment.amount_too_small': 409,
   'refund.too_high': 409,
+  /** The bank of the customer decides about the payment, and until then Stripe pays nothing back. */
+  'refund.disputed': 409,
 } as const satisfies Record<string, number>
 
 export type ErrorCode = keyof typeof ERROR_STATUS

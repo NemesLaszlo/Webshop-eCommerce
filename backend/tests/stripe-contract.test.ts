@@ -38,6 +38,15 @@ describe.skipIf(!mockUrl)('stripe-mock', () => {
     expect((await gateway.getCharge('ch_1')).object).toBe('charge')
     expect((await gateway.getBalanceTransaction('txn_1')).object).toBe('balance_transaction')
     expect(await gateway.findRefund('pi_1', crypto.randomUUID())).toBeNull()
+    expect((await gateway.listRefunds('pi_1')).map(({ object }) => object)).toEqual(['refund'])
+    const [dispute, ...others] = await gateway.listDisputes('pi_1')
+    expect(others).toEqual([])
+    // What the shop stores of it.
+    expect(dispute).toMatchObject({
+      object: 'dispute', status: expect.any(String) as string, amount: expect.any(Number) as number, currency: expect.any(String) as string,
+      is_charge_refundable: expect.any(Boolean) as boolean,
+    })
+    expect(dispute?.evidence_details).toHaveProperty('due_by')
   })
 })
 
@@ -65,6 +74,7 @@ describe.skipIf(!testKey)('a Stripe test account', { timeout: 60_000 }, () => {
     expect((await gateway.createRefund(intent.id, refundId, 1_000)).id).toBe(first.id)
     expect((await gateway.findRefund(intent.id, refundId))?.id).toBe(first.id)
     expect(await gateway.findRefund(intent.id, crypto.randomUUID())).toBeNull()
+    expect((await gateway.listRefunds(intent.id)).map(({ id }) => id)).toEqual([first.id])
     expect(await gateway.getRefund(first.id)).toMatchObject({ amount: 1_000, status: 'succeeded', metadata: { refundId } })
     await expect(gateway.createRefund(intent.id, crypto.randomUUID(), 5_000)).rejects.toThrow(/greater than/)
   })
@@ -132,5 +142,11 @@ describe.skipIf(!testKey)('a Stripe test account', { timeout: 60_000 }, () => {
 
   it.skipIf(isUnclaimed)('knows a dispute that does not exist', async () => {
     expect(await gateway.getDispute('dp_that_does_not_exist')).toBeNull()
+  })
+
+  it.skipIf(isUnclaimed)('lists no dispute for a payment without one', async () => {
+    const intent = await gateway.createIntent(order())
+    await pay(intent.id, 'pm_card_visa')
+    expect(await gateway.listDisputes(intent.id)).toEqual([])
   })
 })

@@ -57,6 +57,14 @@ export class MailTemplates {
     ])
   }
 
+  /** The money does not come through the payment, so the customer would look for it in the wrong place. */
+  orderRefundedOutside(order: OrderDocument, amount: number): MailContent {
+    return this.build(`A refund for your order ${order.number}`, order.customer.name, [
+      `${formatMoney(amount, order.currency)} goes back to you another way, not through your payment.`,
+      this.orderLink(order),
+    ])
+  }
+
   orderExpired(order: OrderDocument): MailContent {
     return this.build(`Your order ${order.number} was canceled`, null, [
       'We did not receive a payment in time, so we canceled the order. You were not charged. You can order again whenever you like.',

@@ -8,14 +8,14 @@ import type { Logger } from '../log.ts'
 import type { MailService } from '../mail/mail.service.ts'
 import type { MailTemplates } from '../mail/templates.ts'
 import type { RateLimiter } from '../shop/rateLimiter.ts'
+import type { DisputeService } from './dispute.service.ts'
 import { addEvent, type OrderStore } from './order.store.ts'
+import { settleMoney } from './orderMoney.ts'
 import type { RefundService } from './refund.service.ts'
 import { cancelReasonOf, idOf, paidWithOf, type StripeGateway } from './stripe.gateway.ts'
 
 /** A direct debit can take days. The goods stay reserved, and the job looks again after this time. */
 const PROCESSING_RECHECK = 60 * 60_000
-/** A status that is not here, also one that Stripe adds later, is open: a mark too many is better than one that is missing. */
-const CLOSED_DISPUTES = ['won', 'lost', 'warning_closed', 'prevented']
 const PAYMENT_MISSING = { note: 'Stripe does not know the payment.' }
 
 /** For the history of the order, which only admins see. */
@@ -41,6 +41,7 @@ export class PaymentService {
   private readonly database: Database
   private readonly store: OrderStore
   private readonly gateway: StripeGateway
+  private readonly disputes: DisputeService
   private readonly refunds: RefundService
   private readonly mails: MailService
   private readonly templates: MailTemplates
@@ -51,6 +52,7 @@ export class PaymentService {
     database: Database
     store: OrderStore
     gateway: StripeGateway
+    disputes: DisputeService
     refunds: RefundService
     mails: MailService
     templates: MailTemplates
@@ -60,6 +62,7 @@ export class PaymentService {
     this.database = services.database
     this.store = services.store
     this.gateway = services.gateway
+    this.disputes = services.disputes
     this.refunds = services.refunds
     this.mails = services.mails
     this.templates = services.templates
@@ -124,7 +127,11 @@ export class PaymentService {
         await this.refunds.applyReport(event.data.object.id)
         break
       case 'charge.dispute.created':
+      case 'charge.dispute.updated':
       case 'charge.dispute.closed':
+      case 'charge.dispute.funds_withdrawn':
+      case 'charge.dispute.funds_reinstated':
+        // Stripe does not say which of them tells that a lost dispute was won later. Each one leads to the same look at the dispute.
         await this.applyDispute(event.data.object.id)
         break
       default:
@@ -251,6 +258,8 @@ export class PaymentService {
         current.isPaymentProcessing = false
         current.paymentError = null
         addEvent(current, 'paid')
+        // Refunds or a dispute can have been reported before.
+        settleMoney(current)
         await this.mails.queue(current.customer.email, this.templates.orderPaid(current), session)
         return
       }
@@ -286,21 +295,16 @@ export class PaymentService {
     }
   }
 
+  /**
+   * The payment comes first when the order does not know it yet, so that the order becomes paid, with its date and its email, before the bank
+   * takes the money. An order that was canceled starts to pay a late payment back. It has to, whatever becomes of the dispute: when the bank
+   * decides for the shop, the customer is owed that money, and nothing else would say so.
+   */
   private async applyDispute(disputeId: string): Promise<void> {
-    const dispute = await this.gateway.getDispute(disputeId)
-    // As with a payment: the secret of the webhook and the key are from different accounts.
-    if (!dispute) throw Errors.paymentUnavailable(`Stripe reported the dispute ${disputeId}, but does not know it`)
-    const isOpen = !CLOSED_DISPUTES.includes(dispute.status)
-    const intentId = idOf(dispute.payment_intent)
+    const intentId = idOf((await this.disputes.read(disputeId)).payment_intent)
     const order = intentId ? await this.database.orders.findOne({ paymentIntentId: intentId }) : null
-    if (!order) return
-    await this.store.change(order._id, (current) => {
-      const known = current.disputes.find(({ id }) => id === dispute.id)
-      // The same event can come twice, and an answer of Stripe from before the end can be written after it.
-      if (known && (isOpen || !known.isOpen)) return false
-      if (known) known.isOpen = false
-      else current.disputes.push({ id: dispute.id, isOpen })
-      addEvent(current, isOpen ? 'disputeOpened' : 'disputeClosed', null, isOpen ? dispute.reason : dispute.status)
-    })
+    if (!intentId || !order) return
+    if (order.status === 'pendingPayment' || order.status === 'cancelled') await this.applyReport(intentId)
+    await this.disputes.apply(order._id, disputeId)
   }
 }
