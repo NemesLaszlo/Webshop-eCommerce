@@ -10,6 +10,7 @@ import { DetailRow } from './DetailRow.tsx'
 import { OrderActions } from './OrderActions.tsx'
 import { OrderHistory } from './OrderHistory.tsx'
 import { OrderPayment } from './OrderPayment.tsx'
+import { OrderWithdrawal } from './OrderWithdrawal.tsx'
 
 const CANCEL_REASON_NAMES: Record<CancelReason, string> = {
   customer: 'The customer canceled it', expired: 'It was not paid in time', newCheckout: 'The customer started another checkout', shop: 'The shop or Stripe canceled it',
@@ -25,6 +26,7 @@ export function Order({ order }: { order: AdminOrderDTO }) {
           <p className="mt-1">Their bank wants the money back. Answer the dispute in the Stripe Dashboard in time.{order.status === 'paid' && ' Do not send the goods before that.'}</p>
         </Notice>
       )}
+      <OrderWithdrawal order={order} />
       <OrderActions order={order} />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[auto_1fr]">
         <div className="grid min-w-0 gap-4">

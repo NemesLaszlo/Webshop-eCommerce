@@ -2,6 +2,7 @@ import { parseMoney, refundOrderDTO, toDecimalText, type AdminOrderDTO, type Ref
 import { useMoney } from '../lib/format.ts'
 import { placeError } from '../lib/serverErrors.ts'
 import { useForm } from '../lib/useForm.ts'
+import { openWithdrawal } from '../lib/withdrawal.ts'
 import { Button, ErrorNote } from '../ui/controls.tsx'
 import { CloseButton, Dialog, DialogActions } from '../ui/Dialog.tsx'
 import { Checkbox, TextField } from '../ui/fields.tsx'
@@ -31,6 +32,8 @@ export function RefundDialog({ order, onRefund, onClose }: {
         <TextField {...form.field('reason')} label="Reason" autoComplete="off" hint="Only admins see it." />
         {order.isRestocked
           ? <p className="text-sm text-muted">The items of this order are back in stock already.</p>
+          // The server refuses it too: with all items back in stock, the rest of the order could never be shipped.
+          : openWithdrawal(order)?.productIds ? <p className="text-sm">The customer withdrew from a part of this order, so not all items go back into stock. Add them under Products.</p>
           : <Checkbox {...form.field('restock')} label={`Put all items of this order back into stock${order.status === 'paid' ? '. It cannot be shipped then' : ''}`} />}
         <ErrorNote>{form.error}</ErrorNote>
         <DialogActions>

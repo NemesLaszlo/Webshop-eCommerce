@@ -1,0 +1,22 @@
+import { takesWithdrawal, type OrderDTO, type OrderLineDTO, type WithdrawalDTO } from '@webshop/shared'
+
+/** The statement of the customer that the shop has not decided on yet, or null. */
+export const openWithdrawal = ({ withdrawal }: Pick<OrderDTO, 'withdrawal'>): WithdrawalDTO | null => (withdrawal?.closedAt === null ? withdrawal : null)
+
+/** What the page to withdraw from an order shows: the statement to confirm, or why there is none. */
+export type WithdrawalState = 'possible' | 'open' | 'bankIsWorking' | 'unpaid' | 'cancelled' | 'refunded'
+
+export function withdrawalState(order: OrderDTO): WithdrawalState {
+  if (takesWithdrawal(order)) return 'possible'
+  // Before the status: a customer who withdrew and has the money back wants to read that the statement arrived.
+  if (openWithdrawal(order)) return 'open'
+  if (order.status === 'cancelled' || order.status === 'refunded') return order.status
+  return order.isPaymentProcessing ? 'bankIsWorking' : 'unpaid'
+}
+
+/** The lines that a statement names. Null when it is for the whole order. */
+export const withdrawnLines = (lines: OrderLineDTO[], productIds: string[] | null): OrderLineDTO[] | null =>
+  productIds && lines.filter(({ productId }) => productIds.includes(productId))
+
+/** Whether the day is over, where the admin is. The money can still be sent on the day itself. */
+export const isDayOver = (day: string, now = new Date()): boolean => new Date(day).setHours(24, 0, 0, 0) <= now.getTime()

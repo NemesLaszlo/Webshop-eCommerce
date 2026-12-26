@@ -30,6 +30,8 @@ export const router = createBrowserRouter([
           { path: 'products/:slug', lazy: () => import('./shop/ProductPage.tsx') },
           { path: 'cart', lazy: () => import('./shop/CartPage.tsx') },
           { path: 'payment-and-shipping', lazy: () => import('./shop/PaymentAndShippingPage.tsx') },
+          // Not behind the sign-in: a deleted or blocked account does not end a contract.
+          { path: 'withdraw', lazy: () => import('./orders/WithdrawPage.tsx') },
           ...POLICY_SLUGS.map((slug) => ({
             path: slug,
             lazy: async () => {

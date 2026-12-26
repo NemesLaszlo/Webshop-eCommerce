@@ -8,6 +8,7 @@ import { OrderLines } from './OrderLines.tsx'
 import { OrderPolicies } from './OrderPolicies.tsx'
 import { OrderState } from './OrderState.tsx'
 import { OrderSteps } from './OrderSteps.tsx'
+import { OrderWithdrawal } from './OrderWithdrawal.tsx'
 import { isPayable } from './useOrder.ts'
 
 export function OrderDetails({ order }: { order: OrderDTO }) {
@@ -22,6 +23,7 @@ export function OrderDetails({ order }: { order: OrderDTO }) {
           {/* It stays the same one when the order is paid, because it takes care of the focus. */}
           <OrderState order={order} />
           {paysFirst && <OrderSteps order={order} />}
+          <OrderWithdrawal order={order} />
           <Section title="Shipping address" icon={MapPin}><Address address={order.shippingAddress} /></Section>
         </div>
         <Section title="Items" icon={ShoppingBag}>
