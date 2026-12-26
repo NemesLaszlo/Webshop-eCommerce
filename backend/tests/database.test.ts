@@ -1,12 +1,14 @@
 import { connect, createServer, type AddressInfo, type Socket } from 'node:net'
-import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest'
 import { Database } from '../src/database/database.ts'
 import { createLog } from '../src/log.ts'
 
-/** Passes everything on to the database of the tests, but can leave connections without an answer. */
+/** Passes everything on to the database of the tests, but can leave a new connection without an answer, or all of them. */
 async function openProxy() {
   const target = new URL(inject('mongoUri'))
   const sockets = new Set<Socket>()
+  /** The connections to the database, each with the one that gets its answers. */
+  const answers = new Map<Socket, Socket>()
   let isNextIgnored = false
   const server = createServer((socket) => {
     sockets.add(socket.on('error', () => {}))
@@ -16,7 +18,11 @@ async function openProxy() {
     }
     const upstream = connect(Number(target.port), target.hostname).on('error', () => socket.destroy())
     sockets.add(upstream)
-    socket.on('close', () => upstream.destroy())
+    answers.set(upstream, socket)
+    socket.on('close', () => {
+      upstream.destroy()
+      answers.delete(upstream)
+    })
     socket.pipe(upstream).pipe(socket)
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -25,6 +31,8 @@ async function openProxy() {
   return {
     uri: uri.href,
     ignoreNext: () => { isNextIgnored = true },
+    holdAnswers: () => answers.forEach((socket, upstream) => void upstream.unpipe(socket)),
+    sendAnswers: () => answers.forEach((socket, upstream) => void upstream.pipe(socket)),
     close: async () => {
       for (const socket of sockets) socket.destroy()
       await new Promise((resolve) => server.close(resolve))
@@ -68,5 +76,42 @@ describe('a new connection to the database that gets no answer', () => {
       { level: 40, error: 'MongoNetworkTimeoutError', connectionId: 2, msg: 'A new connection to the database failed' },
     ])
     expect(lines.join('')).not.toMatch(/127\.0\.0\.1|mongodb:/)
+  })
+})
+
+describe('a ping', () => {
+  let proxy: Awaited<ReturnType<typeof openProxy>>
+  let database: Database
+
+  beforeEach(async () => {
+    proxy = await openProxy()
+    database = await Database.connect(proxy.uri, createLog({ logLevel: 'silent', isProduction: true }))
+    await database.ping()
+  })
+
+  afterEach(async () => {
+    await database.close()
+    await proxy.close()
+  })
+
+  /** How long it takes until a ping fails. */
+  async function failingPing(): Promise<number> {
+    const start = performance.now()
+    await expect(database.ping()).rejects.toThrow()
+    return performance.now() - start
+  }
+
+  it('gives up when an open connection is silent, and works again with the database', async () => {
+    proxy.holdAnswers()
+    expect(await failingPing()).toBeLessThan(4_000)
+    proxy.sendAnswers()
+    await database.ping()
+  })
+
+  it('gives up as fast when there is no database', async () => {
+    await proxy.close()
+    // This one notices that its connection is gone. The next one waits for a database.
+    await failingPing()
+    expect(await failingPing()).toBeLessThan(4_000)
   })
 })

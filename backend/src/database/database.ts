@@ -76,8 +76,12 @@ export class Database {
     await this.counters.updateOne({ _id: `lock:${name}` }, { $inc: { value: 1 } }, { upsert: true, session })
   }
 
+  /**
+   * Fails when the database does not answer within 3 seconds, so before the health check of the Dockerfile gives up. The driver then
+   * closes the connection that was silent, and the next ping opens another one.
+   */
   async ping(): Promise<void> {
-    await this.db.command({ ping: 1 }, { timeoutMS: 3_000 })
+    await this.db.command({ ping: 1 }, { signal: AbortSignal.timeout(3_000) })
   }
 
   async close(): Promise<void> {
