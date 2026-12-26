@@ -12,11 +12,13 @@ export const BUTTON_STYLES = {
   danger: `${BUTTON} border border-danger text-danger not-disabled:hover:bg-danger/8`,
 }
 export type ButtonLook = keyof typeof BUTTON_STYLES
+/** The size of an icon in a button, in pixels. */
+export const BUTTON_ICON = 17
 
 export const LINK = 'text-accent underline underline-offset-3 hover:no-underline'
+/** In a table or a list, where many links stand below each other: a light line, and a full one for the mouse. */
+export const LIST_LINK = 'font-semibold text-accent underline decoration-accent/50 underline-offset-3 hover:decoration-accent'
 export const CARD = 'rounded-lg border border-line bg-surface'
-/** A message on a soft fill of `TONES`, with an icon in front. */
-export const NOTICE = 'flex gap-2.5 rounded-md px-3 py-2.5 text-sm [overflow-wrap:anywhere]'
 export const FIELD = `min-h-10 w-full rounded-md border border-field bg-surface px-3 py-2 text-sm text-ink transition-colors not-aria-invalid:hover:border-accent aria-invalid:border-danger
   disabled:opacity-60 pointer-coarse:min-h-11`
 /** The headings of a page and of a part of it. */

@@ -1,5 +1,5 @@
 import type { OrderStatus } from '@webshop/shared'
-import { Ban, Clock, CreditCard, PackageCheck, Truck, Undo2, type LucideIcon } from 'lucide-react'
+import { Ban, Clock, CreditCard, PackageCheck, ShoppingBag, Truck, Undo2, type LucideIcon } from 'lucide-react'
 
 /** A soft fill with a text that can be read on it. The colors are in src/index.css. */
 export const TONES = {
@@ -20,6 +20,9 @@ export interface Look {
   icon: LucideIcon
 }
 
+/** The start of every order, before anything is known of the payment. */
+export const ORDERED_LOOK: Look = { tone: 'amber', icon: ShoppingBag }
+
 /** Every state of an order looks the same wherever it is shown. */
 export const STATUS_LOOKS: Record<OrderStatus, Look> = {
   pendingPayment: { tone: 'amber', icon: Clock },
@@ -27,5 +30,5 @@ export const STATUS_LOOKS: Record<OrderStatus, Look> = {
   shipped: { tone: 'violet', icon: Truck },
   delivered: { tone: 'green', icon: PackageCheck },
   cancelled: { tone: 'gray', icon: Ban },
-  refunded: { tone: 'red', icon: Undo2 },
+  refunded: { tone: 'clay', icon: Undo2 },
 }

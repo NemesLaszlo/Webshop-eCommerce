@@ -9,18 +9,18 @@ const listFormat = new Intl.ListFormat(LOCALE)
 
 /** What everybody wants to know before they buy, from the settings of the shop. */
 export function Footer() {
-  const { name, countries, shippingFee, freeShippingFrom } = useConfig()
+  const { name, countries, shippingFee, freeShippingFrom, taxPercent } = useConfig()
   const money = useMoney()
   const user = useUser()
-  const shipping = shippingFee === 0 ? 'Shipping is free.'
+  const shipping = shippingFee === 0 || freeShippingFrom === 0 ? 'Shipping is free.'
     : `Shipping costs ${money(shippingFee)} for each order${freeShippingFrom === null ? '' : `, and nothing from ${money(freeShippingFrom)}`}.`
   const links = [['/', 'All products'], ['/cart', 'Your cart'], user ? ['/orders', 'Your orders'] : ['/login', 'Sign in']] as const
   return (
-    <footer className="mt-8 border-t border-line bg-sunken">
+    <footer className="border-t border-line bg-sunken">
       <div className="mx-auto grid max-w-6xl gap-x-10 gap-y-7 px-4 py-9 text-sm sm:grid-cols-[1fr_1.5fr_auto]">
         <div className="min-w-0">
           <h2 className={`${HEADING} [overflow-wrap:anywhere]`}>{name}</h2>
-          <p className="mt-2 text-muted">All prices include tax.</p>
+          {taxPercent > 0 && <p className="mt-2 text-muted">All prices include tax.</p>}
         </div>
         <div className="min-w-0">
           <h2 className={HEADING}>Shipping</h2>

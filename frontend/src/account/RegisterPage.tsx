@@ -1,5 +1,4 @@
 import { api, MIN_PASSWORD_LENGTH, registerDTO } from '@webshop/shared'
-import { UserPlus } from 'lucide-react'
 import { Navigate, useSearchParams } from 'react-router'
 import { call } from '../api/client.ts'
 import { useSessionActions, useUser } from '../api/queries.ts'
@@ -17,7 +16,7 @@ export function Component() {
     setUser(await call(api.account.register, { body }).catch(placeError({ 'account.email_taken': 'email' }))))
   if (useUser()) return <Navigate to={readNextPage(params)} replace />
   return (
-    <AuthPage title="Create an account" icon={UserPlus} below={<>Already a customer? <TextLink to={withNext('/login', params)} replace>Sign in</TextLink></>}>
+    <AuthPage title="Create an account" below={<>Already a customer? <TextLink to={withNext('/login', params)} replace>Sign in</TextLink></>}>
       <form noValidate onSubmit={form.submit} className="space-y-4">
         <TextField {...form.field('name')} label="Name" autoComplete="name" />
         <TextField {...form.field('email')} label="Email" type="email" autoComplete="username" />

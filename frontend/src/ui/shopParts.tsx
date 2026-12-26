@@ -53,8 +53,8 @@ export function Totals({ totals, taxPercent, refunded = 0, currency }: {
       <div className={row}><dt>Items</dt><dd>{money(totals.items)}</dd></div>
       <div className={row}><dt>Shipping</dt><dd>{totals.shipping ? money(totals.shipping) : <span className="font-medium text-green">Free</span>}</dd></div>
       <div className={`${row} border-t border-line pt-2.5 font-heading text-lg font-bold`}><dt>Total</dt><dd>{money(totals.total)}</dd></div>
-      <div className={`${row} text-muted`}><dt>Including tax ({taxPercent}%)</dt><dd>{money(totals.tax)}</dd></div>
-      {refunded > 0 && <div className={`${row} font-medium text-red`}><dt>Refunded</dt><dd>−{money(refunded)}</dd></div>}
+      {taxPercent > 0 && <div className={`${row} text-muted`}><dt>Including tax ({taxPercent}%)</dt><dd>{money(totals.tax)}</dd></div>}
+      {refunded > 0 && <div className={row}><dt>Refunded</dt><dd>−{money(refunded)}</dd></div>}
     </dl>
   )
 }

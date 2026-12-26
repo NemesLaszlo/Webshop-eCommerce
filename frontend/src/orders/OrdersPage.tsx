@@ -8,7 +8,7 @@ import { count, formatDate } from '../lib/format.ts'
 import { useFilters } from '../lib/useFilters.ts'
 import { ButtonLink } from '../ui/controls.tsx'
 import { Empty, Loaded, PageHeading, Pagination, PastTheEnd } from '../ui/page.tsx'
-import { CARD, whenOld } from '../ui/styles.ts'
+import { CARD, LIST_LINK, whenOld } from '../ui/styles.ts'
 import { StatusBadge } from '../ui/toned.tsx'
 
 export function Component() {
@@ -29,7 +29,7 @@ export function Component() {
                       key={order.id}
                       className="relative grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-4 py-3.5 text-sm transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-accent/6 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-accent sm:grid-cols-[8rem_1fr_12rem_7rem]"
                     >
-                      <Link to={`/orders/${order.id}`} className="font-semibold text-accent outline-none after:absolute after:inset-0"><span className="sr-only">Order </span>{order.number}</Link>
+                      <Link to={`/orders/${order.id}`} className={`${LIST_LINK} outline-none after:absolute after:inset-0`}><span className="sr-only">Order </span>{order.number}</Link>
                       <span className="text-muted max-sm:order-2">{formatDate(order.createdAt)} · {count(order.itemCount, 'item')}</span>
                       <span className="max-sm:order-1 max-sm:text-right"><StatusBadge status={order.status} /></span>
                       <span className="text-right font-medium tabular-nums max-sm:order-3">{formatMoney(order.total, order.currency)}</span>

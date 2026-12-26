@@ -1,5 +1,4 @@
 import { api, requestPasswordResetDTO } from '@webshop/shared'
-import { KeyRound } from 'lucide-react'
 import { useState } from 'react'
 import { call } from '../api/client.ts'
 import { useForm } from '../lib/useForm.ts'
@@ -14,7 +13,7 @@ export function Component() {
     setSentTo(body.email)
   })
   return (
-    <AuthPage title="Forgot your password?" icon={KeyRound} below={<TextLink to="/login">Back to sign in</TextLink>}>
+    <AuthPage title="Forgot your password?" below={<TextLink to="/login">Back to sign in</TextLink>}>
       <form noValidate onSubmit={form.submit} className="space-y-4">
         <p className="text-sm">We send you a link to set a new one.</p>
         <TextField {...form.field('email')} label="Email" type="email" autoComplete="username" />

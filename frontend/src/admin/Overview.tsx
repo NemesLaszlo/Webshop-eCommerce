@@ -1,6 +1,6 @@
-import type { OverviewDTO } from '@webshop/shared'
-import { Banknote, ChartColumn, CircleAlert, CreditCard, PackageMinus, Truck } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { LOW_STOCK, MAX_LOW_STOCK_NAMED, type OverviewDTO } from '@webshop/shared'
+import { Banknote, ChartColumn, CircleAlert, Package, PackageMinus, ShoppingBag } from 'lucide-react'
+import { useId, type ReactNode } from 'react'
 import { count, formatNumber, useMoney } from '../lib/format.ts'
 import { TextLink } from '../ui/controls.tsx'
 import { Section } from '../ui/page.tsx'
@@ -9,9 +9,6 @@ import { CARD, HEADING } from '../ui/styles.ts'
 import { Disc } from '../ui/toned.tsx'
 import { TONES, type Look } from '../ui/tones.ts'
 import { RevenueChart } from './RevenueChart.tsx'
-
-/** The server names this many products that are running out, and no more. */
-const MAX_LOW_STOCK = 10
 
 /** What needs somebody first, then the money. */
 export function Overview({ overview: { openDisputeCount, owedRefundCount, toShipCount, lowStock, revenue, orderCount, days } }: { overview: OverviewDTO }) {
@@ -28,20 +25,18 @@ export function Overview({ overview: { openDisputeCount, owedRefundCount, toShip
               {openDisputeCount > 0 && <li>{count(openDisputeCount, 'order')} with an open dispute. Answer it in the Stripe Dashboard in time.</li>}
               {owedRefundCount > 0 && <li>{count(owedRefundCount, 'order')} with a failed refund. The customer still waits for the money.</li>}
             </ul>
-            <p className="mt-2"><TextLink to="/admin/orders?needsAttention=true" className="text-red!">See what needs attention</TextLink></p>
+            <p className="mt-2"><TextLink to="/admin/orders?needsAttention=true" className="text-danger!">See what needs attention</TextLink></p>
           </div>
         </section>
       )}
-      <div className="grid grid-cols-2 gap-4 max-sm:gap-3 lg:col-span-2 lg:grid-cols-4">
-        <Tile look={{ tone: 'violet', icon: Truck }} name="To ship" value={formatNumber(toShipCount)}>
-          {toShipCount > 0
-            ? <><TextLink to="/admin/orders?toShip=true">{count(toShipCount, 'paid order')}</TextLink> {toShipCount === 1 ? 'waits' : 'wait'} for a parcel.</>
-            : 'No order waits to be shipped.'}
+      <div className="grid gap-4 max-sm:gap-3 sm:grid-cols-2 lg:col-span-2 xl:grid-cols-4">
+        <Tile look={{ tone: 'blue', icon: Package }} name="To ship" value={formatNumber(toShipCount)}>
+          {toShipCount > 0 ? <TextLink to="/admin/orders?toShip=true">Orders to ship</TextLink> : 'No order waits to be shipped.'}
         </Tile>
-        <Tile look={{ tone: 'amber', icon: PackageMinus }} name="Running out" value={lowStock.length < MAX_LOW_STOCK ? formatNumber(lowStock.length) : `${MAX_LOW_STOCK}+`}>
-          {lowStock.length > 0 ? <TextLink to="/admin/products?lowStock=true">All products with low stock</TextLink> : 'There is enough of every product.'}
+        <Tile look={{ tone: 'amber', icon: PackageMinus }} name="Running out" value={lowStock.length < MAX_LOW_STOCK_NAMED ? formatNumber(lowStock.length) : `${MAX_LOW_STOCK_NAMED}+`}>
+          {lowStock.length > 0 ? `${LOW_STOCK} or fewer left.` : 'There is enough of every product.'}
         </Tile>
-        <Tile look={{ tone: 'blue', icon: CreditCard }} name="Paid orders" value={formatNumber(orderCount)}>In the last 30 days.</Tile>
+        <Tile look={{ tone: 'teal', icon: ShoppingBag }} name="Orders" value={formatNumber(orderCount)}>Paid in the last 30 days.</Tile>
         <Tile look={{ tone: 'green', icon: Banknote }} name="Revenue" value={money(revenue)}>In the last 30 days, after refunds.</Tile>
       </div>
       <Section title="Revenue, last 30 days" icon={ChartColumn} className={lowStock.length > 0 ? '' : 'lg:col-span-2'}>
@@ -60,21 +55,23 @@ export function Overview({ overview: { openDisputeCount, owedRefundCount, toShip
               </li>
             ))}
           </ul>
+          <p className="mt-3 border-t border-line pt-3 text-sm"><TextLink to="/admin/products?lowStock=true">All products with low stock</TextLink></p>
         </Section>
       )}
     </div>
   )
 }
 
-/** One number, with what it means or where it leads below. */
+/** One number, with what it means or where it leads below. On a phone it stands next to its name, so that also a long amount fits. */
 function Tile({ look, name, value, children }: { look: Look; name: string; value: string; children: ReactNode }) {
+  const id = useId()
   return (
-    <section aria-label={name} className={`${CARD} min-w-0 p-4 sm:p-5`}>
-      <div className="flex items-center gap-2.5">
+    <section aria-labelledby={id} className={`${CARD} min-w-0 p-4 sm:p-5`}>
+      <div className="flex flex-wrap items-center gap-x-2.5 sm:gap-y-3">
         <Disc look={look} />
-        <h2 className="text-sm font-medium">{name}</h2>
+        <h2 id={id} className="text-sm font-medium">{name}</h2>
+        <p className="font-heading text-2xl font-bold whitespace-nowrap max-sm:ml-auto sm:w-full">{value}</p>
       </div>
-      <p className="mt-3 font-heading text-2xl font-bold sm:text-3xl [overflow-wrap:anywhere]">{value}</p>
       <p className="mt-1 text-sm text-muted">{children}</p>
     </section>
   )

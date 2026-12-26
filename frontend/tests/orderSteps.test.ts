@@ -16,10 +16,10 @@ const shipped = { ...paid, status: 'shipped', isToBeShipped: false, shipment: { 
 const read = (value: OrderDTO) => toSteps(value).map(({ name, at: date, note, isDone }) => [isDone ? name : `(${name})`, date ?? note].filter(Boolean).join(' '))
 
 describe('the steps of an order', () => {
-  it('show what happened and what comes next', () => {
-    expect(read(order)).toEqual([`Ordered ${at(1)}`, '(Paid) Next', '(Shipped)', '(Delivered)'])
-    expect(read(paid)).toEqual([`Ordered ${at(1)}`, `Paid ${at(2)}`, '(Shipped) Next', '(Delivered)'])
-    expect(read(shipped)).toEqual([`Ordered ${at(1)}`, `Paid ${at(2)}`, `Shipped ${at(3)}`, '(Delivered) Next'])
+  it('show what happened and what is still to come', () => {
+    expect(read(order)).toEqual([`Ordered ${at(1)}`, '(Paid)', '(Shipped)', '(Delivered)'])
+    expect(read(paid)).toEqual([`Ordered ${at(1)}`, `Paid ${at(2)}`, '(Shipped)', '(Delivered)'])
+    expect(read(shipped)).toEqual([`Ordered ${at(1)}`, `Paid ${at(2)}`, `Shipped ${at(3)}`, '(Delivered)'])
     expect(read({ ...shipped, status: 'delivered', deliveredAt: at(4) })).toEqual([`Ordered ${at(1)}`, `Paid ${at(2)}`, `Shipped ${at(3)}`, `Delivered ${at(4)}`])
   })
   it('promise nothing after the end', () => {

@@ -6,22 +6,29 @@ import { StatusBadge } from '../ui/toned.tsx'
 import { OrderLines } from './OrderLines.tsx'
 import { OrderState } from './OrderState.tsx'
 import { OrderSteps } from './OrderSteps.tsx'
+import { isPayable } from './useOrder.ts'
 
-export const OrderDetails = ({ order }: { order: OrderDTO }) => (
-  <div className="mt-2">
-    <PageHeading title={`Order ${order.number}`}><StatusBadge status={order.status} /></PageHeading>
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-6">
-      <div className="lg:col-span-2"><OrderSteps order={order} /></div>
-      <div className="min-w-0 space-y-4 lg:space-y-6">
-        <OrderState order={order} />
-        <Section title="Shipping address" icon={MapPin}><Address address={order.shippingAddress} /></Section>
-      </div>
-      <Section title="Items" icon={ShoppingBag}>
-        <OrderLines lines={order.lines} currency={order.currency} />
-        <div className="mt-4 border-t border-line pt-4">
-          <Totals totals={order.totals} taxPercent={order.taxPercent} refunded={order.moneyBack.paid} currency={order.currency} />
+export function OrderDetails({ order }: { order: OrderDTO }) {
+  // To pay comes before everything else, on every screen, so that the focus and a screen reader get there in the same order.
+  const paysFirst = isPayable(order)
+  return (
+    <div className="mt-2">
+      <PageHeading title={`Order ${order.number}`}><StatusBadge status={order.status} /></PageHeading>
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-6">
+        {!paysFirst && <div className="lg:col-span-2"><OrderSteps order={order} /></div>}
+        <div className="min-w-0 space-y-4 lg:space-y-6">
+          {/* It stays the same one when the order is paid, because it takes care of the focus. */}
+          <OrderState order={order} />
+          {paysFirst && <OrderSteps order={order} />}
+          <Section title="Shipping address" icon={MapPin}><Address address={order.shippingAddress} /></Section>
         </div>
-      </Section>
+        <Section title="Items" icon={ShoppingBag}>
+          <OrderLines lines={order.lines} currency={order.currency} />
+          <div className="mt-4 border-t border-line pt-4">
+            <Totals totals={order.totals} taxPercent={order.taxPercent} refunded={order.moneyBack.paid} currency={order.currency} />
+          </div>
+        </Section>
+      </div>
     </div>
-  </div>
-)
+  )
+}

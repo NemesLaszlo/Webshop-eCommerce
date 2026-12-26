@@ -30,10 +30,11 @@ reader, on a phone and on a wide screen, in light and dark.
 
 ## Look
 
-Modern and clean, with color. Deep green is the main color; each state of an order and each category has a color of its own (`ui/tones.ts`,
-`ui/categoryLook.ts`), always together with an icon or a word. Colors are tokens in `src/index.css`, for light and dark. One main button in each
-view, a little motion where it answers something a person did, and none for those who asked for less. No hero banner, no slogan, no illustration, no
-decorative gradient. Text is short, in American English, and says what happened and what to do.
+Modern and clean, with color. Deep green is the main color; each state of an order has a color of its own (`ui/tones.ts`), and each category
+gets a tint and an icon by its name (`ui/categoryLook.ts`). A color never stands without an icon or a word. Colors are tokens in
+`src/index.css`, for light and dark. One main button in each view, a little motion where it answers something a person did, and none for
+those who asked for less. No hero banner, no slogan, no illustration, no decorative gradient. Text is short, in American English, and says
+what happened and what to do.
 
 ## Before you report
 

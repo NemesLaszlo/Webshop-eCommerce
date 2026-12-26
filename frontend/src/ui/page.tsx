@@ -57,7 +57,7 @@ export function Loaded<T>({ query, children }: { query: UseQueryResult<T>; child
 
 export function Loading() {
   // It appears only when loading takes long enough to notice.
-  return <p role="status" data-loading className="animate-[fade_0.2s_0.4s_both] py-16 text-center text-sm text-muted">Loading…</p>
+  return <p role="status" className="animate-[fade_0.2s_0.4s_both] py-16 text-center text-sm text-muted">Loading…</p>
 }
 
 function LoadError({ error, onRetry }: { error: Error; onRetry: () => void }) {

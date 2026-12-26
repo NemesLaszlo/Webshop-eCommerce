@@ -1,13 +1,13 @@
 import type { OrderEventDTO, OrderEventType } from '@webshop/shared'
-import { CircleAlert, CircleCheck, Clock, Gavel, Landmark, ShoppingBag, Undo2 } from 'lucide-react'
+import { CircleAlert, CircleCheck, Clock, Gavel, Landmark } from 'lucide-react'
 import { EVENT_NAMES, formatDateTime } from '../lib/format.ts'
 import { Disc } from '../ui/toned.tsx'
-import { STATUS_LOOKS, type Look } from '../ui/tones.ts'
+import { ORDERED_LOOK, STATUS_LOOKS, type Look } from '../ui/tones.ts'
 
 const EVENT_LOOKS: Record<OrderEventType, Look> = {
-  created: { tone: 'amber', icon: ShoppingBag }, paymentFailed: { tone: 'red', icon: CircleAlert }, paymentProcessing: { tone: 'amber', icon: Landmark },
+  created: ORDERED_LOOK, paymentFailed: { tone: 'red', icon: CircleAlert }, paymentProcessing: { tone: 'amber', icon: Landmark },
   paid: STATUS_LOOKS.paid, shipped: STATUS_LOOKS.shipped, delivered: STATUS_LOOKS.delivered, cancelled: STATUS_LOOKS.cancelled,
-  refundRequested: { tone: 'amber', icon: Clock }, refundSucceeded: { tone: 'green', icon: Undo2 }, refundFailed: { tone: 'red', icon: CircleAlert },
+  refundRequested: { tone: 'amber', icon: Clock }, refundSucceeded: STATUS_LOOKS.refunded, refundFailed: { tone: 'red', icon: CircleAlert },
   disputeOpened: { tone: 'red', icon: Gavel }, disputeClosed: { tone: 'gray', icon: CircleCheck },
 }
 

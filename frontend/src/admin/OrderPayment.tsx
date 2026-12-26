@@ -1,14 +1,14 @@
 import type { AdminOrderDTO, Currency, RefundDTO, RefundStatus } from '@webshop/shared'
-import { CircleAlert, CircleCheck, Clock, CreditCard, ExternalLink } from 'lucide-react'
+import { CircleAlert, Clock, CreditCard, ExternalLink } from 'lucide-react'
 import { useConfig } from '../api/queries.ts'
 import { formatDateTime, REFUND_NAMES, useMoney } from '../lib/format.ts'
 import { Section } from '../ui/page.tsx'
 import { LINK } from '../ui/styles.ts'
 import { Badge } from '../ui/toned.tsx'
-import type { Look } from '../ui/tones.ts'
+import { STATUS_LOOKS, type Look } from '../ui/tones.ts'
 
 const REFUND_LOOKS: Record<RefundStatus, Look> = {
-  pending: { tone: 'amber', icon: Clock }, succeeded: { tone: 'green', icon: CircleCheck }, failed: { tone: 'red', icon: CircleAlert },
+  pending: { tone: 'amber', icon: Clock }, succeeded: STATUS_LOOKS.refunded, failed: { tone: 'red', icon: CircleAlert },
 }
 
 /** The payment at Stripe and every refund of it. */

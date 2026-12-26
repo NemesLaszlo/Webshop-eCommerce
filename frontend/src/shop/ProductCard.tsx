@@ -20,7 +20,7 @@ export function ProductCard({ product, isFirst }: { product: ProductSummaryDTO; 
       <div className="flex flex-1 flex-col gap-1 p-3 sm:p-3.5">
         <div className="mb-0.5 flex items-center gap-2 text-xs text-muted">
           <CategoryDisc category={product.category} />
-          <p className="min-w-0 truncate">{product.brand}</p>
+          <p className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{product.category} · {product.brand}</p>
         </div>
         <h2 className="text-sm font-medium [overflow-wrap:anywhere]">
           <Link to={`/products/${product.slug}`} className="line-clamp-3 outline-none after:absolute after:inset-0">{product.name}</Link>

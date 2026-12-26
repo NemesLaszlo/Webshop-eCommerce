@@ -9,6 +9,7 @@ import { Checkbox } from '../ui/fields.tsx'
 import { PageHeading } from '../ui/page.tsx'
 import { Select, type SelectOption } from '../ui/Select.tsx'
 import { SearchForm } from '../ui/shopParts.tsx'
+import { BUTTON_ICON } from '../ui/styles.ts'
 import { Listing } from './Listing.tsx'
 import { ProductRow } from './ProductRow.tsx'
 import { Table } from './Table.tsx'
@@ -24,7 +25,7 @@ export function Component() {
   const products = useQuery(readPage(api.admin.products, { query: { page, pageSize: 20, search, isActive, ...(isLowStock && { lowStock: 'true' }) } }))
   return (
     <>
-      <PageHeading title="Products"><ButtonLink look="primary" to="/admin/products/new"><Plus size={17} aria-hidden />Add product</ButtonLink></PageHeading>
+      <PageHeading title="Products"><ButtonLink look="primary" to="/admin/products/new"><Plus size={BUTTON_ICON} aria-hidden />Add product</ButtonLink></PageHeading>
       <div className="mb-5 flex flex-wrap items-center gap-x-5 gap-y-3">
         <SearchForm label="Name, brand or category" value={search} onSearch={(text) => set({ search: text })} className="min-w-0 flex-[1_1_16rem]" />
         <Select label="Status" isLabelHidden value={isActive ?? ''} options={STATES} onChange={(value) => set({ isActive: value })} className="flex-[1_1_12rem] sm:max-w-56" />

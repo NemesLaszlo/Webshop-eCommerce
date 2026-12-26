@@ -48,7 +48,7 @@ test('an admin ships an order, and the customer is told', async ({ page, openOth
   expect(await shop.mailTo(email, `Your order ${order.number} is on its way`)).toContain('TRACK-123')
   await customer.goto(`/orders/${order.id}`)
   await expect(customer.getByText('Your parcel is on its way.')).toBeVisible()
-  await expect(customer.getByText(/Shipped with GLS .* Tracking number: TRACK-123/)).toBeVisible()
+  await expect(customer.getByText('Shipped with GLS. Tracking number: TRACK-123')).toBeVisible()
 })
 
 test('an admin pays back a part of an order', async ({ page, openOther, shop }) => {
@@ -287,7 +287,7 @@ test('the overview leads to the orders that can be shipped, and to no others', a
   await expect(customer.getByText('We paid back €10.00.')).toBeVisible()
   await expect(customer.getByText('when the parcel is on its way')).toHaveCount(0)
   await page.goto('/admin')
-  await page.getByRole('link', { name: /^\d+ paid orders?$/ }).click()
+  await page.getByRole('link', { name: 'Orders to ship' }).click()
   await expect(page.getByRole('checkbox', { name: 'Only what has to be shipped' })).toBeChecked()
   await expect(page.getByRole('link', { name: toShip.number })).toBeVisible()
   await expect(page.getByRole('link', { name: restocked.number })).toHaveCount(0)

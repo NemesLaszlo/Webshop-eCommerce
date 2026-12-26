@@ -7,6 +7,7 @@ import { keepAnswer, read, useRefresh } from '../api/queries.ts'
 import { useSentIds } from '../lib/useSentIds.ts'
 import { ConfirmDialog } from '../ui/ConfirmDialog.tsx'
 import { Button, ErrorNote, Note } from '../ui/controls.tsx'
+import { BUTTON_ICON } from '../ui/styles.ts'
 import { canRefund } from './refundable.ts'
 import { RefundDialog } from './RefundDialog.tsx'
 import { ShipDialog } from './ShipDialog.tsx'
@@ -73,9 +74,9 @@ export function OrderActions({ order }: { order: AdminOrderDTO }) {
       </div>
       {(order.isToBeShipped || order.status === 'shipped' || canRefund(order)) && (
         <div className="mb-6 flex flex-wrap gap-2">
-          {order.isToBeShipped && <Button look="primary" onClick={() => setOpen('ship')}><Truck size={17} aria-hidden />Mark as shipped</Button>}
-          {order.status === 'shipped' && <Button look="primary" onClick={() => setOpen('deliver')}><PackageCheck size={17} aria-hidden />Mark as delivered</Button>}
-          {canRefund(order) && <Button onClick={openRefund}><Undo2 size={17} aria-hidden />Refund</Button>}
+          {order.isToBeShipped && <Button look="primary" onClick={() => setOpen('ship')}><Truck size={BUTTON_ICON} aria-hidden />Mark as shipped</Button>}
+          {order.status === 'shipped' && <Button look="primary" onClick={() => setOpen('deliver')}><PackageCheck size={BUTTON_ICON} aria-hidden />Mark as delivered</Button>}
+          {canRefund(order) && <Button onClick={openRefund}><Undo2 size={BUTTON_ICON} aria-hidden />Refund</Button>}
         </div>
       )}
       {open === 'ship' && <ShipDialog onShip={ship} onClose={() => setOpen(undefined)} />}

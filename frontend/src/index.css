@@ -122,7 +122,6 @@
 @layer base {
   :root {
     scrollbar-color: var(--field) transparent;
-    accent-color: var(--accent);
     caret-color: var(--accent);
     -webkit-tap-highlight-color: color-mix(in srgb, var(--accent) 15%, transparent);
   }
@@ -133,6 +132,11 @@
   ::selection {
     background: var(--accent);
     color: var(--on-accent);
+  }
+  /* The header has almost the color of a selection. */
+  header ::selection {
+    background: var(--count);
+    color: var(--on-count);
   }
   /* What the browser fills in gets a color of its own there. It cannot be replaced, only covered. */
   input:autofill {

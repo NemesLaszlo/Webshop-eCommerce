@@ -1,14 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { api, type AdminProductDTO } from '@webshop/shared'
+import { TriangleAlert } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useLocation } from 'react-router'
 import { call, hasCode } from '../api/client.ts'
 import { keepAnswer, read, useConfig, useRefresh } from '../api/queries.ts'
 import { placeError } from '../lib/serverErrors.ts'
 import { useForm } from '../lib/useForm.ts'
-import { Button, ErrorNote, TextLink } from '../ui/controls.tsx'
+import { Button, ErrorNote, Notice, TextLink } from '../ui/controls.tsx'
 import { CARD } from '../ui/styles.ts'
-import { TONES } from '../ui/tones.ts'
 import { LeaveGuard } from './LeaveGuard.tsx'
 import { PictureField } from './PictureField.tsx'
 import { ProductFields } from './ProductFields.tsx'
@@ -69,13 +69,13 @@ export function EditProductForm({ edited, current, onLoad }: {
       <div className="mt-5 space-y-4">
         {isOutdated
           ? (
-            <div role="alert" className={`rounded-md px-4 py-3 text-sm ${TONES.amber}`}>
+            <Notice role="alert" look={{ tone: 'amber', icon: TriangleAlert }}>
               <p className="font-semibold">Somebody else changed this product</p>
               <p className="mt-1">
                 {isDirty ? 'What you typed is still here, but it cannot be saved over the newer version. Copy what you need, then load the new version.' : 'Load the new version before you change something.'}
               </p>
               <Button className="mt-3" onClick={onLoad}>{isDirty ? 'Drop my changes and load the new version' : 'Load the new version'}</Button>
-            </div>
+            </Notice>
           )
           : <ErrorNote>{form.error}</ErrorNote>}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">

@@ -1,8 +1,8 @@
 import { CircleAlert, CircleCheck, Info, type LucideIcon } from 'lucide-react'
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import { Link, type LinkProps } from 'react-router'
-import { BUTTON_STYLES, LINK, NOTICE, type ButtonLook } from './styles.ts'
-import { TONES } from './tones.ts'
+import { BUTTON_ICON, BUTTON_STYLES, LINK, type ButtonLook } from './styles.ts'
+import { TONES, type Look } from './tones.ts'
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { look?: ButtonLook; isBusy?: boolean }
 
@@ -30,23 +30,28 @@ export function IconButton({ icon: Icon, label, className = '', ...props }: Butt
       type="button" aria-label={label} {...props}
       className={`inline-flex size-10 shrink-0 items-center justify-center rounded-md text-muted transition-colors enabled:hover:bg-ink/8 enabled:hover:text-ink pointer-coarse:size-11 ${className}`}
     >
-      <Icon size={18} aria-hidden />
+      <Icon size={BUTTON_ICON} aria-hidden />
     </button>
   )
 }
 
-const NOTICE_ICON = 'mt-px shrink-0'
+/** A message on a soft fill, always with an icon. */
+export function Notice({ look: { tone, icon: Icon }, role, className = '', children }: { look: Look; role?: 'alert' | 'status'; className?: string; children: ReactNode }) {
+  return (
+    <div role={role} className={`flex gap-2.5 rounded-md px-3 py-2.5 text-sm [overflow-wrap:anywhere] ${TONES[tone]} ${className}`}>
+      <Icon size={18} aria-hidden className="mt-px shrink-0" />
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
+  )
+}
 
 /** Something that did not work, read aloud at once. */
-export function ErrorNote({ children }: { children: ReactNode }) {
-  return children ? <p role="alert" className={`${NOTICE} ${TONES.red}`}><CircleAlert size={18} aria-hidden className={NOTICE_ICON} /><span className="min-w-0">{children}</span></p> : null
-}
+export const ErrorNote = ({ children }: { children: ReactNode }) => (children ? <Notice look={{ tone: 'red', icon: CircleAlert }} role="alert">{children}</Notice> : null)
 
 export function Note({ isSuccess = false, children }: {
   /** For something that worked, and not only something to know. */
   isSuccess?: boolean
   children: ReactNode
 }) {
-  const Icon = isSuccess ? CircleCheck : Info
-  return <div role="status" className={`${NOTICE} ${isSuccess ? TONES.green : TONES.blue}`}><Icon size={18} aria-hidden className={NOTICE_ICON} /><div className="min-w-0">{children}</div></div>
+  return <Notice look={isSuccess ? { tone: 'green', icon: CircleCheck } : { tone: 'blue', icon: Info }} role="status">{children}</Notice>
 }

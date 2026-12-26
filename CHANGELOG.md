@@ -11,7 +11,8 @@ The shop is new. It shares its name and its idea with the version of 2021, but n
 - The server decides prices and totals, and only Stripe says whether an order is paid. Before, the browser could set all of it.
 - Accounts with password reset, limits against guessing, and deletion.
 - An admin area with an overview, orders, refunds, products, pictures and accounts.
-- A look with color, light and dark: every state of an order and every category can be told by its color and icon, and an order shows how far it is.
+- A look with color, light and dark: every state of an order has its own color and icon, categories are buttons with icons, and an order shows
+  how far it is.
 - Emails about orders, payments, parcels and refunds.
 - Docker image and Compose file, health checks, migrations, tests with a real database.
 

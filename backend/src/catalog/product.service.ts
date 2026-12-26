@@ -1,4 +1,6 @@
-import type { AdjustStockDTO, AdminProductDTO, CreateProductDTO, PageDTO, QueryAdminProductsDTO, SaveProductDTO, UpdateProductDTO } from '@webshop/shared'
+import {
+  LOW_STOCK, type AdjustStockDTO, type AdminProductDTO, type CreateProductDTO, type PageDTO, type QueryAdminProductsDTO, type SaveProductDTO, type UpdateProductDTO,
+} from '@webshop/shared'
 import { ObjectId, type Filter } from 'mongodb'
 import { isDuplicateKey, type Database } from '../database/database.ts'
 import type { ProductDocument } from '../database/documents.ts'
@@ -8,8 +10,6 @@ import { Errors } from '../errors.ts'
 import type { ImageService } from './image.service.ts'
 import { toAdminProductDTO } from './product.mapper.ts'
 
-/** From this stock down, the overview warns. */
-export const LOW_STOCK = 5
 const KEPT_ADJUSTMENTS = 20
 
 /** What admins do with products. A product is never deleted, only made inactive, because orders and reviews refer to it. */

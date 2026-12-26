@@ -32,7 +32,7 @@ repository; the look and how to check it are in `.claude/agents/frontend-develop
 ## Controls
 
 `ui/` has `Button`, `ButtonLink`, `TextLink`, `IconButton`, `TextField`, `PasswordField`, `TextArea`, `Checkbox`, `QuantityField`, `Select`, `CategoryField`, `Dialog`, `ConfirmDialog`, and for pages
-`PageHeading`, `Section`, `Loaded`, `Empty`, `Pagination`, `Note` and `ErrorNote`. `Badge`, `StatusBadge`, `Disc` and `StockBadge` put a color and an icon next to a word. Use them, and extend one before writing another. Colors are tokens in `index.css`, with a value for light and one
+`PageHeading`, `Section`, `Loaded`, `Empty`, `Pagination`, `Notice`, `Note` and `ErrorNote`. `Badge`, `StatusBadge`, `Disc` and `StockBadge` put a color and an icon next to a word. Use them, and extend one before writing another. Colors are tokens in `index.css`, with a value for light and one
 for dark; a page never names a color of its own, it takes a `Tone`. The color of the header is also in `index.html`, for the bar of a phone's browser.
 
 ## Tests

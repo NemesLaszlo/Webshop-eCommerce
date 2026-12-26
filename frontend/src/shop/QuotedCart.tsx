@@ -12,7 +12,7 @@ import { useQuote } from './useQuote.ts'
 export function QuotedCart({ children }: { children: (cart: { items: CartItemDTO[]; quote: QuoteDTO; isOld: boolean }) => ReactNode }) {
   const items = useCart()
   const quote = useQuote(items)
-  if (items.length === 0) return <Empty icon={ShoppingCart} title="Your cart is empty" text="Look around and add what you like."><ButtonLink to="/" look="primary">Browse products</ButtonLink></Empty>
+  if (items.length === 0) return <Empty icon={ShoppingCart} title="Your cart is empty"><ButtonLink to="/" look="primary">Browse products</ButtonLink></Empty>
   // Asking again would not help, so there has to be a way out.
   if (hasCode(quote.error, 'generic.invalid_input') && !quote.data) {
     return (

@@ -1,15 +1,15 @@
 import { MAX_AMOUNT, type CartItemDTO, type QuoteDTO } from '@webshop/shared'
-import { Truck } from 'lucide-react'
+import { TriangleAlert, Truck } from 'lucide-react'
 import { useRef } from 'react'
 import { flushSync } from 'react-dom'
 import { useConfig } from '../api/queries.ts'
 import { cart } from '../lib/cart.ts'
 import { focusMain } from '../lib/focus.ts'
 import { useMoney } from '../lib/format.ts'
-import { Button, ButtonLink } from '../ui/controls.tsx'
+import { Button, ButtonLink, Notice } from '../ui/controls.tsx'
+import { Section } from '../ui/page.tsx'
 import { Totals } from '../ui/shopParts.tsx'
-import { CARD, HEADING, whenOld } from '../ui/styles.ts'
-import { TONES } from '../ui/tones.ts'
+import { CARD, whenOld } from '../ui/styles.ts'
 import { CartLine } from './CartLine.tsx'
 
 export function CartContent({ items, quote, isOld, onRemoved }: { items: CartItemDTO[]; quote: QuoteDTO; isOld: boolean; onRemoved: (text: string) => void }) {
@@ -35,9 +35,10 @@ export function CartContent({ items, quote, isOld, onRemoved }: { items: CartIte
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="min-w-0 space-y-4">
         {missing.length > 0 && (
-          <div role="alert" className={`flex flex-wrap items-center justify-between gap-3 rounded-lg px-4 py-3 text-sm ${TONES.amber}`}>
+          <Notice role="alert" look={{ tone: 'amber', icon: TriangleAlert }}>
             <p>{missing.length === 1 ? 'One product in your cart is' : `${missing.length} products in your cart are`} no longer sold.</p>
             <Button
+              className="mt-3"
               onClick={() => {
                 flushSync(() => cart.remove(...missing))
                 onRemoved('Removed.')
@@ -46,7 +47,7 @@ export function CartContent({ items, quote, isOld, onRemoved }: { items: CartIte
             >
               Remove from cart
             </Button>
-          </div>
+          </Notice>
         )}
         {lines.length > 0 && (
           <ul ref={list} className={`${CARD} divide-y divide-line`}>
@@ -56,8 +57,7 @@ export function CartContent({ items, quote, isOld, onRemoved }: { items: CartIte
           </ul>
         )}
       </div>
-      <section aria-label="Total" className={`${CARD} space-y-4 p-4 sm:p-5`}>
-        <h2 className={HEADING}>Summary</h2>
+      <Section title="Summary" className="space-y-4">
         <div aria-busy={isOld} className={whenOld(isOld)}><Totals totals={quote.totals} taxPercent={taxPercent} /></div>
         {quote.totals.shipping > 0 && freeShippingFrom !== null && (
           <p className="flex items-center gap-2 text-sm text-muted"><Truck size={17} aria-hidden className="shrink-0 text-accent" />Shipping is free from {money(freeShippingFrom)}.</p>
@@ -72,7 +72,7 @@ export function CartContent({ items, quote, isOld, onRemoved }: { items: CartIte
               </p>
             </>
           )}
-      </section>
+      </Section>
     </div>
   )
 }

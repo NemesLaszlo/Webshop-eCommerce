@@ -1,7 +1,7 @@
 import { formatMoney, type OrderDTO } from '@webshop/shared'
-import { Ban, ShoppingBag } from 'lucide-react'
+import { Ban } from 'lucide-react'
 import { STATUS_NAMES } from '../lib/format.ts'
-import { STATUS_LOOKS, type Look } from '../ui/tones.ts'
+import { ORDERED_LOOK, STATUS_LOOKS, type Look } from '../ui/tones.ts'
 import { CANCEL_TEXTS } from './cancelReasons.ts'
 
 export interface OrderStep {
@@ -24,7 +24,7 @@ export function toSteps(order: OrderDTO): OrderStep[] {
   const { status, moneyBack, cancelReason } = order
   const dates = { pendingPayment: order.createdAt, paid: order.paidAt, shipped: order.shipment?.shippedAt, delivered: order.deliveredAt }
   const steps = PATH.map((step, i): OrderStep => ({
-    ...(step === 'pendingPayment' ? { name: 'Ordered', look: { tone: 'amber', icon: ShoppingBag } } : { name: STATUS_NAMES[step], look: STATUS_LOOKS[step] }),
+    ...(step === 'pendingPayment' ? { name: 'Ordered', look: ORDERED_LOOK } : { name: STATUS_NAMES[step], look: STATUS_LOOKS[step] }),
     at: dates[step] ?? null,
     isDone: Boolean(dates[step]) || PATH.findIndex((one) => one === status) >= i,
   }))
@@ -35,5 +35,5 @@ export function toSteps(order: OrderDTO): OrderStep[] {
   // The shop knows how much went back, but not a single day for it: it can be several refunds.
   if (status === 'refunded') return [...done, { name: STATUS_NAMES.refunded, look: STATUS_LOOKS.refunded, note: formatMoney(moneyBack.paid, order.currency), isDone: true }]
   if (status === 'paid' && !order.isToBeShipped) return [...done, { name: 'Not shipped', look: { tone: 'gray', icon: Ban }, isDone: true }]
-  return steps.map((step, i) => (i === done.length ? { ...step, note: 'Next' } : step))
+  return steps
 }

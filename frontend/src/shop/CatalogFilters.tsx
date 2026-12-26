@@ -5,6 +5,7 @@ import { Button } from '../ui/controls.tsx'
 import { Checkbox } from '../ui/fields.tsx'
 import { Select } from '../ui/Select.tsx'
 import { SearchForm } from '../ui/shopParts.tsx'
+import { BUTTON_ICON } from '../ui/styles.ts'
 import { CategoryChoice } from './CategoryChoice.tsx'
 import type { Filters } from './readFilters.ts'
 import { PriceRange } from './PriceRange.tsx'
@@ -36,7 +37,7 @@ export function CatalogFilters({ filters, onChange }: { filters: Filters; onChan
         <Select label="Sort by" isLabelHidden value={filters.order} onChange={(order) => onChange({ order: order === 'newest' ? '' : order })} options={ORDERS} />
         {/* On a phone they would push the products out of view. */}
         <Button className="sm:hidden" aria-expanded={isOpen} aria-controls={moreId} onClick={() => setOpen(!isOpen)}>
-          <SlidersHorizontal size={16} aria-hidden />
+          <SlidersHorizontal size={BUTTON_ICON} aria-hidden />
           {isOpen ? 'Fewer filters' : 'More filters'}
         </Button>
       </div>

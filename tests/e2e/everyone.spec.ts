@@ -239,28 +239,63 @@ test('a link that looks like a button reacts to the mouse like one', async ({ pa
   await expect(link).toHaveCSS('opacity', '0.9')
 })
 
-test('the footer does not jump when a slow page arrives', async ({ page, shop }) => {
-  // On a phone, where the footer is in view while the page is empty.
-  await page.setViewportSize({ width: 360, height: 740 })
-  const { slug, name } = await shop.product()
+test('the footer does not jump when a slow page arrives, long or short', async ({ page, shop }) => {
   await page.addInitScript(() => {
     new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) if ('value' in entry) document.documentElement.dataset.shift = String(Number(document.documentElement.dataset.shift ?? 0) + Number(entry.value))
     }).observe({ type: 'layout-shift', buffered: true })
   })
-  const product = await holdBack(page, `**/api/products/${slug}`)
-  await page.goto(`/products/${slug}`)
-  await product.isAsked
-  await expect(page.getByText('Loading…')).toHaveCSS('opacity', '1')
-  // Until the browser has drawn the empty page, nothing can jump.
-  await expect.poll(() => page.evaluate(() => performance.getEntriesByName('first-contentful-paint').length)).toBe(1)
-  product.release()
-  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible()
-  await expect(page.getByRole('contentinfo')).toBeAttached()
-  // Two frames, so that the browser has measured the new page.
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
-  // More than 0.1 is what Google calls "needs improvement".
-  expect(await page.evaluate(() => Number(document.documentElement.dataset.shift ?? 0))).toBeLessThan(0.1)
+  const { slug } = await shop.product()
+  await signUp(page)
+  const missing = '0'.repeat(24)
+  const views = [
+    { path: `/products/${slug}`, file: `**/api/products/${slug}`, ready: page.getByRole('button', { name: 'Add to cart' }) },
+    { path: '/orders', file: '**/api/orders?*', ready: page.getByRole('heading', { name: 'No orders yet' }) },
+    { path: `/orders/${missing}`, file: `**/api/orders/${missing}`, ready: page.getByRole('heading', { name: 'There is nothing here' }) },
+  ]
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 740 })
+    for (const { path, file, ready } of views) {
+      await test.step(`${path} at ${width} pixels`, async () => {
+        const answer = await holdBack(page, file)
+        await page.goto(path)
+        await answer.isAsked
+        await expect(page.getByText('Loading…')).toHaveCSS('opacity', '1')
+        // Until the browser has drawn the empty page, nothing can jump.
+        await expect.poll(() => page.evaluate(() => performance.getEntriesByName('first-contentful-paint').length)).toBe(1)
+        answer.release()
+        await expect(ready).toBeVisible()
+        // Two frames, so that the browser has measured the new page.
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+        // More than 0.1 is what Google calls "needs improvement".
+        expect(await page.evaluate(() => Number(document.documentElement.dataset.shift ?? 0))).toBeLessThan(0.1)
+        await page.unroute(file)
+      })
+    }
+  }
+})
+
+test('the chosen category can be told without its color', async ({ page, shop }) => {
+  const category = `Aa ${unique()}`
+  await shop.product({ category })
+  await page.emulateMedia({ forcedColors: 'active' })
+  await page.goto('/')
+  const button = page.getByRole('button', { name: category })
+  const icon = () => button.locator('svg').innerHTML()
+  const before = await icon()
+  await button.click()
+  await expect(button).toHaveAttribute('aria-pressed', 'true')
+  expect(await icon()).not.toBe(before)
+})
+
+test('an order that waits for the money shows the payment first', async ({ page, shop }) => {
+  await signUp(page)
+  const items = [{ productId: (await shop.product()).id, quantity: 1 }]
+  const parts = page.getByRole('main').getByRole('heading', { level: 2 })
+  await page.goto(`/orders/${(await placeOrder(page.request, items)).id}`)
+  await expect(parts).toHaveText(['Status', 'Progress', 'Shipping address', 'Items'])
+  await page.goto(`/orders/${(await placePaidOrder(page.request, items)).id}`)
+  await expect(parts).toHaveText(['Progress', 'Status', 'Shipping address', 'Items'])
 })
 
 test('nothing moves for somebody who asked for that', async ({ page, shop }) => {
