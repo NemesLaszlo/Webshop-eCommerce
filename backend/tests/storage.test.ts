@@ -93,12 +93,12 @@ describe('a folder', () => {
     await files.save('done.webp', Buffer.from('done'))
     expect(await readdir(join(folder, 'interrupted'))).toEqual(['done.webp'])
     // With something in the way of the other name, it cannot be written at all.
-    await mkdir(join(folder, 'interrupted/blocked.webp.tmp'))
+    await mkdir(join(folder, 'interrupted/blocked.webp~'))
     await expect(files.save('blocked.webp', Buffer.from('x'))).rejects.toThrow(/EISDIR/)
     expect(await files.read('blocked.webp')).toBeNull()
-    await rmdir(join(folder, 'interrupted/blocked.webp.tmp'))
+    await rmdir(join(folder, 'interrupted/blocked.webp~'))
     // What a server leaves that stops in the middle of `save`.
-    await writeFile(join(folder, 'interrupted/half.webp.tmp'), 'ha')
+    await writeFile(join(folder, 'interrupted/half.webp~'), 'ha')
     expect(await files.read('half.webp')).toBeNull()
     await files.delete('half.webp')
     expect(await readdir(join(folder, 'interrupted'))).toEqual(['done.webp'])

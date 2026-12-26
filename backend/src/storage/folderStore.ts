@@ -44,4 +44,5 @@ export class FolderStore implements FileStore {
   }
 }
 
-const toUnfinished = (path: string): string => `${path}.tmp`
+/** `SAFE_NAME` allows no such name, so it is never that of another file. */
+const toUnfinished = (path: string): string => `${path}~`

@@ -65,7 +65,7 @@ All settings are environment variables. The server checks them when it starts an
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` or `silent` |
 | `MONGODB_URI` | the database of the Compose file | it must be a replica set, because of the transactions |
 | `STORAGE` | `folder` | where the pictures are kept: `folder`, `s3` or `azure`. See [Pictures](#pictures) |
-| `STORAGE_FOLDER` | `files`, in Docker `/data/files` | for `folder`: the path. Without a slash in front, it is inside `backend/` |
+| `STORAGE_FOLDER` | `files`, in Docker `/data/files` | for `folder`: the path. Without a slash in front, it is inside `backend/` with `npm start` |
 | `S3_BUCKET`, `S3_REGION` | none, needed for `s3` | |
 | `S3_ENDPOINT` | empty: Amazon | the address of another provider with the API of S3 |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | none | the keys for `s3`. On a server at Amazon, a role can take their place |
@@ -96,9 +96,9 @@ write its path in place of the name of the volume in `compose.yaml`:
 The shop runs as user 1000 and needs to write there: `chown 1000:1000 /mnt/webshop`. Mount a network share so that it reports an error when its
 server is gone (for NFS: `soft`). Otherwise the shop waits forever, because it has no time limit for a folder.
 
-**S3**, at Amazon or at another provider:
+**S3**, at Amazon or at another provider. In `.env`:
 
-```bash
+```ini
 STORAGE=s3
 S3_BUCKET=my-shop
 S3_REGION=eu-central-1
@@ -112,11 +112,12 @@ The bucket has to exist and can stay private. The key needs `s3:GetObject`, `s3:
 `s3:ListBucket` for the bucket. Without the last one, the shop does not start, because Amazon answers "access denied" for a file that is missing.
 
 With `S3_ENDPOINT`, the name of the bucket is in the path of the address, such as `https://s3.example.com/my-shop/...`, and not in the domain. The
-provider has to support that, and most do.
+provider has to support that, and most do. Use `https`, unless the storage is in the same private network as the shop.
 
 **Azure Blob Storage**: create a container without public access, and copy the connection string from "Access keys" of the storage account.
+In `.env`:
 
-```bash
+```ini
 STORAGE=azure
 AZURE_STORAGE_CONTAINER=pictures
 AZURE_STORAGE_CONNECTION_STRING=DefaultEndpointsProtocol=https;AccountName=...

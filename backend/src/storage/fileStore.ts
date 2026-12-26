@@ -47,8 +47,8 @@ async function createStore(settings: StorageSettings): Promise<FileStore> {
 }
 
 async function tryOut(store: FileStore): Promise<void> {
-  // Several servers can start at the same moment, so each one has a file of its own.
-  const name = `check-${randomUUID()}`
+  // Several servers can start at the same moment, so each one has a file of its own. It is next to the pictures, because a right can be for them alone.
+  const name = `images/check-${randomUUID()}`
   const content = Buffer.from(name)
   try {
     await store.save(name, content)

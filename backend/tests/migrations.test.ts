@@ -45,11 +45,9 @@ it('moves pictures out of the database, and they keep their addresses', async ()
 it('goes on where it was interrupted', async () => {
   const [first, second] = [createOldImage(), createOldImage()]
   await images.insertMany([first, second])
-  let count = 0
   const failing = shop.filesWith({
     save: async (name, content) => {
-      // The large one of the second picture.
-      if (++count === 4) throw new Error('The server stopped')
+      if (name === `images/${second._id.toHexString()}-large.webp`) throw new Error('The server stopped')
       await shop.files.save(name, content)
     },
   })
