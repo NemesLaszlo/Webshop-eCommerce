@@ -26,6 +26,7 @@ export const router = createBrowserRouter([
           { index: true, lazy: () => import('./shop/CatalogPage.tsx') },
           { path: 'products/:slug', lazy: () => import('./shop/ProductPage.tsx') },
           { path: 'cart', lazy: () => import('./shop/CartPage.tsx') },
+          { path: 'payment-and-shipping', lazy: () => import('./shop/PaymentAndShippingPage.tsx') },
           { path: 'login', lazy: () => import('./account/LoginPage.tsx') },
           { path: 'register', lazy: () => import('./account/RegisterPage.tsx') },
           // The emails of the server lead to these two and to orders/:id.

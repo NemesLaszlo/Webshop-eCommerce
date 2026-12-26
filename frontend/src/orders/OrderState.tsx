@@ -52,7 +52,7 @@ function MoneyBack({ order: { moneyBack: { paid, pending, owed }, currency } }: 
   const money = (amount: number) => formatMoney(amount, currency)
   return (
     <>
-      {paid > 0 && <p>We paid back {money(paid)}. Your bank may need 5 to 10 days until you see it.</p>}
+      {paid > 0 && <p>We paid back {money(paid)}. Your bank may need 5 to 10 business days until you see it.</p>}
       {pending > 0 && <p>A refund of {money(pending)} is on its way. We send you an email when it is paid back.</p>}
       {owed > 0 && <p>A refund did not work, so we still owe you {money(owed)} and have to send it again. You do not have to do anything.</p>}
     </>

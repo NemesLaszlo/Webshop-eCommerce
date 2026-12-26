@@ -25,6 +25,9 @@ checkout.
 Prices and stock are checked again when the order is sent. If something has changed, the page says what, and nothing is ordered before the
 customer agrees.
 
+The page "Payment and shipping", linked at the bottom of every page, says how to pay, who sees which data, how refunds work, what shipping costs and
+where the shop ships to. Its numbers come from the settings of the shop.
+
 ### Paying
 
 ![The order with the payment form of Stripe](images/payment.webp)
@@ -32,10 +35,13 @@ customer agrees.
 The goods are held for 30 minutes. The form offers what is switched on in the Stripe Dashboard. When a card is declined, the customer can try
 another one. An order that waits for its payment can also be paid later from "Orders".
 
+Below the form stands what a customer may want to know: Stripe handles the payment and the shop never sees the card number, when the money is taken, that the
+bank may ask for an approval, and how long the goods are held. With test keys, a note shows the test cards of Stripe.
+
 ![The paid order](images/order.webp)
 
-The page of the order shows its state, the address and what happened when. Emails arrive when it is paid, shipped or refunded, and when it was
-canceled because nobody paid.
+The page of the order shows its state, the address, what happened when, and how it was paid, for example "Visa ending in 4242". Emails
+arrive when it is paid, shipped or refunded, and when it was canceled because nobody paid.
 
 ### The account
 
@@ -65,6 +71,10 @@ failed, a box at the top says so and leads to these orders.
 
 Search by number, name or email address, or show only what has to be shipped or needs attention. Open an order to mark it as shipped, with the
 carrier and, if there is one, the tracking number, and later as delivered. The customer gets an email when it is shipped.
+
+The order shows its payment as Stripe has it when you open the page: state, way to pay, what was charged and paid back, the fee of Stripe, what is left, the
+risk and the receipt. "Ask Stripe again" reads it once more, for example when the fee was not there yet. When a part is missing, the page says why, and the
+rest of the order works as usual. More about it is in [Payments](payments.md#the-payment-on-the-admin-page).
 
 ![The dialog for a refund](images/admin-refund.webp)
 

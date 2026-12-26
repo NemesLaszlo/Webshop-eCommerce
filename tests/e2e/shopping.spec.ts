@@ -1,4 +1,4 @@
-import { api } from '@webshop/shared'
+import { api, RESERVATION_MINUTES } from '@webshop/shared'
 import { ADDRESS, call, PASSWORD, payOrder, placeOrder, placePaidOrder, unique } from './support/shop.ts'
 import { CARDS, readPayment, setPayment, setRefunds, tellShop } from './support/stripe.ts'
 import { checkOut, comeBack, expect, fillAddress, fillCart, holdBack, loseNextOrder, menu, pay, signIn, signUp, test } from './support/test.ts'
@@ -46,6 +46,7 @@ test('from the search to a paid order, with a new account on the way', { tag: '@
   await page.getByRole('button', { name: 'Continue to payment' }).click()
   await pay(page, CARDS.good)
   await expect(page.getByText('Thank you. We received your payment.')).toBeVisible()
+  await expect(page.getByText('Visa ending in 4242')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Cart', exact: true })).toBeVisible()
 
   const order = await shop.orderOf(email)
@@ -581,6 +582,45 @@ test('the footer says what the settings of the shop say', async ({ page }) => {
   await page.reload()
   await expect(footer.getByText('Shipping is free.')).toBeVisible()
   await expect(footer.getByText('All prices include tax.')).toHaveCount(0)
+})
+
+test('the page about payment and shipping says what the settings of the shop say', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('contentinfo').getByRole('link', { name: 'Payment and shipping' }).click()
+  await expect(page).toHaveURL('/payment-and-shipping')
+  const main = page.getByRole('main')
+  await expect(main.getByText(`We hold the products for ${RESERVATION_MINUTES} minutes after you order.`)).toBeVisible()
+  await expect(main.getByText(/^Shipping costs €9.90 for each order/)).toBeVisible()
+  await expect(main.getByText(/^We ship to Austria, .*Hungary.*\.$/)).toBeVisible()
+  await expect(main.getByText('All prices and the shipping cost include 27% tax.')).toBeVisible()
+  await page.route('**/api/config', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...await response.json() as object, countries: ['HU'], shippingFee: 1_250, freeShippingFrom: null, taxPercent: 0 } })
+  })
+  await page.reload()
+  await expect(main.getByText('Shipping costs €12.50 for each order. You see the total before you order.')).toBeVisible()
+  await expect(main.getByText('We ship to Hungary.')).toBeVisible()
+  await expect(main.getByText('tax', { exact: false })).toHaveCount(0)
+})
+
+test('the payment form says what happens, and shows test cards only with test keys', async ({ page, shop }) => {
+  await signUp(page)
+  const { id } = await shop.product()
+  const order = await placeOrder(page.request, [{ productId: id, quantity: 1 }])
+  const testCards = page.getByRole('note', { name: 'Test cards' })
+  await page.goto(`/orders/${order.id}`)
+  await expect(page.getByText('This shop never sees your card number.')).toBeVisible()
+  await expect(page.getByText(`We hold the products for ${RESERVATION_MINUTES} minutes after you order.`)).toBeVisible()
+  await expect(page.getByText('Paid with')).toHaveCount(0)
+  for (const card of [CARDS.good, CARDS.redirect, CARDS.declined]) await expect(testCards.getByText(card)).toBeVisible()
+
+  await page.route('**/api/config', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...await response.json() as object, stripePublishableKey: 'pk_live_stand_in' } })
+  })
+  await page.reload()
+  await expect(page.getByText('This shop never sees your card number.')).toBeVisible()
+  await expect(testCards).toHaveCount(0)
 })
 
 test('the number at the cart moves with every change, but not when a page opens', async ({ page, shop }) => {

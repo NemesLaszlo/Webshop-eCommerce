@@ -11,6 +11,8 @@ The shop is new. It shares its name and its idea with the version of 2021, but n
 - An order keeps how it was paid, such as the brand and the last four digits of a card. Admins can read the payment from Stripe: what was charged and
   paid back, the fee, the risk and the receipt. A restricted key needs the right to read charges and the balance for it; without them, orders
   are still paid as before.
+- A page about payment and shipping, linked in the footer, with the numbers from the settings. Below the payment form stands what happens with the
+  payment, and with test keys also the test cards of Stripe.
 - The server decides prices and totals, and only Stripe says whether an order is paid. Before, the browser could set all of it.
 - Accounts with password reset, limits against guessing, and deletion.
 - An admin area with an overview, orders, refunds, products, pictures and accounts.
