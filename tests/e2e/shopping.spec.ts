@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { api, RESERVATION_MINUTES, type ShopConfigDTO } from '@webshop/shared'
 import { ADDRESS, call, PASSWORD, payOrder, placeOrder, placePaidOrder, unique } from './support/shop.ts'
 import { CARDS, readPayment, setPayment, setRefunds, tellShop } from './support/stripe.ts'
-import { checkOut, comeBack, expect, fillAddress, fillCart, holdBack, loseNextOrder, menu, pay, signIn, signUp, test } from './support/test.ts'
+import { checkOut, comeBack, expect, fillAddress, fillCart, holdBack, linkTo, loseNextOrder, menu, pay, signIn, signUp, test } from './support/test.ts'
 
 test('from the search to a paid order, with a new account on the way', { tag: '@everywhere' }, async ({ page, shop }) => {
   const [word, category] = [unique(), `Category ${unique()}`]
@@ -36,13 +36,27 @@ test('from the search to a paid order, with a new account on the way', { tag: '@
   await page.getByRole('link', { name: 'Checkout' }).click()
 
   await page.getByRole('link', { name: 'Create an account' }).click()
+  // The page to sign in has a field for the email too, and stays until the next one has loaded.
+  await expect(page.getByRole('heading', { name: 'Create an account' })).toBeVisible()
   const email = `${unique()}@example.com`
-  await page.getByRole('textbox', { name: 'Name' }).fill(ADDRESS.name)
   await page.getByRole('textbox', { name: 'Email' }).fill(email)
-  await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
-  await page.getByRole('button', { name: 'Create account' }).click()
+  await page.getByRole('button', { name: 'Send link' }).click()
+  await expect(page.getByRole('status').filter({ hasText: email })).toBeVisible()
 
+  // The email opens another tab, which goes on to the cart.
+  const tab = await page.context().newPage()
+  await tab.goto((await linkTo(email)).href)
+  await tab.getByRole('textbox', { name: 'Name' }).fill(ADDRESS.name)
+  await tab.getByLabel('Password', { exact: true }).fill(PASSWORD)
+  await tab.getByRole('button', { name: 'Create account' }).click()
+  await expect(tab).toHaveURL('/cart')
+  await tab.getByRole('link', { name: 'Checkout' }).click()
+  await expect(tab.getByLabel('Full name')).toHaveValue(ADDRESS.name)
+  await tab.close()
+  // Whoever goes back to the first tab is at the checkout too, without signing in.
+  await comeBack(page, 'tab')
   await expect(page).toHaveURL('/checkout')
+  await expect(page.getByLabel('Full name')).toHaveValue(ADDRESS.name)
   await fillAddress(page)
   await page.getByRole('button', { name: 'Continue to payment' }).click()
   await pay(page, CARDS.good)

@@ -1,14 +1,16 @@
 import type {
-  ChangePasswordDTO, DeleteAccountDTO, LoginDTO, ProfileDTO, RegisterDTO, RequestPasswordResetDTO, ResetPasswordDTO, UpdateProfileDTO,
+  ChangePasswordDTO, ConfirmEmailDTO, ConfirmRegistrationDTO, DeleteAccountDTO, EmailLinkDTO, LoginDTO, ProfileDTO, ReadEmailLinkDTO, RegisterDTO,
+  RequestPasswordResetDTO, ResetPasswordDTO, UpdateProfileDTO,
 } from '@webshop/shared'
 import { ObjectId } from 'mongodb'
-import { isDuplicateKey, type Database } from '../database/database.ts'
+import type { Database } from '../database/database.ts'
 import type { UserDocument } from '../database/documents.ts'
 import { Errors } from '../errors.ts'
 import type { MailService } from '../mail/mail.service.ts'
 import type { MailTemplates } from '../mail/templates.ts'
 import type { PaymentService } from '../orders/payment.service.ts'
 import type { RateLimiter } from '../shop/rateLimiter.ts'
+import type { EmailLinkService } from './emailLink.service.ts'
 import { hashPassword, verifyForUnknownUser, verifyPassword } from './password.ts'
 import type { SessionService, SignedInUser } from './session.service.ts'
 import { createToken, hashToken } from './token.ts'
@@ -22,6 +24,7 @@ export class AccountService {
   private readonly database: Database
   private readonly sessions: SessionService
   private readonly users: UserService
+  private readonly emailLinks: EmailLinkService
   private readonly payments: PaymentService
   private readonly mails: MailService
   private readonly templates: MailTemplates
@@ -31,6 +34,7 @@ export class AccountService {
     database: Database
     sessions: SessionService
     users: UserService
+    emailLinks: EmailLinkService
     payments: PaymentService
     mails: MailService
     templates: MailTemplates
@@ -39,23 +43,32 @@ export class AccountService {
     this.database = services.database
     this.sessions = services.sessions
     this.users = services.users
+    this.emailLinks = services.emailLinks
     this.payments = services.payments
     this.mails = services.mails
     this.templates = services.templates
     this.limiter = services.limiter
   }
 
-  async register(input: RegisterDTO, ip: string): Promise<UserDocument> {
-    await this.limiter.check('register', ip)
+  /** Sends an email to the address. Never tells whether it has an account. */
+  async register(input: RegisterDTO, ip: string): Promise<void> {
+    if (!(await this.emailLinks.maySend(input.email, ip))) return
+    await this.database.transaction((session) => this.emailLinks.send(input.email, null, session))
+  }
+
+  async readEmailLink(input: ReadEmailLinkDTO, ip: string): Promise<EmailLinkDTO> {
+    const { email, userId } = await this.emailLinks.open(input.token, ip)
+    return { email, isNew: userId === null }
+  }
+
+  async confirmRegistration(input: ConfirmRegistrationDTO, ip: string): Promise<UserDocument> {
+    const link = await this.emailLinks.open(input.token, ip)
+    if (link.userId) throw Errors.emailLinkInvalid()
     const user: UserDocument = {
-      _id: new ObjectId(), name: input.name, email: input.email, passwordHash: await hashPassword(input.password), role: 'customer', isBlocked: false,
+      _id: new ObjectId(), name: input.name, email: link.email, passwordHash: await hashPassword(input.password), role: 'customer', isBlocked: false,
       lockCount: 0, createdAt: new Date(),
     }
-    try {
-      await this.database.users.insertOne(user)
-    } catch (error) {
-      throw isDuplicateKey(error) ? Errors.emailTaken() : error
-    }
+    await this.emailLinks.use(link, (session) => this.database.users.insertOne(user, { session }))
     return user
   }
 
@@ -71,33 +84,54 @@ export class AccountService {
     return user
   }
 
-  async updateProfile(caller: SignedInUser, input: UpdateProfileDTO): Promise<ProfileDTO> {
-    const changesEmail = input.email !== caller.email
-    if (changesEmail) {
+  /**
+   * Saves the name. A new address only gets a link, and the answer still has the old one. Whether the new one has an account is not told.
+   * `caller` can be older than another change of the address, so it only decides whether the password is needed.
+   */
+  async updateProfile(caller: SignedInUser, input: UpdateProfileDTO, ip: string): Promise<ProfileDTO> {
+    let account: Pick<UserDocument, '_id'> & Partial<UserDocument> = { _id: caller.id }
+    let maySend = false
+    if (input.email !== caller.email) {
       if (!input.password) throw Errors.invalidInput({ password: ['Enter your password to change the email.'] })
-      await this.checkPassword(caller, input.password)
+      const { passwordHash } = await this.checkPassword(caller.id, input.password)
+      maySend = await this.emailLinks.maySend(input.email, ip)
+      // A new password or a block since then ends all changes that wait, so no new one may start.
+      account = { _id: caller.id, passwordHash, isBlocked: false }
     }
-    try {
-      return await this.database.transaction(async (session) => {
-        // The address is only written when the password was checked. `caller` can be older than another change of the address.
-        const user = await this.database.users.findOneAndUpdate(
-          { _id: caller.id }, { $set: { name: input.name, ...(changesEmail && { email: input.email }) } }, { session, returnDocument: 'after' },
-        )
-        if (!user) throw Errors.notSignedIn()
-        if (!changesEmail) return toProfileDTO(user)
-        // A link that was sent to the old address must not open the account any more.
-        await this.database.passwordResets.deleteMany({ userId: caller.id }, { session })
-        await this.mails.queue(caller.email, this.templates.accountChanged(`The email address is now ${input.email}.`), session)
-        return toProfileDTO(user)
-      })
-    } catch (error) {
-      throw isDuplicateKey(error) ? Errors.emailTaken() : error
-    }
+    return this.database.transaction(async (session) => {
+      // The count makes sure that something is written, also when the name is the same. So a reset at the same moment has to wait.
+      const user = await this.database.users.findOneAndUpdate(
+        account, { $set: { name: input.name }, $inc: { lockCount: 1 } }, { session, returnDocument: 'after' },
+      )
+      if (!user) throw Errors.notSignedIn()
+      if (maySend && user.email !== input.email) {
+        await this.emailLinks.send(input.email, user._id, session)
+        // Now, because a new password still stops the change.
+        await this.mails.queue(user.email, this.templates.emailChangeRequested(input.email), session)
+      }
+      return toProfileDTO(user)
+    })
+  }
+
+  /** Works without a session, because the link may be opened on another device. The password shows that it is the right person. */
+  async confirmEmail(input: ConfirmEmailDTO, ip: string): Promise<void> {
+    const link = await this.emailLinks.open(input.token, ip)
+    if (!link.userId) throw Errors.emailLinkInvalid()
+    const { _id, passwordHash } = await this.checkPassword(link.userId, input.password)
+    await this.emailLinks.use(link, async (session) => {
+      const before = await this.database.users.findOneAndUpdate(
+        { _id, passwordHash, isBlocked: false }, { $set: { email: link.email } }, { session, returnDocument: 'before' },
+      )
+      if (!before) throw Errors.emailLinkInvalid()
+      // A link that was sent to the old address must not open the account any more.
+      await this.database.passwordResets.deleteMany({ userId: _id }, { session })
+      await this.mails.queue(before.email, this.templates.emailChanged(link.email), session)
+    })
   }
 
   /** Signs out everywhere. The caller gets a new session from the controller. */
   async changePassword(caller: SignedInUser, input: ChangePasswordDTO, ip: string): Promise<UserDocument> {
-    const { passwordHash } = await this.checkPassword(caller, input.currentPassword)
+    const { passwordHash } = await this.checkPassword(caller.id, input.currentPassword)
     // Only if the password that was checked is still the right one. A reset could have replaced it a moment ago.
     const user = await this.renewSignIn({ _id: caller.id, passwordHash }, await hashPassword(input.newPassword), ip)
     if (!user) throw Errors.wrongPassword()
@@ -114,6 +148,12 @@ export class AccountService {
     if (!(await this.limiter.allows('passwordResetAccount', user._id.toHexString()))) return
     const token = createToken()
     await this.database.transaction(async (session) => {
+      // The account can have another address by now, or be blocked or gone. Then the old mailbox must not get a link. The write also makes a
+      // new address or a deletion at the same moment wait, and that ends the link afterwards. Reading the account again would not do that.
+      const { matchedCount } = await this.database.users.updateOne(
+        { _id: user._id, email: user.email, isBlocked: false }, { $inc: { lockCount: 1 } }, { session },
+      )
+      if (matchedCount === 0) return
       // Only the newest link works.
       await this.database.passwordResets.deleteMany({ userId: user._id }, { session })
       await this.database.passwordResets.insertOne(
@@ -141,7 +181,7 @@ export class AccountService {
    * `OldOrderService` removes these too.
    */
   async delete(caller: SignedInUser, input: DeleteAccountDTO): Promise<void> {
-    await this.checkPassword(caller, input.password)
+    await this.checkPassword(caller.id, input.password)
     // Before an order is cancelled, and again below, because another admin can leave in between.
     await this.database.transaction((session) => this.users.keepAnAdmin(caller.id, session))
     await this.payments.closeUnpaidOrdersOf(caller.id, 'customer', { note: 'The account was deleted.' })
@@ -151,17 +191,21 @@ export class AccountService {
       await this.database.passwordResets.deleteMany({ userId: caller.id }, { session })
       await this.database.reviews.updateMany({ userId: caller.id }, { $set: { userId: null, author: 'Former customer' } }, { session })
       const user = await this.database.users.findOneAndDelete({ _id: caller.id }, { session })
-      if (user) await this.database.mails.deleteMany({ to: user.email }, { session })
+      if (!user) return
+      await this.database.mails.deleteMany({ to: user.email }, { session })
+      // What waits for this account, and what others asked for with its address. The address is personal data.
+      await this.database.emailLinks.deleteMany({ $or: [{ userId: user._id }, { email: user.email }] }, { session })
     })
   }
 
-  /** Sets the password, ends all sessions and tells the owner. Returns the account, or null when `which` fits none any more. */
+  /** Sets the password, ends all sessions, reset links and a change of the address that waits, and tells the owner. Returns the account, or null when `which` fits none any more. */
   private async renewSignIn(which: Pick<UserDocument, '_id'> & Partial<UserDocument>, passwordHash: string, ip: string): Promise<UserDocument | null> {
     const renewed = await this.database.transaction(async (session) => {
       const user = await this.database.users.findOneAndUpdate(which, { $set: { passwordHash } }, { session, returnDocument: 'after' })
       if (!user) return null
       await this.sessions.signOutEverywhere(user._id, session)
       await this.database.passwordResets.deleteMany({ userId: user._id }, { session })
+      await this.database.emailLinks.deleteMany({ userId: user._id }, { session })
       await this.mails.queue(user.email, this.templates.accountChanged('The password is new.'), session)
       return user
     })
@@ -172,9 +216,9 @@ export class AccountService {
     return renewed
   }
 
-  private async checkPassword(caller: SignedInUser, password: string): Promise<UserDocument> {
-    await this.limiter.check('password', caller.id.toHexString())
-    const user = await this.database.users.findOne({ _id: caller.id })
+  private async checkPassword(id: ObjectId, password: string): Promise<UserDocument> {
+    await this.limiter.check('password', id.toHexString())
+    const user = await this.database.users.findOne({ _id: id })
     if (!user || !(await verifyPassword(password, user.passwordHash))) throw Errors.wrongPassword()
     return user
   }

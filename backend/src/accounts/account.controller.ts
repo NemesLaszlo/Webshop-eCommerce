@@ -7,8 +7,12 @@ import { toProfileDTO } from './user.mapper.ts'
 export function addAccountEndpoints(router: ApiRouter, { accounts, sessions, users }: Services): void {
   router.handle(api.account.session, async (_, { user }) => ({ user: user && toProfileDTO({ ...user, _id: user.id }) }))
 
-  router.handle(api.account.register, async ({ body }, { ip, req, res }) => {
-    const user = await accounts.register(body, ip)
+  router.handle(api.account.register, ({ body }, { ip }) => accounts.register(body, ip))
+
+  router.handle(api.account.readEmailLink, ({ body }, { ip }) => accounts.readEmailLink(body, ip))
+
+  router.handle(api.account.confirmRegistration, async ({ body }, { ip, req, res }) => {
+    const user = await accounts.confirmRegistration(body, ip)
     await sessions.signIn(user, req, res)
     return toProfileDTO(user)
   })
@@ -21,7 +25,9 @@ export function addAccountEndpoints(router: ApiRouter, { accounts, sessions, use
 
   router.handle(api.account.logout, (_, { req, res }) => sessions.signOut(req, res))
 
-  router.handle(api.account.updateProfile, ({ body }, { user }) => accounts.updateProfile(user, body))
+  router.handle(api.account.updateProfile, ({ body }, { user, ip }) => accounts.updateProfile(user, body, ip))
+
+  router.handle(api.account.confirmEmail, ({ body }, { ip }) => accounts.confirmEmail(body, ip))
 
   router.handle(api.account.changePassword, async ({ body }, { user, ip, req, res }) => {
     // Every session ends, so this device gets a new one.

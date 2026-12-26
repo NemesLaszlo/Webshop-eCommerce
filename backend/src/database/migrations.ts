@@ -103,6 +103,17 @@ const MIGRATIONS: Migration[] = [
       await orders.updateMany({ personalDataRemovedAt: { $exists: false } }, { $set: { personalDataRemovedAt: null } })
     },
   },
+  {
+    name: '2026-12-26-email-links',
+    // Makes the collection too. The version before does not know it. An account that it makes ends the links to that address all the same.
+    run: async ({ emailLinks }) => {
+      await Promise.all([
+        emailLinks.createIndex({ email: 1 }),
+        emailLinks.createIndex({ userId: 1 }),
+        emailLinks.createIndex({ expiresAt: 1 }, EXPIRES),
+      ])
+    },
+  },
 ]
 
 /** Brings the database to the state that this version needs. When several servers start at once, one does it and the others wait. */

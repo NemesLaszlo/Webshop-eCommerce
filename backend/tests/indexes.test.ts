@@ -61,6 +61,11 @@ it('finds old orders of deleted accounts without reading the newer ones', async 
   await orders.deleteMany({})
 })
 
+it('finds the links to an address and those of an account without reading all of them', async () => {
+  expect(await indexesFor(shop.database.emailLinks, { email: 'a@example.com' })).toEqual(['email_1'])
+  expect(await indexesFor(shop.database.emailLinks, { userId: new ObjectId() })).toEqual(['userId_1'])
+})
+
 it('can find the review of a customer with the index that allows only one', async () => {
   expect(await indexesFor(shop.database.reviews, { productId: new ObjectId(), userId: new ObjectId() })).toEqual(['productId_1_userId_1'])
 })

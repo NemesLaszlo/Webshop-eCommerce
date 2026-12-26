@@ -25,14 +25,37 @@ export const sessionDTO = z.object({
 }).meta({ id: 'SessionDTO' })
 export type SessionDTO = z.infer<typeof sessionDTO>
 
-export const registerDTO = z.object({ name: text(100), email: emailSchema, password: newPasswordSchema }).meta({ id: 'RegisterDTO' })
+/** Only the address. The name and the password come with the link, so that a stranger cannot choose them for the owner of the address. */
+export const registerDTO = z.object({ email: emailSchema }).meta({ id: 'RegisterDTO' })
 export type RegisterDTO = z.infer<typeof registerDTO>
+
+/** From a link in an email. */
+const token = z.string().min(1).max(200)
+
+export const confirmRegistrationDTO = z.object({ token, name: text(100), password: newPasswordSchema }).meta({ id: 'ConfirmRegistrationDTO' })
+export type ConfirmRegistrationDTO = z.infer<typeof confirmRegistrationDTO>
+
+export const readEmailLinkDTO = z.object({ token }).meta({ id: 'ReadEmailLinkDTO' })
+export type ReadEmailLinkDTO = z.infer<typeof readEmailLinkDTO>
+
+export const emailLinkDTO = z.object({
+  /** The address that the link was sent to. */
+  email: z.string(),
+  /** True for a new customer, false when an account changes its address. */
+  isNew: z.boolean(),
+}).meta({ id: 'EmailLinkDTO' })
+export type EmailLinkDTO = z.infer<typeof emailLinkDTO>
+
+/** With the password of the account, because a mailbox that was only a typo must not get it. */
+export const confirmEmailDTO = z.object({ token, password: currentPassword }).meta({ id: 'ConfirmEmailDTO' })
+export type ConfirmEmailDTO = z.infer<typeof confirmEmailDTO>
 
 export const loginDTO = z.object({ email: emailSchema, password: currentPassword }).meta({ id: 'LoginDTO' })
 export type LoginDTO = z.infer<typeof loginDTO>
 
 export const updateProfileDTO = z.object({
   name: text(100),
+  /** Another one than before only gets a link. The account keeps the old one until somebody opens it. */
   email: emailSchema,
   /** Needed when the email address changes, because it is the way back into the account. */
   password: password.optional(),
@@ -45,7 +68,7 @@ export type ChangePasswordDTO = z.infer<typeof changePasswordDTO>
 export const requestPasswordResetDTO = z.object({ email: emailSchema }).meta({ id: 'RequestPasswordResetDTO' })
 export type RequestPasswordResetDTO = z.infer<typeof requestPasswordResetDTO>
 
-export const resetPasswordDTO = z.object({ token: z.string().min(1).max(200), newPassword: newPasswordSchema }).meta({ id: 'ResetPasswordDTO' })
+export const resetPasswordDTO = z.object({ token, newPassword: newPasswordSchema }).meta({ id: 'ResetPasswordDTO' })
 export type ResetPasswordDTO = z.infer<typeof resetPasswordDTO>
 
 export const deleteAccountDTO = z.object({ password: currentPassword }).meta({ id: 'DeleteAccountDTO' })

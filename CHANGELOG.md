@@ -15,6 +15,10 @@ The shop is new. It shares its name and its idea with the version of 2021, but n
   payment form say what happens with the payment. With test keys, the test cards of Stripe are there too.
 - The server decides prices and totals, and only Stripe says whether an order is paid. Before, the browser could set all of it.
 - Accounts with password reset, limits against guessing, and deletion.
+- A new customer enters the email address first, and the name and the password after opening a link that is sent there. A changed address is confirmed
+  the same way, with the password. Neither tells any more whether an address has an account. Accounts that exist stay as they are. If you already
+  run the shop: registering now needs a mail server that works, pages that are open during the update have to be loaded again, and
+  `POST /api/account/register` takes only the address and returns nothing.
 - Orders of deleted accounts lose the name, the address and other personal data some years later, for good. The default is 8 full calendar years;
   `SHOP_KEEP_ORDER_DATA_YEARS` changes it. See [Old orders](docs/deployment.md#old-orders).
 - An admin area with an overview, orders, refunds, products, pictures and accounts.

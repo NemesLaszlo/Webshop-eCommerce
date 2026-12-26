@@ -30,7 +30,11 @@ export class UserService {
         { _id: id }, { $set: { ...(role && { role }), ...(isBlocked !== undefined && { isBlocked }) } }, { session, returnDocument: 'after' },
       )
       if (!user) throw Errors.notFound()
-      if (user.isBlocked) await this.sessions.signOutEverywhere(id, session)
+      if (user.isBlocked) {
+        await this.sessions.signOutEverywhere(id, session)
+        // A new address that waits would otherwise be there again when the account is no longer blocked.
+        await this.database.emailLinks.deleteMany({ userId: id }, { session })
+      }
       return toAdminUserDTO(user)
     })
   }

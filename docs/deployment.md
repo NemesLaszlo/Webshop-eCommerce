@@ -24,7 +24,7 @@ MAIL_FROM=My shop <shop@example.com>
 - With a wrong `PUBLIC_URL`, the shop refuses to sign anybody in, because the requests seem to come from another site.
 - `TRUST_PROXY` is the number of proxies in front of the shop. With 0 behind a proxy, all visitors share one address and block each other when
   they sign in. With a number that is too high, somebody can invent addresses and get around the limits.
-- Without `SMTP_URL`, no email leaves the shop.
+- Without `SMTP_URL`, no email leaves the shop, and nobody can register: an account needs the link from an email.
 - Leave out `PORT`, `MONGODB_URI` and `STORAGE_FOLDER`. The Compose file sets them.
 
 ```bash
@@ -40,11 +40,15 @@ shop.example.com {
 }
 ```
 
-Register in the shop, and make your account an admin:
+The first admin needs a mail server that works, because every new account does. Register in the shop, open the link in the email, and choose a name and
+a password. Then make your account an admin:
 
 ```bash
 docker compose exec shop node backend/dist/cli.js admin you@example.com
 ```
+
+If the email does not arrive, look into the spam folder, and then into the [log](#watching-it): it says why the mail server refused an email, and the shop
+tries again. The link works for 24 hours.
 
 After a change in `.env`, run `docker compose up -d --wait`. `docker compose restart` keeps the old values.
 
@@ -210,6 +214,7 @@ versions of the files in the bucket. Without one, a picture that is deleted by m
 - `/health/live` answers while the process runs. `/health/ready` also needs the database; use it for a load balancer. Neither asks the storage:
   the shop can still sell without its pictures.
 - The log is JSON, one line for each request and event. Every error answer has a `requestId`, which is `req.id` in the log.
+- When customers say that they cannot register, look for "An email could not be sent". New accounts need the link in it.
 - Look for `"level":50`: a refund that Stripe refused, an email that was given up, or a picture that the storage did not return.
 
 ```bash

@@ -97,7 +97,34 @@ and a run that was stopped leaves the rest to the next one. `personalDataRemoved
 
 Migrations run when the server starts. Each one runs once, and other servers wait for it.
 
-**Pictures** are files in the storage that `STORAGE` names. `FileStore` has one class for each of them, and all pass the same tests. The
+### Accounts
+
+An account belongs to an address whose owner opened a link. `EmailLinkService` sends the links, and `emailLinks` holds the hash of the token, the
+address, the account that wants to have it, or null for a new customer, and the end after 24 hours.
+
+![Making an account in three steps: enter the email address, open the link in the email, choose a name and a password. An address that has an account gets an email that says so, and a blocked one gets none, but the page says the same in all cases. After opening the link in the same browser, the customer goes on to the cart. After opening it on another device, they sign in where they began](diagrams/registration.png)
+
+1. `POST /api/account/register` takes only the address and answers 204 whether it has an account or not. A free address gets a link, and one with an account an email that
+   says so. A blocked account gets nothing.
+2. `POST /api/account/email-link` tells the page whether the link still works and for which address. It does not use the link up.
+3. `POST /api/account/register/confirm` takes the token, the name and the password, makes the account and signs in. The two come after the link on
+   purpose. Otherwise a stranger could register an address with a password of their own, and its owner would confirm it for them.
+
+A new address for an account works the same way. `PUT /api/account/profile` saves the name and sends a link, and `POST /api/account/email/confirm`
+changes the address. It asks for the password of the account, so a mailbox that was only a typo cannot take it. The old address gets an email
+when the change is asked for, while a new password can still stop it, and another one after it.
+
+- A link is used up in the transaction that gives the address to an account, and all other links to that address go with it. The index on
+  `users.email` is unique, so two links at the same moment make one account.
+- A new customer can use every link that was sent, because a stranger may have asked for the newest. An account only waits for its newest address.
+- A new password, a block and the deletion of the account end a change that waits.
+- A link is also written for an address that is taken, but its token goes nowhere. So the work is the same, apart from the one email that a blocked
+  account does not get, and a link that was sent before for another address ends in both cases.
+- An account from before the shop sent these links counts as confirmed.
+
+### Pictures
+
+Pictures are files in the storage that `STORAGE` names. `FileStore` has one class for each of them, and all pass the same tests. The
 database only knows that a picture exists and when it was last used.
 
 - A new picture is written to the database first and then to the storage. Deleting goes the other way. So whatever is interrupted, the job
@@ -114,12 +141,14 @@ database only knows that a picture exists and when it was last used.
 | Somebody else's order | every query of a customer includes their id; an order of another person does not exist for them |
 | Changed prices | the browser sends only products, quantities and the total it showed; the server calculates and compares |
 | Forged webhooks | the signature is checked, and the state is read from Stripe anyway |
-| Stolen database | passwords are hashed with scrypt; session and reset tokens are stored as hashes |
+| Stolen database | passwords are hashed with scrypt; the tokens of sessions and of links in emails are stored as hashes. Only an email that is not sent yet holds its link |
 | Stolen cookie | not readable by scripts, only sent over HTTPS, ended by signing out, by a new password and by blocking the account |
 | Requests from other sites | `SameSite` cookies, and a check of the origin for everything that changes something |
 | Script injection | React escapes text, and a strict content security policy allows scripts only from the shop and from Stripe |
 | Guessing passwords | limits for each account and address, counted in the database |
-| Flooding a mailbox | at most three emails for a new password in an hour for one account; the last link stays valid |
+| Finding out who is a customer | registering and changing the address answer the same for every address; only its mailbox gets to know more. See [Accounts](#accounts) |
+| An account with the address of somebody else | it is made, or gets a new address, only with a link that was sent there |
+| Flooding a mailbox | in an hour, at most three emails for a new password for one account, and three to confirm an address. The last link stays valid |
 | Holding the stock without paying | one unpaid order at a time, except while a bank is still working on the payment or Stripe does not answer; after ten in 24 hours that were given up, the customer has to wait |
 | Many sign-ins at once | two passwords are checked at a time on each server, twenty wait, and the others are told to try again |
 | Dangerous uploads | only for admins; every picture is decoded and written again as WebP |
@@ -143,7 +172,7 @@ database only knows that a picture exists and when it was last used.
 
 - One currency and one tax rate, and prices include the tax. There is no calculation for other countries.
 - Customers need an account. There is no order as a guest.
-- Email addresses are not confirmed. The page to register therefore tells whether an address already has an account.
+- New customers need an email that arrives. When the mail server fails, nobody can register until it works again.
 - The search looks for words in name, brand and category, and reads all products for it. That is fine for some thousand products; for more,
   use a search index.
 - Pages are drawn in the browser, so search engines that run no scripts see an empty page.

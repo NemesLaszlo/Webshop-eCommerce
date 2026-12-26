@@ -129,3 +129,18 @@ it('adds how an order was paid to old orders, and leaves the others alone', asyn
     expect(await orders.findOne({ _id: new ObjectId(paid.order.id) })).toMatchObject({ paidWith: { type: 'card', brand: 'visa', last4: '4242' } })
   }
 })
+
+it('makes the links to email addresses expire, and leaves accounts as they are', async () => {
+  const { email } = await shop.customer()
+  const { emailLinks, migrations, users } = shop.database
+  const account = await users.findOne({ email })
+  await emailLinks.drop()
+  for (let i = 0; i < 2; i++) {
+    await migrations.deleteOne({ _id: '2026-12-26-email-links' })
+    await migrate(shop.database, shop.files, log)
+    const indexes = await emailLinks.indexes()
+    expect(indexes.map(({ name }) => name).sort()).toEqual(['_id_', 'email_1', 'expiresAt_1', 'userId_1'])
+    expect(indexes.find(({ name }) => name === 'expiresAt_1')).toMatchObject({ expireAfterSeconds: 0 })
+  }
+  expect(await users.findOne({ email })).toEqual(account)
+})

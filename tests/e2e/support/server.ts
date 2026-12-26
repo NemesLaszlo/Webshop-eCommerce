@@ -7,14 +7,13 @@ import { CONTROL_PORT, shopSettings, STORAGE_FOLDER } from './settings.ts'
 
 /**
  * Runs the built shop for the tests, with an empty database and a stand-in for Stripe. The tests run in other processes, so they
- * reach the stand-in through a small server of its own.
+ * reach the stand-in, and the emails that wait to be sent, through a small server of its own.
  */
 const { uri } = await startMongo()
 const mongoUri = new URL(uri)
 mongoUri.pathname = '/e2e'
 const client = await new MongoClient(mongoUri.href).connect()
 await client.db().dropDatabase()
-await client.close()
 await rm(STORAGE_FOLDER, { recursive: true, force: true })
 
 const stripe = new StripeStandIn()
@@ -28,6 +27,12 @@ const control = createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/disputes') {
       const { id, paymentId, status } = JSON.parse(text) as { id: string; paymentId: string; status: string }
       res.setHeader('content-type', 'application/json').end(JSON.stringify(stripe.setDispute(id, paymentId, status)))
+      return
+    }
+    const { pathname, searchParams } = new URL(req.url ?? '', 'http://control')
+    if (pathname === '/mails') {
+      const mails = await client.db().collection('mails').find({ to: searchParams.get('to') ?? '' }, { projection: { _id: 0, text: 1 }, sort: { _id: -1 } }).toArray()
+      res.setHeader('content-type', 'application/json').end(JSON.stringify(mails))
       return
     }
     const id = /^\/payments\/(\w+)$/.exec(req.url ?? '')?.[1] ?? ''

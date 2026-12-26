@@ -17,7 +17,11 @@ const RULES = {
   /** One account and all addresses: slows down guessing with many computers. The owner gets back in with a new password. */
   loginAccount: { limit: 100, minutes: 60 },
   password: { limit: 10, minutes: 15 },
-  register: { limit: 20, minutes: 60 },
+  /** One address and all mailboxes: links for new customers and for changed addresses together. */
+  emailLink: { limit: 20, minutes: 60 },
+  /** One mailbox and all addresses: nobody can flood it from many networks, whether it has an account or not. */
+  emailLinkMailbox: { limit: 3, minutes: 60 },
+  emailToken: { limit: 20, minutes: 60 },
   passwordReset: { limit: 5, minutes: 60 },
   /** One address and all accounts: nobody can fill the mailboxes of all customers. */
   passwordResetAddress: { limit: 20, minutes: 60 },

@@ -29,7 +29,10 @@ export async function blockDemoAccounts({ database, config, sessions, log }: {
     if (!(await verifyPassword(DEMO_PASSWORD, passwordHash))) continue
     count += await database.transaction(async (session) => {
       const { modifiedCount } = await database.users.updateOne({ _id, passwordHash }, { $set: { isBlocked: true } }, { session })
-      if (modifiedCount > 0) await sessions.signOutEverywhere(_id, session)
+      if (modifiedCount > 0) {
+        await sessions.signOutEverywhere(_id, session)
+        await database.emailLinks.deleteMany({ userId: _id }, { session })
+      }
       return modifiedCount
     })
   }

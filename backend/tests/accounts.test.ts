@@ -130,7 +130,7 @@ describe('signing in', () => {
 
 describe('the account', () => {
   it.each(['Anna\nYou won, see example.com', 'Anna\r\nBcc: x', 'Anna\u2028Kiss', 'Anna\u0000', 'Anna\u0085Kiss', 'Anna\u202EssiK', 'Anna\u2067Kiss'])('has a name of one line, unlike %j', async (name) => {
-    const { error } = await shop.visitor().call(api.account.register, { body: { name, email: 'lines@example.com', password: PASSWORD } })
+    const { error } = await shop.visitor().call(api.account.confirmRegistration, { body: { token: 'any', name, password: PASSWORD } })
     expect(Object.keys(error?.fields ?? {})).toEqual(['name'])
   })
 
@@ -146,25 +146,22 @@ describe('the account', () => {
     for (const { subject, text } of mails) expect(subject + text).not.toContain('evil')
   })
 
-  it('is made once for an address', async () => {
-    const { email } = await shop.customer()
-    const again = await shop.visitor().call(api.account.register, { body: { name: 'Eve', email: email.toUpperCase(), password: PASSWORD } })
-    expect(again.error?.code).toBe('account.email_taken')
-  })
-
   it('cannot be made with a role', async () => {
     const client = shop.visitor()
-    const body = { name: 'Eve', email: 'eve@example.com', password: PASSWORD, role: 'admin' }
-    expect((await client.call(api.account.register, { body })).data.role).toBe('customer')
+    const email = 'eve@example.com'
+    await client.call(api.account.register, { body: { email } })
+    const body = { token: await shop.tokenTo(email), name: 'Eve', password: PASSWORD, role: 'admin' }
+    expect((await client.call(api.account.confirmRegistration, { body })).data.role).toBe('customer')
   })
 
   it('names the fields that are wrong', async () => {
-    const { status, error } = await shop.visitor().call(api.account.register, { body: { name: ' ', email: 'x', password: 'short' } })
+    const { status, error } = await shop.visitor().call(api.account.confirmRegistration, { body: { token: '', name: ' ', password: 'short' } })
     expect(status).toBe(400)
-    expect(Object.keys(error?.fields ?? {}).sort()).toEqual(['email', 'name', 'password'])
+    expect(Object.keys(error?.fields ?? {}).sort()).toEqual(['name', 'password', 'token'])
+    expect((await shop.visitor().call(api.account.register, { body: { email: 'x' } })).error?.fields).toEqual({ email: ['This is not a valid email address.'] })
   })
 
-  it('needs the password for a new address, and tells the old one', async () => {
+  it('needs the password for a new address', async () => {
     const client = await shop.customer()
     const body = { name: 'Anna Nagy', email: 'new@example.com' }
     for (const password of [undefined, '']) {
@@ -172,18 +169,23 @@ describe('the account', () => {
       expect([error?.code, error?.fields]).toEqual(['generic.invalid_input', { password: ['Enter your password to change the email.'] }])
     }
     expect((await client.call(api.account.updateProfile, { body: { ...body, password: 'wrong' } })).error?.code).toBe('account.wrong_password')
-    expect((await client.call(api.account.updateProfile, { body: { ...body, password: PASSWORD } })).data).toMatchObject(body)
-    expect(await shop.mailsTo(client.email)).toEqual(['Your account was changed – Webshop'])
+    expect(await shop.database.users.findOne({ email: client.email })).toMatchObject({ name: 'Anna Kiss' })
+    expect([await shop.mailsTo(client.email), await shop.mailsTo(body.email)]).toEqual([[], []])
   })
 
   it('does not go back to an old address without the password', async () => {
     const client = await shop.customer()
     const caller = { id: new ObjectId(client.id), name: 'Anna Kiss', email: client.email, role: 'customer' as const }
     await client.call(api.account.updateProfile, { body: { name: 'Anna Kiss', email: 'newer@example.com', password: PASSWORD } })
+    await client.call(api.account.confirmEmail, { body: { token: await shop.tokenTo('newer@example.com'), password: PASSWORD } })
+    const mails = await shop.mailsTo(client.email)
     // This request was read before the address changed, so to it the old address is no change.
-    const profile = await shop.services.accounts.updateProfile(caller, { name: 'Anna Nagy', email: client.email })
+    const profile = await shop.services.accounts.updateProfile(caller, { name: 'Anna Nagy', email: client.email }, '192.0.2.4')
     expect(profile).toMatchObject({ name: 'Anna Nagy', email: 'newer@example.com' })
     expect(await shop.database.users.findOne({ _id: caller.id })).toMatchObject({ name: 'Anna Nagy', email: 'newer@example.com' })
+    // Not even a link: the password was not asked for.
+    expect(await shop.database.emailLinks.countDocuments({ email: client.email })).toBe(0)
+    expect(await shop.mailsTo(client.email)).toEqual(mails)
   })
 
   it('signs out all other devices with a new password', async () => {

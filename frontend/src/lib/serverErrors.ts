@@ -3,7 +3,7 @@ import { ApiError, hasCode } from '../api/client.ts'
 
 /**
  * These turn an error of the server into one that a form can show. Use them behind a call, as in
- * `call(…).catch(reword({ … })).catch(placeError({ 'account.email_taken': 'email' }))`.
+ * `call(…).catch(reword({ … })).catch(placeError({ 'account.wrong_password': 'password' }))`.
  */
 
 /** The server counts everything that asks Stripe, for one minute at a time. */

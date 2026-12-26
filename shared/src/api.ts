@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import {
-  adminUserDTO, changePasswordDTO, deleteAccountDTO, loginDTO, profileDTO, queryUsersDTO, registerDTO, requestPasswordResetDTO, resetPasswordDTO, sessionDTO,
-  updateProfileDTO, updateUserDTO,
+  adminUserDTO, changePasswordDTO, confirmEmailDTO, confirmRegistrationDTO, deleteAccountDTO, emailLinkDTO, loginDTO, profileDTO, queryUsersDTO, readEmailLinkDTO,
+  registerDTO, requestPasswordResetDTO, resetPasswordDTO, sessionDTO, updateProfileDTO, updateUserDTO,
 } from './account.ts'
 import {
   adjustStockDTO, adminProductDTO, categoryDTO, createProductDTO, ownReviewDTO, productDTO, productSummaryDTO, queryAdminProductsDTO, queryProductsDTO, reviewDTO,
@@ -34,8 +34,16 @@ export const api = {
       response: sessionDTO,
     }),
     register: defineEndpoint({
-      method: 'post', path: '/api/account/register', access: 'public', summary: 'Creates an account and signs in',
-      body: registerDTO, response: profileDTO, errors: ['account.email_taken', 'generic.too_many_requests'],
+      method: 'post', path: '/api/account/register', access: 'public', summary: 'Sends a link to make an account. Answers the same when the address has one',
+      body: registerDTO, errors: ['generic.too_many_requests'],
+    }),
+    readEmailLink: defineEndpoint({
+      method: 'post', path: '/api/account/email-link', access: 'public', summary: 'Whether a link from an email still works, and for which address. It stays valid',
+      body: readEmailLinkDTO, response: emailLinkDTO, errors: ['account.email_link_invalid', 'generic.too_many_requests'],
+    }),
+    confirmRegistration: defineEndpoint({
+      method: 'post', path: '/api/account/register/confirm', access: 'public', summary: 'Creates an account with the link and signs in',
+      body: confirmRegistrationDTO, response: profileDTO, errors: ['account.email_link_invalid', 'generic.too_many_requests'],
     }),
     login: defineEndpoint({
       method: 'post', path: '/api/account/login', access: 'public', summary: 'Signs in',
@@ -43,8 +51,12 @@ export const api = {
     }),
     logout: defineEndpoint({ method: 'post', path: '/api/account/logout', access: 'public', summary: 'Signs out on this device' }),
     updateProfile: defineEndpoint({
-      method: 'put', path: '/api/account/profile', access: 'customer', summary: 'Changes the name and the email address',
-      body: updateProfileDTO, response: profileDTO, errors: ['account.email_taken', 'account.wrong_password', 'generic.too_many_requests'],
+      method: 'put', path: '/api/account/profile', access: 'customer', summary: 'Changes the name. A new email address gets a link, and the old one stays until it is confirmed',
+      body: updateProfileDTO, response: profileDTO, errors: ['account.wrong_password', 'generic.too_many_requests'],
+    }),
+    confirmEmail: defineEndpoint({
+      method: 'post', path: '/api/account/email/confirm', access: 'public', summary: 'Changes the email address with the link and the password of the account',
+      body: confirmEmailDTO, errors: ['account.email_link_invalid', 'account.wrong_password', 'generic.too_many_requests'],
     }),
     changePassword: defineEndpoint({
       method: 'put', path: '/api/account/password', access: 'customer', summary: 'Changes the password and signs out all other devices',
