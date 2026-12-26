@@ -62,7 +62,8 @@ A lease in the database makes sure that only one server runs a job at a time. Ev
 | Folder in `frontend/src/` | What |
 |---|---|
 | `shop/`, `orders/`, `account/`, `admin/` | the pages, with the parts that only they use |
-| `ui/` | the controls and the layout parts of all pages. Nothing uses the controls of the browser |
+| `layout/` | the header, the footer, and who may open which page |
+| `ui/` | the controls and the building blocks of all pages. Nothing uses the controls of the browser |
 | `api/` | the calls to the server, and what is known about them |
 | `lib/` | helpers without a look: forms, filters, the cart, formats |
 
@@ -72,6 +73,8 @@ A lease in the database makes sure that only one server runs a job at a time. Ev
   appears at the same field.
 - **Filters and page numbers** are in the address, so the way back and a shared link work.
 - **The cart** is in the storage of the browser and holds only products and quantities. Names, prices and stock always come from the server.
+- **Who is signed in** is asked again whenever the tab gets the focus. When it is somebody else, everything that belonged to the last person is
+  forgotten, and signing out empties the cart.
 - **The payment form** is a part of the order page. An order that waits for its payment can be paid from there at any time.
 
 Every page is loaded when it is opened, so customers never load the admin area.
