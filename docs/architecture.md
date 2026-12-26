@@ -157,7 +157,7 @@ database only knows that a picture exists and when it was last used.
 | Guessing passwords | limits for each account and address, counted in the database |
 | Finding out who is a customer | registering and changing the address answer the same for every address; only its mailbox gets to know more. See [Accounts](#accounts) |
 | An account with the address of somebody else | it is made, or gets a new address, only with a link that was sent there |
-| Flooding a mailbox | in an hour, at most three emails for a new password for one account, and three to confirm an address. The last link stays valid. [Settings](deployment.md#limits) change the numbers, up to a fixed maximum |
+| Flooding a mailbox | by default, at most three emails an hour for a new password for one account, and three to confirm an address. The last link stays valid. The [settings](deployment.md#limits) have a fixed maximum |
 | Holding the stock without paying | one unpaid order at a time, except while a bank is still working on the payment or Stripe does not answer; after ten in 24 hours that were given up, the customer has to wait |
 | Many sign-ins at once | two passwords are checked at a time on each server, twenty wait, and the others are told to try again |
 | Dangerous uploads | only for admins; every picture is decoded and written again as WebP |

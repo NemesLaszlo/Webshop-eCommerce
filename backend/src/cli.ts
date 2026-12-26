@@ -5,6 +5,7 @@ import { Database } from './database/database.ts'
 import { migrate } from './database/migrations.ts'
 import { createLog } from './log.ts'
 import { sendTestEmail } from './mail/testEmail.ts'
+import { offersSignIn } from './mail/transport.ts'
 import { seed } from './seed.ts'
 import { createServices } from './services.ts'
 import { isTestMailbox } from './settings/mail.ts'
@@ -37,6 +38,9 @@ if (command === 'test-email') {
   console.log(isTestMailbox(host)
     ? `Done, but only into the test mailbox at ${host}. Nobody gets an email until SMTP_HOST names a real mail server.`
     : `Done. ${host} took the email. If it does not arrive, look into the spam folder.`)
+  if (config.mail.auth && await offersSignIn(config.mail) === false) {
+    console.log(`But ${host} offers no sign-in, so SMTP_USER and SMTP_PASSWORD were not used. Check SMTP_HOST and SMTP_PORT, or leave these two out.`)
+  }
   process.exit()
 }
 

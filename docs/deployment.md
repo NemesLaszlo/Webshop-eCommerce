@@ -93,6 +93,8 @@ docker compose up -d --wait
 docker compose exec shop node backend/dist/cli.js test-email you@example.com
 ```
 
+It also tells when the server took the email without asking for the password. That often means a wrong server or port.
+
 | Name | Default | What |
 |---|---|---|
 | `SMTP_HOST` | `localhost`, in Compose `mailbox`: the test mailbox | the name of the mail server, without a port. In the test mailbox, nobody gets an email |
@@ -169,8 +171,9 @@ A link that is sent already keeps the end it had.
 
 ### Limits
 
-`10/15m` means ten times in 15 minutes. The time can be `1m` to `24h`. The defaults fit most shops. Raise those for one network when many customers share one, such as a
-school or a company. The limits protect accounts against guessing and mailboxes against flooding, so most of them can be 100 at most.
+`10/15m` means ten times in 15 minutes. The defaults fit most shops. Raise those for one network when many customers share one, such as a school or a
+company. The limits protect accounts against guessing and mailboxes against flooding, so most of them allow at most 100 times, in `15m` to `24h`. `LIMIT_ORDER` and
+`LIMIT_PAYMENT` only save work, so they can be higher, and their time can be as short as `1m`.
 
 | Name | Default | At most | What it counts |
 |---|---|---|---|

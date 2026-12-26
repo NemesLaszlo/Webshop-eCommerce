@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { GenericContainer, Wait, type StartedTestContainer } from 'testcontainers'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { sendTestEmail } from '../src/mail/testEmail.ts'
-import { openMailServer } from '../src/mail/transport.ts'
+import { offersSignIn, openMailServer } from '../src/mail/transport.ts'
 import type { MailSettings } from '../src/settings/mail.ts'
 
 const SETTINGS: MailSettings = { host: '127.0.0.1', port: 1, security: 'none', auth: null, timeout: 5_000, from: 'Webshop <shop@example.com>' }
@@ -47,6 +47,17 @@ describe('the connection to the mail server', () => {
     expect(await sendTestEmail({ ...SETTINGS, port: server.port }, 'Webshop', TO)).toBeNull()
     expect(server.commands).toContain('MAIL FROM:<shop@example.com>')
     expect(server.commands).not.toContain('STARTTLS')
+  })
+
+  it('knows whether the server asks for a sign-in, and sends without one when it does not', async () => {
+    using open = await openFakeServer()
+    using closed = await openFakeServer(WITH_SIGN_IN)
+    const auth = { user: 'shop', password: 'my-secret' }
+    expect(await sendTestEmail({ ...SETTINGS, port: open.port, auth }, 'Webshop', TO)).toBeNull()
+    expect(open.commands.some((command) => command.startsWith('AUTH'))).toBe(false)
+    expect(await offersSignIn({ ...SETTINGS, port: open.port })).toBe(false)
+    expect(await offersSignIn({ ...SETTINGS, port: closed.port })).toBe(true)
+    expect(await offersSignIn(SETTINGS)).toBeNull()
   })
 
   it('gives a slow server a minute to take an email, however short the time to connect is', () => {
@@ -149,7 +160,7 @@ describe('a real mail server', { timeout: 60_000 }, () => {
   }
 
   it.each(['starttls', 'tls'] as const)('gets the test email with %s, a sign-in and a certificate of a private authority', async (security) => {
-    expect(await testEmail(security)).toEqual([0, expect.stringMatching(/^Done, but only into the test mailbox at localhost/)])
+    expect(await testEmail(security)).toEqual([0, expect.stringMatching(/^Done, but only into the test mailbox at localhost.*mail server\.$/)])
     expect(await inMailbox(security)).toEqual([['Test email – Webshop', 'shop', TO]])
   })
 
@@ -165,6 +176,13 @@ describe('a real mail server', { timeout: 60_000 }, () => {
 
   it('refuses an email that is not encrypted', async () => {
     expect(await testEmail('starttls', { SMTP_SECURITY: 'none' })).toEqual([1, expect.stringMatching(/^localhost/)])
+  })
+
+  it('took the email without the password, and the command says so', async () => {
+    using server = await openFakeServer()
+    const [code, output] = await testEmail('tls', { SMTP_HOST: '127.0.0.1', SMTP_PORT: String(server.port), SMTP_SECURITY: 'none' })
+    expect([code, output]).toEqual([0, expect.stringMatching(/^Done.*\nBut 127\.0\.0\.1 offers no sign-in, so SMTP_USER and SMTP_PASSWORD were not used/)])
+    expect(output).not.toContain(PASSWORD)
   })
 
   it('is not asked when the address is none', async () => {

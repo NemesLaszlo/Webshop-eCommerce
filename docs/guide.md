@@ -45,8 +45,8 @@ The page of the order shows its state, the address and what happened when. When 
 
 ### Making an account
 
-1. Enter an email address. The page stays open, so a typo can be corrected and the link sent again. One address gets at most three emails an hour.
-2. Open the link in the email. It works for 24 hours. Choose a name and a password, and you are signed in.
+1. Enter an email address. The page stays open, so a typo can be corrected and the link sent again. By default, one address gets at most three emails an hour.
+2. Open the link in the email. It works for 24 hours by default. Choose a name and a password, and you are signed in.
 
 Opened in the same browser, the link leads on to the cart, and the page where you began goes on to the checkout when you come back to it. On another
 device, or in the browser of a mail app, make the account there. Then sign in where you began. The cart is still there.
@@ -57,7 +57,7 @@ set a new password.
 ### The account
 
 Change the name, email address and password, sign out, or delete the account. A forgotten password is replaced with a link that is sent by email,
-works once and is valid for an hour, unless the [settings](deployment.md#accounts) say something else. A new password signs out everywhere
+works once and is valid for an hour by default. A new password signs out everywhere
 else.
 
 A new email address needs the password and gets a link too. Until somebody opens it and enters the password once more, the account keeps the old address.

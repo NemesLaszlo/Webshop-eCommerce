@@ -16,7 +16,7 @@ let shop: TestShop
 beforeAll(async () => {
   shop = await TestShop.open({
     SESSION_LIFETIME: '1h', RESET_LINK_LIFETIME: '90m', EMAIL_LINK_LIFETIME: '7d',
-    LIMIT_LOGIN: '2/1h', LIMIT_PASSWORD_RESET_ACCOUNT: '1/24h',
+    LIMIT_LOGIN: '2/1h', LIMIT_EMAIL_LINK_MAILBOX: '4/1001s', LIMIT_PASSWORD_RESET_ACCOUNT: '1/24h',
     PICTURE_MAX_MB: '1', PICTURE_MAX_MEGAPIXELS: '1', PICTURES_PER_PRODUCT: '2',
     SHOP_RESERVATION_MINUTES: '45', SHOP_LOW_STOCK: '0',
   })
@@ -31,11 +31,13 @@ const servicesWith = (changes: Partial<Config>) => {
 
 it('the pages get what they show from the settings', async () => {
   expect((await shop.visitor().call(api.shop.config, {})).data).toMatchObject({
-    reservationMinutes: 45, lowStock: 0, resetLinkMinutes: 90, pictureMaxMb: 1, pictureMaxMegapixels: 1, picturesPerProduct: 2,
+    reservationMinutes: 45, lowStock: 0, resetLinkMinutes: 90, emailLinkMinutes: 10_080, mailboxLimit: { count: 4, minutes: 17 },
+    pictureMaxMb: 1, pictureMaxMegapixels: 1, picturesPerProduct: 2,
   })
   await using usual = await TestShop.open()
   expect((await usual.visitor().call(api.shop.config, {})).data).toMatchObject({
-    reservationMinutes: 30, lowStock: 5, resetLinkMinutes: 60, pictureMaxMb: 8, pictureMaxMegapixels: 50, picturesPerProduct: 8,
+    reservationMinutes: 30, lowStock: 5, resetLinkMinutes: 60, emailLinkMinutes: 1_440, mailboxLimit: { count: 3, minutes: 60 },
+    pictureMaxMb: 8, pictureMaxMegapixels: 50, picturesPerProduct: 8,
   })
 })
 

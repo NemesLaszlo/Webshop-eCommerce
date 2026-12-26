@@ -301,6 +301,10 @@ export const shopConfigDTO = z.object({
   lowStock: z.int(),
   /** How long the link to set a new password works. `toDurationText` makes words of it. */
   resetLinkMinutes: z.int(),
+  /** The same for the link to confirm an email address. */
+  emailLinkMinutes: z.int(),
+  /** How many emails with a link to confirm an address one mailbox gets at most, and in what time. */
+  mailboxLimit: z.object({ count: z.int(), minutes: z.int() }),
   /** The largest file of a picture. One MB is 1024 × 1024 bytes. */
   pictureMaxMb: z.int(),
   /** The largest picture. One megapixel is a million pixels. */

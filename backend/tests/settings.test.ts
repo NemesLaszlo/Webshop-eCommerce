@@ -189,7 +189,7 @@ describe('a setting with a range', () => {
   })
 })
 
-/** The rule that each setting belongs to, its default, and how many times are allowed at most. */
+/** The rule that each setting belongs to, its default, and how many times are allowed at most. Those for 100 times need a longer window. */
 const LIMITS: Record<string, [keyof Config['limits'], limit: number, window: number, max: number]> = {
   LIMIT_LOGIN: ['login', 10, 15 * MINUTE, 100],
   LIMIT_LOGIN_ADDRESS: ['loginAddress', 100, 15 * MINUTE, 100],
@@ -214,10 +214,11 @@ describe('a limit', () => {
   it.each(Object.entries(LIMITS))('%s has its default, takes the borders and refuses the rest', (name, [rule, limit, window, max]) => {
     const limitOf = (text: string) => read({ [name]: text }).limits[rule]
     expect(limitOf('')).toEqual({ limit, window })
-    expect(limitOf(`${max}/1m`)).toEqual({ limit: max, window: MINUTE })
+    const [shortest, tooShort] = max === 100 ? [15, '14m'] : [1, '59s']
+    expect(limitOf(`${max}/${shortest}m`)).toEqual({ limit: max, window: shortest * MINUTE })
     expect(limitOf('1/24h')).toEqual({ limit: 1, window: DAY })
-    for (const text of [`${max + 1}/1h`, '0/1h', '5/59s', '5/25h', '5', '/1h', '5/', '-5/1h', '5 / 1h', '5/1h/2']) {
-      expect(() => limitOf(text), text).toThrow(`${name}: Write how often`)
+    for (const text of [`${max + 1}/1h`, '0/1h', `5/${tooShort}`, '5/25h', '5', '/1h', '5/', '-5/1h', '5 / 1h', '5/1h/2']) {
+      expect(() => limitOf(text), text).toThrow(new RegExp(`${name}: Write how often .* At most ${max} times, in ${shortest}m to 24h`))
     }
   })
 })
