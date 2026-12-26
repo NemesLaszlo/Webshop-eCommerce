@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import type { Locator, Page } from '@playwright/test'
-import { api } from '@webshop/shared'
+import { api, type AdminPaymentDTO } from '@webshop/shared'
 import { ADDRESS, call, payOrder, placeOrder, placePaidOrder, unique } from './support/shop.ts'
 import { CARDS } from './support/stripe.ts'
 import { expect, fillCart, holdBack, menu, signUp, signUpAdmin, test } from './support/test.ts'
@@ -49,6 +49,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         { path: `/?search=${unique()}`, ready: heading('Nothing found') },
         { path: `/products/${product.slug}`, ready: (on) => on.getByText('No reviews yet.') },
         { path: `/products/${soldOut.slug}`, ready: (on) => on.getByText('Sold out') },
+        { path: '/payment-and-shipping', ready: heading('Payment and shipping') },
         { path: '/login', ready: heading('Sign in') },
         { path: '/register', ready: heading('Create an account') },
         { path: '/forgot-password', ready: heading('Forgot your password?') },
@@ -116,7 +117,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       ])
       await check(admin, [
         { path: '/admin/orders', ready: (on) => on.getByRole('link', { name: refunded.number }) },
-        { path: `/admin/orders/${refunded.id}`, ready: heading('Refunds') },
+        { path: `/admin/orders/${refunded.id}`, ready: (on) => on.getByText('Stripe fee') },
       ])
     })
 
@@ -150,10 +151,17 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await signUpAdmin(page, shop)
       const product = await shop.product({ name: `${LONG} ${unique()}`, stock: 1 })
       const order = await placePaidOrder(page.request, [{ productId: product.id, quantity: 1 }])
+      const risky = await placePaidOrder(page.request, [{ productId: (await shop.product()).id, quantity: 1 }])
+      await page.route(`**/api/admin/orders/${risky.id}/payment`, async (route) => {
+        const payment = await (await route.fetch()).json() as AdminPaymentDTO
+        const answer: AdminPaymentDTO = { ...payment, charge: payment.charge && { ...payment.charge, risk: 'highest' }, fee: null, left: null, notRead: { part: 'fee', reason: 'notAllowed' } }
+        await route.fulfill({ json: answer })
+      })
       await check(page, [
         { path: '/admin', ready: heading('Overview') },
         { path: '/admin/orders', ready: (on) => on.getByRole('link', { name: order.number }) },
-        { path: `/admin/orders/${order.id}`, ready: heading('History') },
+        { path: `/admin/orders/${order.id}`, ready: (on) => on.getByText('Stripe fee') },
+        { path: `/admin/orders/${risky.id}`, ready: (on) => on.getByText('Stripe rates this payment a higher fraud risk.') },
         { path: `/admin/orders/${order.id}`, ready: heading('History'), open: click('Mark as shipped') },
         { path: `/admin/orders/${order.id}`, ready: heading('History'), open: click('Refund') },
         { path: '/admin/products', ready: (on) => on.getByRole('link', { name: product.name }) },
@@ -174,7 +182,8 @@ test('the shop fits on a phone, with nothing to scroll sideways', { tag: '@every
   await fillCart(page, items)
   for (const [path, last] of [
     ['/', page.getByRole('article').first()], [`/products/${product.slug}`, page.getByText('No reviews yet.')], ['/cart', page.getByRole('link', { name: 'Checkout' })],
-    ['/checkout', page.getByRole('button', { name: 'Continue to payment' })], [`/orders/${order.id}`, page.getByLabel('Card number')], ['/account', page.getByRole('button', { name: 'Delete account' })],
+    ['/checkout', page.getByRole('button', { name: 'Continue to payment' })], [`/orders/${order.id}`, page.getByLabel('Card number')],
+    ['/payment-and-shipping', page.getByRole('heading', { name: 'Tax' })], ['/account', page.getByRole('button', { name: 'Delete account' })],
   ] as const) {
     await page.goto(path)
     await expect(last).toBeVisible()

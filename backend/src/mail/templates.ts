@@ -45,7 +45,7 @@ export class MailTemplates {
 
   orderRefunded(order: OrderDocument, amount: number): MailContent {
     return this.build(`A refund for your order ${order.number}`, order.customer.name, [
-      `We paid back ${formatMoney(amount, order.currency)}. Your bank may need 5 to 10 days until you see it.`,
+      `We paid back ${formatMoney(amount, order.currency)}. Your bank may need 5 to 10 business days until you see it.`,
       this.orderLink(order),
     ])
   }

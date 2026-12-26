@@ -56,7 +56,9 @@ export const Errors = {
     'order.too_many_unpaid', 'Too many of your orders from the last 24 hours were never paid. Please try again tomorrow. Your cart stays as it is.',
   ),
 
-  paymentUnavailable: (cause?: unknown) => new AppError('payment.unavailable', 'The payment service does not answer. Please try again in a minute.', { cause }),
+  /** The cause is for the log. It shows only errors, so a text becomes one. */
+  paymentUnavailable: (cause?: unknown) =>
+    new AppError('payment.unavailable', 'The payment service does not answer. Please try again in a minute.', { cause: typeof cause === 'string' ? new Error(cause) : cause }),
   paymentInProgress: () => new AppError('payment.in_progress', 'The bank is still working on this payment.'),
   amountTooSmall: () => new AppError('payment.amount_too_small', 'The total is too small to be paid online. Please add something to your cart.'),
   refundTooHigh: () => new AppError('refund.too_high', 'This is more than what is left of the payment.'),
