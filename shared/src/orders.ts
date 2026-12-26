@@ -326,7 +326,7 @@ export const overviewDTO = z.object({
   lowStock: z.array(z.object({ id: idSchema, name: z.string(), stock: z.int() })),
   /** One entry for each of the last 30 days, the oldest first. */
   days: z.array(z.object({ day: z.iso.date(), revenue: z.int(), orderCount: z.int() })),
-  /** The pages that customers cannot read, because nobody has written them yet. */
+  /** The pages that customers cannot read, because they were never written or were taken away, or hold a demo text while the shop is online. */
   emptyPages: z.array(z.enum(POLICY_SLUGS)),
 }).meta({ id: 'OverviewDTO' })
 export type OverviewDTO = z.infer<typeof overviewDTO>
