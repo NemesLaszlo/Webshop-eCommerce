@@ -46,6 +46,9 @@ You need three values in `.env`:
   (`sk_test_`, `pk_test_`) until you open the shop. The server refuses to start when one key is live and the other one is not.
 - `STRIPE_WEBHOOK_SECRET`, which belongs to the webhook.
 
+A restricted key (`rk_`) works too. It has to be allowed to write payment intents and refunds, and to read disputes. When a right is missing,
+the log has an error with `does not have access`, and the report of a dispute does not reach the overview.
+
 Finish open payments and refunds before you change to the keys of another account, because the new keys do not see them. An order that
 waits for such a payment is canceled, and such a refund is shown as failed. Look in the old account whether the money went back before you
 repeat it.

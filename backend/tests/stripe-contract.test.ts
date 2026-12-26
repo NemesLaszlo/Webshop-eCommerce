@@ -87,7 +87,11 @@ describe.skipIf(!testKey)('a Stripe test account', { timeout: 60_000 }, () => {
   it('knows a payment that does not exist and one that is too small', async () => {
     expect(await gateway.getIntent('pi_that_does_not_exist')).toBeNull()
     expect(await gateway.getRefund('re_that_does_not_exist')).toBeNull()
-    expect(await gateway.getDispute('dp_that_does_not_exist')).toBeNull()
     await expect(gateway.createIntent({ ...order(), totals: { items: 1, shipping: 0, tax: 0, total: 1 } })).rejects.toMatchObject({ code: 'payment.amount_too_small' })
+  })
+
+  // The key of a sandbox that nobody has claimed must not read disputes.
+  it.skipIf(testKey?.startsWith('rkcs_'))('knows a dispute that does not exist', async () => {
+    expect(await gateway.getDispute('dp_that_does_not_exist')).toBeNull()
   })
 })
