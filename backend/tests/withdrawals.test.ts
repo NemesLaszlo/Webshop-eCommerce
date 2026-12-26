@@ -1,7 +1,10 @@
 import { api, type OrderStatus } from '@webshop/shared'
 import { ObjectId, type UpdateFilter } from 'mongodb'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OrderDocument } from '../src/database/documents.ts'
+import { createApp } from '../src/http/app.ts'
 import { createLog } from '../src/log.ts'
 import { HAS_WITHDRAWAL_TO_PAY_BACK } from '../src/orders/order.store.ts'
 import { createServices } from '../src/services.ts'
@@ -72,6 +75,13 @@ const isCounted = async ({ id, number }: Placed) => {
 const needsAttention = async ({ number }: Placed) => (await admin.call(api.admin.orders, { query: { needsAttention: 'true', search: number } })).data.totalCount === 1
 const countOnOverview = async () => (await admin.call(api.admin.overview, {})).data.withdrawalCount
 
+/** As an email says it. */
+const momentText = (statedAt: string | Date | undefined) => {
+  const at = new Date(statedAt ?? '')
+  const [day, time] = [at.toLocaleDateString('en-US', { dateStyle: 'long', timeZone: 'UTC' }), at.toLocaleTimeString('en-US', { timeStyle: 'medium', timeZone: 'UTC' })]
+  return `${day} at ${time} UTC`
+}
+
 /** The same shop on a second server. */
 const secondServer = () => createServices({ ...shop, log: createLog(shop.config) })
 
@@ -102,12 +112,9 @@ describe('from the order, signed in', () => {
 
     const mails = await shop.database.mails.find().toArray()
     expect(mails.map(({ to, subject }) => [to, SUBJECT.test(subject)])).toEqual([[order.customer.email, true]])
-    const [day, time] = [
-      statedAt.toLocaleDateString('en-US', { dateStyle: 'long', timeZone: 'UTC' }), statedAt.toLocaleTimeString('en-US', { timeStyle: 'medium', timeZone: 'UTC' }),
-    ]
     expect(mails[0]?.text).toBe([
       'Hello,',
-      `We received your withdrawal from the contract on ${day} at ${time} UTC.`,
+      `We received your withdrawal from the contract on ${momentText(statedAt)}.`,
       [
         'Your statement:', 'Name of the account: Anna Kiss', `Order: ${order.number} of December 20, 2026`, 'Withdrawn from: the whole order',
         `Confirmation sent to: ${order.customer.email}`,
@@ -139,16 +146,48 @@ describe('from the order, signed in', () => {
     expect(await mailsTo(order.customer.email)).toHaveLength(1)
   })
 
-  it('is refused with a sentence when another statement is open that names other items', async () => {
-    const order = await paidOrder({ names: ['Mug', 'Bowl'] })
-    const [mug = '', bowl = ''] = order.productIds
-    await withdraw(order, [mug])
-    const before = await stored(order.id)
-    for (const other of [[bowl], null]) {
-      expect((await withdraw(order, other)).error).toMatchObject({ code: 'order.wrong_status', message: expect.stringContaining('not from the same items') as string })
+  it('adds items to the open statement, with a record, an email and a time of its own', async () => {
+    const order = await paidOrder({ names: ['Blue mug', 'Red bowl', 'Green plate'] })
+    const [mug = '', bowl = '', plate = ''] = order.productIds
+    const { data: first } = await withdraw(order, [bowl])
+    await shop.database.users.updateOne({ _id: new ObjectId(order.customer.id) }, { $set: { name: 'Anna Nagy' } })
+    // Only the new item. What was withdrawn before stays withdrawn.
+    const { data: second } = await withdraw(order, [mug])
+    expect(second.withdrawal).toMatchObject({ productIds: [mug, bowl], closedAt: null })
+    expect(new Date(second.withdrawal?.statedAt ?? '').getTime()).toBeGreaterThan(new Date(first.withdrawal?.statedAt ?? '').getTime())
+    const [replaced, open] = (await stored(order.id)).withdrawals ?? []
+    // Nobody closed the first one, the second took its place.
+    expect(replaced).toMatchObject({ productIds: [new ObjectId(bowl)], isOpen: false, closedAt: expect.any(Date) as Date, closedBy: null, name: 'Anna Kiss' })
+    expect(open).toMatchObject({ isOpen: true, closedAt: null, closedBy: null, name: 'Anna Nagy' })
+    const mails = await mailsTo(order.customer.email)
+    expect(mails).toHaveLength(2)
+    expect(mails[1]?.text).toContain('Withdrawn from:\n2 × Blue mug\n2 × Red bowl\nConfirmation')
+    // The new time is not that of the items from before, and a period may have ended between the two.
+    const [day3, day9] = [new Date('2026-12-03T10:00:00.000Z'), new Date('2026-12-09T10:00:00.000Z')]
+    expect(mails[1]?.text).toContain(`\n\nYou already withdrew from 2 × Red bowl on ${momentText(first.withdrawal?.statedAt)}.\n\n`)
+    expect(mails[0]?.text).not.toContain('already')
+
+    await change(order.id, { $set: { 'withdrawals.0.statedAt': day3, 'withdrawals.1.statedAt': day9 } })
+    expect((await withdraw(order, [plate])).data.withdrawal?.productIds).toBeNull()
+    expect((await stored(order.id)).withdrawals?.map(({ isOpen }) => isOpen)).toEqual([false, false, true])
+    const third = (await mailsTo(order.customer.email))[2]
+    // Each item with the time when it was withdrawn first.
+    expect(third?.text).toContain(`\n\nYou already withdrew from 2 × Red bowl on ${momentText(day3)}. You already withdrew from 2 × Blue mug on ${momentText(day9)}.\n\n`)
+  })
+
+  it('changes nothing when everything in it is withdrawn already', async () => {
+    const order = await paidOrder({ names: ['Mug', 'Bowl', 'Plate'] })
+    const [mug = '', bowl = '', plate = ''] = order.productIds
+    for (const [open, contained] of [[[mug, bowl], [[mug], [bowl, mug]]], [null, [[plate], null]]] as const) {
+      await withdraw(order, open && [...open])
+      const [before, mails] = [await stored(order.id), await countMails()]
+      for (const again of contained) {
+        const { status, data } = await withdraw(order, again && [...again])
+        expect([status, data.withdrawal?.productIds]).toEqual([200, open])
+      }
+      expect(await stored(order.id)).toEqual(before)
+      expect(await countMails()).toBe(mails)
     }
-    expect(await stored(order.id)).toEqual(before)
-    expect(await mailsTo(order.customer.email)).toHaveLength(1)
   })
 
   it('names the lines of a part, and stores all lines as the whole order', async () => {
@@ -163,7 +202,7 @@ describe('from the order, signed in', () => {
 
     const all = await paidOrder({ names: ['Mug', 'Bowl'] })
     expect((await withdraw(all, all.productIds.toReversed())).data.withdrawal?.productIds).toBeNull()
-    expect((await withdraw(part, [bowl])).error?.code).toBe('order.wrong_status')
+    expect((await withdraw(part, [bowl])).data.withdrawal?.productIds).toBeNull()
   })
 
   it('takes only items of the order, each once, and at least one', async () => {
@@ -302,6 +341,19 @@ describe('with the form, without a sign-in', () => {
     for (const [what, answer] of missed) expect(answer, what).toEqual(match)
   })
 
+  it('is taken for the whole order when only a part is withdrawn, once', async () => {
+    const order = await paidOrder({ names: ['Mug', 'Bowl'] })
+    await withdraw(order, [order.productIds[0] ?? ''])
+    for (let i = 0; i < 2; i++) expect(await sendForm(form(order))).toEqual({ status: 204, data: undefined, error: null })
+    expect((await stored(order.id)).withdrawals).toMatchObject([
+      { isOpen: false, closedAt: expect.any(Date) as Date, closedBy: null, isSignedIn: true }, { isOpen: true, productIds: null, isSignedIn: false },
+    ])
+    const mails = await mailsTo(order.customer.email)
+    expect(mails).toHaveLength(2)
+    expect(mails[1]?.text).toContain('Withdrawn from: the whole order')
+    expect(mails[1]?.text).toContain('\n\nYou already withdrew from 2 × Mug on ')
+  })
+
   it('refuses a name that could become a link, for a right and for a wrong number', async () => {
     const order = await paidOrder()
     for (const orderNumber of [order.number, '999999999999']) {
@@ -363,11 +415,27 @@ describe('with the form, without a sign-in', () => {
 
   it('leaves nothing that somebody typed in the log', async () => {
     const lines: string[] = []
-    const { withdrawals } = createServices({ ...shop, log: createLog({ logLevel: 'debug', isProduction: true }, { write: (line) => void lines.push(line) }) })
-    const order = await paidOrder()
-    await withdrawals.withdrawByNumber(form(order), '192.0.2.1')
-    await withdrawals.withdrawByNumber(form(order, { email: 'nobody@example.com' }), '192.0.2.1')
-    expect(lines.join('')).not.toMatch(new RegExp(`Kovács|@example|${order.number}`))
+    const log = createLog({ logLevel: 'debug', isProduction: true }, { write: (line) => void lines.push(line) })
+    const server = createServer(createApp({ ...shop, services: createServices({ ...shop, log }), log }))
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const send = async (body: ReturnType<typeof form>) => {
+      const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}${api.orders.withdrawByNumber.path}`
+      return (await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).status
+    }
+    try {
+      const order = await paidOrder()
+      const statuses = [await send(form(order, { email: 'nobody@example.com' })), await send(form(order, { name: 'Kovács 2' }))]
+      vi.spyOn(shop.database.orders, 'replaceOne').mockRejectedValueOnce(new Error('The database is gone'))
+      statuses.push(await send(form(order)), await send(form(order)))
+      expect(statuses).toEqual([204, 400, 500, 204])
+      // One line for each request, and one for the error. So the log was really the one of these requests.
+      expect(lines.filter((line) => line.includes(api.orders.withdrawByNumber.path))).toHaveLength(4)
+      expect(lines.filter((line) => line.includes('The database is gone')).length).toBeGreaterThan(0)
+      expect(lines.join('')).not.toMatch(new RegExp(`Kovács|@example|${order.number}`))
+    } finally {
+      server.closeAllConnections()
+      server.close()
+    }
   })
 })
 
@@ -433,13 +501,30 @@ describe('closing a request', () => {
     expect(second.withdrawal).toMatchObject({ productIds: null, closedAt: null })
     expect(second.withdrawal?.statedAt).not.toBe(first.withdrawal?.statedAt)
     expect((await adminSees(order)).withdrawals).toMatchObject([closed.withdrawals[0], { closedAt: null, closedBy: null }])
-    expect(await mailsTo(order.customer.email)).toHaveLength(2)
+    const mails = await mailsTo(order.customer.email)
+    expect(mails).toHaveLength(2)
+    // The shop decided on the first one, so this is a request of its own.
+    expect(mails[1]?.text).not.toContain('already')
 
     // The form does it too.
     await close(order)
     await sendForm(form(order))
     expect((await stored(order.id)).withdrawals?.map(({ isOpen, isSignedIn }) => [isOpen, isSignedIn])).toEqual([[false, true], [false, true], [true, false]])
     expect(await mailsTo(order.customer.email)).toHaveLength(3)
+  })
+
+  it('leaves the open one alone when the admin has read the one that it replaced', async () => {
+    const order = await paidOrder({ names: ['Mug', 'Bowl'] })
+    const [mug = '', bowl = ''] = order.productIds
+    const statedAt = (await withdraw(order, [mug])).data.withdrawal?.statedAt ?? ''
+    await withdraw(order, [bowl])
+    const before = await stored(order.id)
+    const closeOld = () => admin.call(api.admin.closeWithdrawal, { params: order.params, body: { statedAt } })
+    expect((await closeOld()).data.withdrawals).toMatchObject([{ closedBy: null }, { closedAt: null }])
+    expect(await stored(order.id)).toEqual(before)
+    // Two requests of the same millisecond have the same time. The one to close is the last, because only that one can be open.
+    await change(order.id, { $set: { 'withdrawals.1.statedAt': new Date(statedAt) } })
+    expect((await closeOld()).data.withdrawals).toMatchObject([{ closedBy: null }, { closedBy: 'Shop Admin' }])
   })
 
   it('never closes a newer statement than the one that the admin has read', async () => {
@@ -513,6 +598,40 @@ describe('at the same moment', () => {
     }, withdrawn)
   })
 
+  it('as another statement, no item is lost', async () => {
+    const server = secondServer()
+    for (let i = 0; i < 6; i++) {
+      const order = await paidOrder({ names: ['Mug', 'Bowl', 'Plate'] })
+      const [mug = '', bowl = ''] = order.productIds
+      const customer = { id: new ObjectId(order.customer.id), name: 'Anna Kiss', email: order.customer.email, role: 'customer' as const }
+      const isForm = i % 2 === 1
+      await Promise.all([
+        withdraw(order, [mug]),
+        isForm ? server.withdrawals.withdrawByNumber(form(order), '192.0.2.1') : server.withdrawals.withdraw(customer, new ObjectId(order.id), { productIds: [bowl] }),
+      ])
+      const { withdrawals = [] } = await stored(order.id)
+      expect(withdrawals.filter(({ isOpen }) => isOpen)).toEqual([withdrawals.at(-1)])
+      expect(withdrawals.at(-1)?.productIds).toEqual(isForm ? null : [new ObjectId(mug), new ObjectId(bowl)])
+      // When the form for the whole order was first, the mug is in it already.
+      expect(isForm ? [1, 2] : [2]).toContain(withdrawals.length)
+      expect(await mailsTo(order.customer.email)).toHaveLength(withdrawals.length)
+    }
+  })
+
+  it('as "Close the request", an added item is open in any case', async () => {
+    for (let i = 0; i < 6; i++) {
+      const order = await paidOrder({ names: ['Mug', 'Bowl', 'Plate'] })
+      const [mug = '', bowl = ''] = order.productIds
+      const statedAt = (await withdraw(order, [mug])).data.withdrawal?.statedAt ?? ''
+      const closing = () => secondServer().withdrawals.close(new ObjectId(order.id), { statedAt }, 'Second')
+      await Promise.all(i % 2 ? [closing(), withdraw(order, [bowl])] : [withdraw(order, [bowl]), closing()])
+      const { withdrawals = [] } = await stored(order.id)
+      const [first, last] = withdrawals
+      expect([withdrawals.length, first?.isOpen, last?.isOpen]).toEqual([2, false, true])
+      expect(last?.productIds?.map(String)).toEqual(first?.closedBy ? [bowl] : [mug, bowl])
+    }
+  })
+
   it.each(['shipping', 'withdrawing'])('the one that comes second sees what %s has written', async (first) => {
     const order = await paidOrder()
     const { store } = shop.services
@@ -550,6 +669,26 @@ describe('to pay back', () => {
 
     await close(order)
     expect([await countOnOverview(), await isCounted(order), await needsAttention(order)]).toEqual([before, false, false])
+  })
+
+  it('is due from the first statement of the request, also after items were added', async () => {
+    const order = await paidOrder({ names: ['Mug', 'Bowl'] })
+    const [mug = '', bowl = ''] = order.productIds
+    const dueFrom = async () => new Date(new Date((await adminSees(order)).payBackBy ?? '').getTime() - DAYS_14)
+    const at = (day: number) => new Date(`2026-12-${day}T10:00:00.000Z`)
+    await withdraw(order, [mug])
+    await change(order.id, { $set: { 'withdrawals.0.statedAt': at(10) } })
+    await withdraw(order, [bowl])
+    await change(order.id, { $set: { 'withdrawals.1.statedAt': at(20) } })
+    expect(await dueFrom()).toEqual(at(10))
+    // Two servers can write in another order than they received.
+    await change(order.id, { $set: { 'withdrawals.0.statedAt': at(20), 'withdrawals.1.statedAt': at(11) } })
+    expect(await dueFrom()).toEqual(at(11))
+
+    // What an admin decided is over, and with it the statement that began it.
+    await close(order)
+    const { data } = await withdraw(order)
+    expect(await dueFrom()).toEqual(new Date(data.withdrawal?.statedAt ?? ''))
   })
 
   it('ends while the whole rest is on its way back, and starts again when that refund fails', async () => {

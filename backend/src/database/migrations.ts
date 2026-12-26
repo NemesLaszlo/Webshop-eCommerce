@@ -141,8 +141,10 @@ const MIGRATIONS: Migration[] = [
     // The version before still makes orders without the field, which count as orders without a statement. It keeps the field of the others.
     run: async ({ orders }) => {
       await orders.updateMany({ withdrawals: { $exists: false } }, { $set: { withdrawals: [] } })
-      // Only the few orders with an open one are in it, as with the disputes.
-      await orders.createIndex({ 'withdrawals.isOpen': 1 }, { partialFilterExpression: { 'withdrawals.isOpen': true } })
+      // A refund ends no statement, so a refunded order can keep an open one for good. With the status, only the orders that wait for an admin are in it.
+      await orders.createIndex(
+        { 'withdrawals.isOpen': 1 }, { partialFilterExpression: { 'withdrawals.isOpen': true, status: { $in: ['paid', 'shipped', 'delivered'] } } },
+      )
     },
   },
 ]

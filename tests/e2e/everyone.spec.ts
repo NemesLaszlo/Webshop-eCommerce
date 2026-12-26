@@ -212,7 +212,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await checkNow(page, 'withdrawing from nothing')
       await state(order.id, items.slice(0, 1).map(({ productId }) => productId))
       await check(page, [
-        { path: `/withdraw?order=${order.id}`, ready: (on) => on.getByText('You withdrew from a part of this order') },
+        { path: `/withdraw?order=${order.id}`, ready: (on) => on.getByText('Already withdrawn') },
         { path: `/orders/${order.id}`, ready: (on) => on.getByText('You withdrew from a part of this order') },
       ])
 

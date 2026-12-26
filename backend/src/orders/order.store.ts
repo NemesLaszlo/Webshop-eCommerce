@@ -11,11 +11,18 @@ export const HAS_OPEN_DISPUTE: Filter<OrderDocument> = { 'disputes.isOpen': true
 export const HAS_OWED_REFUND: Filter<OrderDocument> = { owedAmount: { $gt: 0 }, $expr: HAS_REST }
 /**
  * A customer withdrew, no admin closed it, and money of the order is left. A refund on its way counts as gone, so the order is found again when
- * that one fails. `hasWithdrawalToPayBack` is the same rule for an order that is loaded: change both together.
+ * that one fails. The status is there for the index, which holds only these: a refunded or canceled order has nothing left. `hasWithdrawalToPayBack` is
+ * the same rule for an order that is loaded: change both together.
  */
-export const HAS_WITHDRAWAL_TO_PAY_BACK: Filter<OrderDocument> = { 'withdrawals.isOpen': true, $expr: HAS_REST }
+export const HAS_WITHDRAWAL_TO_PAY_BACK: Filter<OrderDocument> = {
+  'withdrawals.isOpen': true, status: { $in: ['paid', 'shipped', 'delivered'] }, $expr: HAS_REST,
+}
+/** The open statement, and those that it added items to. What came before one that an admin closed is decided. In the order in which they were written. */
+export const withdrawalRequestOf = ({ withdrawals = [] }: OrderDocument): OrderWithdrawal[] =>
+  withdrawals.slice(withdrawals.findLastIndex(({ closedBy }) => closedBy !== null) + 1)
 export const openWithdrawalOf = ({ withdrawals = [] }: OrderDocument): OrderWithdrawal | undefined => withdrawals.find(({ isOpen }) => isOpen)
-export const hasWithdrawalToPayBack = (order: OrderDocument): boolean => openWithdrawalOf(order) !== undefined && restOf(order) > 0
+export const hasWithdrawalToPayBack = (order: OrderDocument): boolean =>
+  openWithdrawalOf(order) !== undefined && ['paid', 'shipped', 'delivered'].includes(order.status) && restOf(order) > 0
 /**
  * The status can still be paid when the goods are back in the stock, or when the whole amount went back, is on its way, is owed or was
  * taken by the bank, each of them for a part or for all. Such an order must not be shipped, nor one whose customer withdrew, until an admin has

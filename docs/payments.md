@@ -116,6 +116,24 @@ that nobody checked it. Look in the old account yourself before you send the mon
 The customer gets an email that the money comes another way, without the reason that you typed. While a bank only asks about the payment, the shop warns you but lets you
 record it: the bank could still take the payment back, and the customer would have the money twice. A refund through Stripe is the safe way when it works.
 
+## When a customer withdraws
+
+A customer can withdraw from a paid order, or from some of its items. The order keeps the statement, and Stripe is not asked anything. It is no refund.
+
+| | What a withdrawal does |
+|---|---|
+| Money | nothing. An admin makes the refund by hand, as any other. The shop suggests no amount for the withdrawn items |
+| Stock | nothing. With the refund, an admin can put all items back. While only a part is withdrawn, the shop refuses that, because the customer keeps the rest. Add the items of the part under "Products" |
+| Shipping | a paid order cannot be marked as shipped until an admin has closed the request. When all of the money went back, it is not shipped either |
+| State of the order | nothing. It stays paid, shipped or delivered until all of its money went back |
+
+- **To pay back** is an order with an open request and with money that is left. A refund that is on its way counts as paid. When it fails, the order is to be paid back again.
+- **A refund closes no request.** After one for a part, an admin closes it. After one for all that was left, nothing is to be done.
+- **A dispute comes first.** While one is open, Stripe pays nothing back, but the day to pay back stays the same. When the bank only asks, a refund works. When the
+  bank gave all of the money to the customer, nothing is left to pay back.
+
+What an admin has to do, and by when, is in the [guide](guide.md#when-a-customer-withdraws).
+
 ## Setting up Stripe
 
 You need three values in `.env`:

@@ -194,7 +194,9 @@ it('says of old orders that nobody withdrew, leaves the others alone, and makes 
     await migrate(shop.database, shop.files, log)
     expect(await orders.findOne({ _id: old })).toEqual({ ...before, withdrawals: [] })
     expect(await orders.findOne({ _id: withdrawn })).toHaveProperty('withdrawals', withdrawals)
-    expect((await orders.indexes()).find(({ name }) => name === 'withdrawals.isOpen_1')).toMatchObject({ partialFilterExpression: { 'withdrawals.isOpen': true } })
+    expect((await orders.indexes()).find(({ name }) => name === 'withdrawals.isOpen_1')).toMatchObject({
+      partialFilterExpression: { 'withdrawals.isOpen': true, status: { $in: ['paid', 'shipped', 'delivered'] } },
+    })
   }
 })
 

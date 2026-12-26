@@ -138,13 +138,13 @@ export interface OrderWithdrawal {
   statedAt: Date
   /** As typed in the form without a sign-in, or the name of the account. Empty once the personal data was removed, like `email`. */
   name: string
-  /** Where the confirmation went. */
+  /** Where the confirmation went. For the form, also to the address of the account when that is another one. */
   email: string
   /** Through the account, or through the form without a sign-in. */
   isSignedIn: boolean
-  /** Whole lines of the order. Null is all of it. */
+  /** Whole lines of the order, with those of the statement that it replaced. Null is all of it. */
   productIds: ObjectId[] | null
-  /** False once an admin closed it. Then the other two say when and who. */
+  /** At most the last one is open. False once an admin closed it, or once a statement with more items replaced it. `closedBy` is null for the second. */
   isOpen: boolean
   closedAt: Date | null
   closedBy: string | null

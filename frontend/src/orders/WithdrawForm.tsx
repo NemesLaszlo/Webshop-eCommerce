@@ -42,7 +42,7 @@ export function WithdrawForm({ user, orderId, hasSessionEnded = false }: {
               time is on its way to that address.
             </p>
             <p>No email after a few minutes? Look in the spam folder too. If it is not there, we may not have recorded your withdrawal. Check the number and the address and send the form again, or <WriteToUs />.</p>
-            <p className="text-muted">If you withdrew from this order before and the shop still looks at it, you get no second email.</p>
+            <p className="text-muted">If you withdrew from the whole order before and the shop still looks at it, you get no second email.</p>
             <Button onClick={change}>Back to the form</Button>
           </Section>
         )}

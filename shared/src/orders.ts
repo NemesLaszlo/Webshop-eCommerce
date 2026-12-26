@@ -23,15 +23,19 @@ export type CancelReason = (typeof CANCEL_REASONS)[number]
 export const isRefundable = ({ status, refunds }: { status: OrderStatus; refunds: readonly unknown[] }): boolean =>
   ['paid', 'shipped', 'delivered'].includes(status) || (status === 'cancelled' && refunds.length > 0)
 
-/** So many days after the statement of a customer who withdraws, the money is due. */
+/** "Pay back by" on the order of a customer who withdrew is so many days after the statement. */
 export const WITHDRAWAL_PAYBACK_DAYS = 14
 
 /**
- * Whether a customer can withdraw from the order now: it is paid, not all of it went back, and no statement is open. A statement that an admin
- * closed does not count. No date is checked, because the shop cannot know when the right ends. The server decides with it, and the pages show the link.
+ * Whether a customer can withdraw from the order now, or from more of it: it is paid, not all of it went back, and no statement for the whole order
+ * is open. `withdrawal` is the last statement. One that an admin closed does not count. No date is checked, because the shop cannot know when the
+ * right ends. The server decides with it, and the pages show the link.
  */
-export const takesWithdrawal = ({ status, withdrawal }: { status: OrderStatus; withdrawal?: { closedAt: unknown } | null | undefined }): boolean =>
-  ['paid', 'shipped', 'delivered'].includes(status) && (!withdrawal || withdrawal.closedAt !== null)
+export const takesWithdrawal = ({ status, withdrawal }: {
+  status: OrderStatus
+  withdrawal?: { closedAt: unknown; productIds: readonly unknown[] | null } | null | undefined
+}): boolean =>
+  ['paid', 'shipped', 'delivered'].includes(status) && (!withdrawal || withdrawal.closedAt !== null || withdrawal.productIds !== null)
 
 export const REFUND_STATUSES = ['pending', 'succeeded', 'failed'] as const
 export type RefundStatus = (typeof REFUND_STATUSES)[number]
@@ -146,10 +150,11 @@ const withdrawnProducts = z.array(idSchema).nullable()
 export const withdrawalDTO = z.object({
   /** When the shop received it. */
   statedAt: dateSchema,
-  /** Where the confirmation went. */
+  /** Where the confirmation went. For the form without a sign-in, also to the address of the account when that is another one. */
   email: z.string(),
+  /** Together with the items of the statement that it replaced, if there was an open one. */
   productIds: withdrawnProducts,
-  /** When an admin closed it. Null while it is open. */
+  /** When an admin closed it, or when a statement with more items replaced it. Null while it is open. */
   closedAt: dateSchema.nullable(),
 }).meta({ id: 'WithdrawalDTO' })
 export type WithdrawalDTO = z.infer<typeof withdrawalDTO>
@@ -250,7 +255,7 @@ export const adminWithdrawalDTO = withdrawalDTO.extend({
   name: z.string(),
   /** True when it came through the account, false for the form without a sign-in. */
   isSignedIn: z.boolean(),
-  /** The name of the admin. Null while it is open. */
+  /** The name of the admin. Null while it is open, and when a statement with more items replaced it. */
   closedBy: z.string().nullable(),
 }).meta({ id: 'AdminWithdrawalDTO' })
 export type AdminWithdrawalDTO = z.infer<typeof adminWithdrawalDTO>
@@ -269,7 +274,10 @@ export const adminOrderDTO = orderDTO.extend({
   personalDataRemovedAt: dateSchema.nullable(),
   /** All statements, the oldest first. Only the last one can be open. */
   withdrawals: z.array(adminWithdrawalDTO),
-  /** The money is due on this day. Null when no statement is open, or when no money of the order is left. */
+  /**
+   * `WITHDRAWAL_PAYBACK_DAYS` after the statement. When items were added to it, after the first one of the request. Null when no statement is open, or
+   * when no money of the order is left.
+   */
   payBackBy: dateSchema.nullable(),
   events: z.array(orderEventDTO),
 }).meta({ id: 'AdminOrderDTO' })
@@ -360,7 +368,10 @@ export type RefundOrderDTO = z.infer<typeof refundOrderDTO>
 export const settleRefundDTO = refundOrderDTO.omit({ restock: true }).meta({ id: 'SettleRefundDTO' })
 export type SettleRefundDTO = z.infer<typeof settleRefundDTO>
 
-/** Null is the whole order. The server checks that they are lines of the order. */
+/**
+ * Null is the whole order. The server checks that they are lines of the order. While a statement for a part is open, they are added to it, so it does
+ * not matter whether its items are repeated here.
+ */
 export const withdrawOrderDTO = z.object({
   productIds: z.array(idSchema).min(1, 'Choose at least one item.').max(MAX_CART_LINES)
     .refine((ids) => new Set(ids).size === ids.length, 'Every product may appear only once.').nullable(),
@@ -369,21 +380,23 @@ export type WithdrawOrderDTO = z.infer<typeof withdrawOrderDTO>
 
 /**
  * The name is printed in an email of the shop, and a stranger may have typed it. So it holds nothing that a mail program turns into a link: no
- * web address, no email address, no phone number. A period with two letters behind it is an address, also with the periods of other scripts and
- * with characters between them that nobody sees.
+ * web address, no email address, no phone number. A period with two letters behind it is an address, also with characters between them that nobody
+ * sees. The periods of other scripts count too, between any letters: browsers open "买买提．中国" as an address.
  */
 const NAME_WITHOUT_LINKS = /^(?!.*[.．。｡][\p{M}\p{Cf}]*\p{L}[\p{M}\p{Cf}]*\p{L})[^\p{Nd}/:@／：＠]*$/u
 
+const NAME_MESSAGE = 'Write only the name, without digits, slashes, colons or @. Put a space after a period, as in "Dr. Kovács".'
+
 /** For somebody who is not signed in. It is always the whole order. */
 export const withdrawByNumberDTO = z.object({
-  name: text(100).regex(NAME_WITHOUT_LINKS, 'Write only the name, without digits or addresses, and with a space after a period.'),
+  name: text(100).regex(NAME_WITHOUT_LINKS, NAME_MESSAGE),
   orderNumber: z.string().trim().regex(/^[0-9]{1,12}$/, 'Write the number of the order, only digits.'),
   /** The address of the order, or the one that its account has today. */
   email: emailSchema,
 }).meta({ id: 'WithdrawByNumberDTO' })
 export type WithdrawByNumberDTO = z.infer<typeof withdrawByNumberDTO>
 
-/** The statement that the admin has read. A newer one, which came after another admin closed that one, stays open. */
+/** The statement that the admin has read. A newer one stays open, whether it replaced that one or came after another admin closed it. */
 export const closeWithdrawalDTO = z.object({ statedAt: dateSchema }).meta({ id: 'CloseWithdrawalDTO' })
 export type CloseWithdrawalDTO = z.infer<typeof closeWithdrawalDTO>
 

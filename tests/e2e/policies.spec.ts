@@ -232,8 +232,8 @@ test('an order leads to the versions that it was placed under, for the customer 
 
 test('the overview names the pages that customers cannot read', async ({ page, shop }) => {
   await signUpAdmin(page, shop)
-  // Other tests write and empty pages at the same time, and their disputes are in the same box.
-  let changes: Partial<OverviewDTO> = { emptyPages: ['terms', 'privacy'], openDisputeCount: 0, owedRefundCount: 0 }
+  // Other tests write and empty pages at the same time, and their disputes and withdrawals are in the same box.
+  let changes: Partial<OverviewDTO> = { emptyPages: ['terms', 'privacy'], openDisputeCount: 0, owedRefundCount: 0, withdrawalCount: 0 }
   await page.route('**/api/admin/overview', async (route) => {
     await route.fulfill({ json: { ...await (await route.fetch()).json() as OverviewDTO, ...changes } })
   })
@@ -242,14 +242,14 @@ test('the overview names the pages that customers cannot read', async ({ page, s
   await expect(box).toContainText('Customers cannot read: Terms, Privacy.')
   await expect(box.getByRole('link', { name: 'See what needs attention' })).toHaveCount(0)
 
-  changes = { emptyPages: ['contact'], openDisputeCount: 1, owedRefundCount: 0 }
+  changes = { emptyPages: ['contact'], openDisputeCount: 1, owedRefundCount: 0, withdrawalCount: 0 }
   await page.reload()
   await expect(box).toContainText('Customers cannot read: Contact.')
   await expect(box.getByRole('link', { name: 'See what needs attention' })).toBeVisible()
   await box.getByRole('link', { name: 'Write the pages' }).click()
   await expect(page).toHaveURL('/admin/pages')
 
-  changes = { emptyPages: [], openDisputeCount: 0, owedRefundCount: 0 }
+  changes = { emptyPages: [], openDisputeCount: 0, owedRefundCount: 0, withdrawalCount: 0 }
   await page.goto('/admin')
   await expect(page.getByRole('heading', { name: 'To ship' })).toBeVisible()
   await expect(box).toHaveCount(0)

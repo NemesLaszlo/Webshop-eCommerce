@@ -3,7 +3,7 @@ import {
   type WithdrawalDTO,
 } from '@webshop/shared'
 import type { OrderDispute, OrderDocument, OrderRefund, OrderWithdrawal } from '../database/documents.ts'
-import { hasWithdrawalToPayBack, isToBeShipped, openWithdrawalOf } from './order.store.ts'
+import { hasWithdrawalToPayBack, isToBeShipped, withdrawalRequestOf } from './order.store.ts'
 import { disputeStateOf, isBlocked, lostAmountOf, owedOf, refundableOf, sumOfRefunds } from './orderMoney.ts'
 
 const toText = (date: Date | null): string | null => date && date.toISOString()
@@ -39,10 +39,11 @@ const toWithdrawalDTO = ({ statedAt, email, productIds, closedAt }: OrderWithdra
 const toAdminWithdrawalDTO = (withdrawal: OrderWithdrawal): AdminWithdrawalDTO =>
   ({ ...toWithdrawalDTO(withdrawal), name: withdrawal.name, isSignedIn: withdrawal.isSignedIn, closedBy: withdrawal.closedBy })
 
+/** From the first statement of the request: adding an item later gives the shop no more time. */
 const payBackDay = (order: OrderDocument): string | null => {
-  const open = openWithdrawalOf(order)
-  if (!open || !hasWithdrawalToPayBack(order)) return null
-  const day = new Date(open.statedAt)
+  if (!hasWithdrawalToPayBack(order)) return null
+  // Two servers may write in another order than they received, so the first in the list is not always the oldest.
+  const day = new Date(Math.min(...withdrawalRequestOf(order).map(({ statedAt }) => statedAt.getTime())))
   day.setUTCDate(day.getUTCDate() + WITHDRAWAL_PAYBACK_DAYS)
   return day.toISOString()
 }

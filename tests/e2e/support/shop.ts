@@ -87,9 +87,9 @@ export class Shop {
     return order
   }
 
-  /** How many emails wait for an address. The server stores them before it answers. */
-  countMails(email: string, subject: string): Promise<number> {
-    return this.database.mails.countDocuments({ to: email, subject: { $regex: `^${subject}` } })
+  /** The texts of all emails with this subject, the oldest first. The server stores them before it answers, so there is nothing to wait for. */
+  async mailsTo(email: string, subject: string): Promise<string[]> {
+    return (await this.database.mails.find({ to: email, subject: { $regex: `^${subject}` } }, { sort: { _id: 1 } }).toArray()).map(({ text }) => text)
   }
 
   /** The text of an email that waits to be sent. */

@@ -6,13 +6,18 @@ import { Checkbox } from '../ui/fields.tsx'
 import { ProductImage } from '../ui/shopParts.tsx'
 
 /** Which lines of an order the customer withdraws from. A line is taken as a whole. */
-export function WithdrawItems({ lines, currency, field: { value, onChange, error } }: { lines: OrderLineDTO[]; currency: Currency; field: FieldProps<string[] | null> }) {
+export function WithdrawItems({ title, lines, currency, field: { value, onChange, error } }: {
+  title: string
+  lines: OrderLineDTO[]
+  currency: Currency
+  field: FieldProps<string[] | null>
+}) {
   const money = useMoney(currency)
   const errorId = useId()
   const chosen = value ?? []
   return (
     <fieldset>
-      <legend className="text-sm font-medium">Items that you withdraw from</legend>
+      <legend className="text-sm font-medium">{title}</legend>
       <div className="mt-1 divide-y divide-line">
         {lines.map(({ productId, imageId, name, quantity, unitPrice }) => (
           <Checkbox

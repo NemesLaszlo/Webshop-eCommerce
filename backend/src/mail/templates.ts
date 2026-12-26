@@ -1,4 +1,5 @@
 import { formatMoney, toDurationText } from '@webshop/shared'
+import type { ObjectId } from 'mongodb'
 import type { OrderDocument, OrderWithdrawal, PolicyVersionDocument } from '../database/documents.ts'
 import type { AccountSettings } from '../settings/accounts.ts'
 import { dateFormat, linkTo, policyLinks, policyParagraphs } from './policyTexts.ts'
@@ -21,7 +22,8 @@ const lasts = (lifetime: number): string => toDurationText(Math.floor(lifetime /
  * emails about an order that was paid. That email also holds what an admin wrote as Terms and Returns.
  *
  * `withdrawalReceived` is the one email with a text that a stranger may have typed, because it has to repeat the statement. It only goes to the
- * customer of the order, once for each statement, says where the name comes from, and `withdrawByNumberDTO` lets no link into it.
+ * customer of the order, for the form also to the address of the account when it differs, once for each statement. It says where the name comes
+ * from, and `withdrawByNumberDTO` lets no link into it.
  */
 export class MailTemplates {
   private readonly publicUrl: URL
@@ -75,9 +77,18 @@ export class MailTemplates {
     ])
   }
 
-  /** Confirms that the statement arrived, with its content and its time, and nothing else. Whether the customer has the right is for an admin to say. */
-  withdrawalReceived(order: OrderDocument, { statedAt, name, email, isSignedIn, productIds }: OrderWithdrawal): MailContent {
-    const lines = order.lines.filter(({ productId }) => productIds?.some((id) => id.equals(productId)))
+  /**
+   * Confirms that the statement arrived, with its content and its time, and nothing else. Whether the customer has the right is for an admin to say.
+   * `earlier` are the statements that this one adds to, the first one first. It repeats their items, which were withdrawn at another time.
+   */
+  withdrawalReceived(order: OrderDocument, { statedAt, name, email, isSignedIn, productIds }: OrderWithdrawal, earlier: OrderWithdrawal[]): MailContent {
+    const itemsOf = (ids: ObjectId[]) =>
+      order.lines.filter(({ productId }) => ids.some((id) => id.equals(productId))).map((line) => `${line.quantity} × ${line.name}`)
+    const before = earlier.map((one, index) => {
+      const known = earlier[index - 1]?.productIds ?? []
+      const added = (one.productIds ?? []).filter((id) => !known.some((other) => other.equals(id)))
+      return `You already withdrew from ${itemsOf(added).join(', ')} on ${momentFormat.format(one.statedAt)}.`
+    })
     const returns = order.policies?.returns
     return this.build(`We received your withdrawal from order ${order.number}`, null, [
       `We received your withdrawal from the contract on ${momentFormat.format(statedAt)}.`,
@@ -85,9 +96,10 @@ export class MailTemplates {
         'Your statement:',
         `${isSignedIn ? 'Name of the account' : 'Name given in the form'}: ${name}`,
         `Order: ${order.number} of ${dateFormat.format(order.createdAt)}`,
-        ...(productIds ? ['Withdrawn from:', ...lines.map((line) => `${line.quantity} × ${line.name}`)] : ['Withdrawn from: the whole order']),
+        ...(productIds ? ['Withdrawn from:', ...itemsOf(productIds)] : ['Withdrawn from: the whole order']),
         `Confirmation sent to: ${email}`,
       ].join('\n'),
+      ...(before.length ? [before.join(' ')] : []),
       'Keep this email. It confirms that your statement arrived.\nIf this was not you, or it was a mistake, please contact the shop right away.',
       ...(returns ? [`How returns work, in the version of your order: ${linkTo('returns', returns, this.publicUrl)}`] : []),
       this.orderLink(order),

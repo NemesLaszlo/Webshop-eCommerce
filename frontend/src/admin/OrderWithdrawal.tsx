@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { call } from '../api/client.ts'
 import { keepAnswer, read, useRefresh } from '../api/queries.ts'
 import { formatDate, formatDateTime } from '../lib/format.ts'
-import { isDayOver, withdrawnLines } from '../lib/withdrawal.ts'
+import { isDayOver, isReplaced, withdrawnLines } from '../lib/withdrawal.ts'
 import { ConfirmDialog } from '../ui/ConfirmDialog.tsx'
 import { Button, ErrorNote, Note, Notice } from '../ui/controls.tsx'
 
@@ -24,7 +24,7 @@ export function OrderWithdrawal({ order }: { order: AdminOrderDTO }) {
 
   const withdrawals = order.withdrawals ?? []
   const open = withdrawals.find(({ closedAt }) => closedAt === null)
-  const closed = withdrawals.filter(({ closedAt }) => closedAt !== null)
+  const earlier = withdrawals.filter(({ closedAt }) => closedAt !== null).reverse()
   const ask = ({ statedAt }: AdminWithdrawalDTO) => {
     setResult(undefined)
     setClosing(statedAt)
@@ -35,7 +35,7 @@ export function OrderWithdrawal({ order }: { order: AdminOrderDTO }) {
     await keepAnswer(client, read(api.admin.order, { params }).queryKey, changed)
     void refresh(api.admin.orders, api.admin.overview)
     setClosing(undefined)
-    // The server closes only the statement that was read here. One that is still open came after it.
+    // The server closes only the statement that was read here. One that is still open came after it, and may have taken its place.
     setResult(changed.withdrawals.some(({ closedAt }) => closedAt === null) ? 'newer' : 'closed')
   }
   return (
@@ -44,15 +44,17 @@ export function OrderWithdrawal({ order }: { order: AdminOrderDTO }) {
         <div ref={resultPlace} tabIndex={-1} className="outline-none">
           {result === 'closed'
             ? <Note isSuccess>The request is closed.{order.isToBeShipped && ' The order waits to be shipped again.'}</Note>
-            : <ErrorNote>That request is closed, but the customer has withdrawn again since. Please read the newer statement below.</ErrorNote>}
+            : <ErrorNote>The customer has withdrawn again since, and that request is still open. Please read the newer statement below.</ErrorNote>}
         </div>
       )}
       {open && <OpenWithdrawal order={order} withdrawal={open} onClose={() => ask(open)} />}
-      {closed.length > 0 && (
+      {earlier.length > 0 && (
         <ul className="space-y-1 text-sm text-muted [overflow-wrap:anywhere]">
-          {closed.map(({ statedAt, closedAt, closedBy }) => (
-            <li key={statedAt}>
-              The customer withdrew on {formatDateTime(statedAt)}. The request was closed{closedAt && ` on ${formatDateTime(closedAt)}`}{closedBy && ` by ${closedBy}`}.
+          {earlier.map((one) => (
+            <li key={one.statedAt}>
+              {isReplaced(one)
+                ? `The customer withdrew on ${formatDateTime(one.statedAt)} from ${namesOf(order, one)}. A later statement added to it.`
+                : `The customer withdrew on ${formatDateTime(one.statedAt)}. The request was closed${one.closedAt ? ` on ${formatDateTime(one.closedAt)}` : ''} by ${one.closedBy}.`}
             </li>
           ))}
         </ul>
@@ -67,17 +69,23 @@ export function OrderWithdrawal({ order }: { order: AdminOrderDTO }) {
   )
 }
 
+const namesOf = ({ lines }: AdminOrderDTO, { productIds }: AdminWithdrawalDTO): string =>
+  withdrawnLines(lines, productIds)?.map(({ name, quantity }) => `${quantity} × ${name}`).join(', ') ?? 'the whole order'
+
 function OpenWithdrawal({ order, withdrawal, onClose }: { order: AdminOrderDTO; withdrawal: AdminWithdrawalDTO; onClose: () => void }) {
   const { statedAt, isSignedIn, name, email, productIds } = withdrawal
   const { payBackBy, shipment } = order
   const items = withdrawnLines(order.lines, productIds)
+  // The days count from the first statement of the request, not from the one that is shown.
+  const before = order.withdrawals.at(-2)
+  const hasEarlier = before !== undefined && isReplaced(before)
   const isLate = Boolean(payBackBy && isDayOver(payBackBy))
   return (
     <Notice look={{ tone: isLate ? 'red' : payBackBy ? 'amber' : 'gray', icon: FileX }}>
       <p className="font-semibold">The customer withdrew from {items ? 'a part of this order' : 'this order'}</p>
       <div className="mt-1 space-y-1.5">
         <p>
-          The statement arrived on {formatDateTime(statedAt)} through {isSignedIn ? 'the account' : 'the form without a sign-in'}.
+          The {hasEarlier ? 'latest ' : ''}statement arrived on {formatDateTime(statedAt)} through {isSignedIn ? 'the account' : 'the form without a sign-in'}.
           {!order.personalDataRemovedAt && ` The confirmation went to ${email}.`}
         </p>
         {!isSignedIn && !order.personalDataRemovedAt && <p>Name in the form: {name}</p>}
@@ -86,8 +94,8 @@ function OpenWithdrawal({ order, withdrawal, onClose }: { order: AdminOrderDTO; 
           <>
             {isLate && <p className="font-semibold">The day to pay back is over.</p>}
             <p>
-              <strong className="font-semibold">Pay back by {formatDate(payBackBy)}</strong>, {WITHDRAWAL_PAYBACK_DAYS} days after the statement. The shop does not check whether the
-              right of withdrawal applies, or whether the statement came in time.
+              <strong className="font-semibold">Pay back by {formatDate(payBackBy)}</strong>, {WITHDRAWAL_PAYBACK_DAYS} days after the {hasEarlier ? 'first ' : ''}statement{hasEarlier && ' of this request'}. The shop does not check whether the
+              right of withdrawal applies, or whether {hasEarlier ? 'each statement' : 'the statement'} came in time.
             </p>
             {shipment && <p>You may wait until the goods are back or the customer shows that they sent them.</p>}
             {items && (

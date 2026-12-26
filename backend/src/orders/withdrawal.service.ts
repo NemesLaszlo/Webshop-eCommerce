@@ -7,14 +7,14 @@ import { Errors } from '../errors.ts'
 import type { MailService } from '../mail/mail.service.ts'
 import type { MailTemplates } from '../mail/templates.ts'
 import type { RateLimiter } from '../shop/rateLimiter.ts'
-import { openWithdrawalOf, type OrderStore } from './order.store.ts'
+import { openWithdrawalOf, withdrawalRequestOf, type OrderStore } from './order.store.ts'
 
 type Statement = Pick<OrderWithdrawal, 'statedAt' | 'name' | 'email' | 'isSignedIn' | 'productIds'>
 
 /**
- * Takes the statements of customers who withdraw from the contract, as Article 11a of Directive 2011/83/EU asks for, and confirms each one by
- * email. A statement moves no money and no stock: an admin pays back with a refund, or closes it. An order keeps all of its statements, and has
- * at most one that is open.
+ * Takes the statements of customers who withdraw from the contract, and confirms each one by email. It is made for the withdrawal function of
+ * Article 11a of Directive 2011/83/EU. A statement moves no money and no stock: an admin pays back with a refund, or closes it. An order keeps all
+ * of its statements, and has at most one that is open: one that adds items replaces it and holds the items of both.
  */
 export class WithdrawalService {
   private readonly database: Database
@@ -31,16 +31,17 @@ export class WithdrawalService {
     this.limiter = services.limiter
   }
 
-  /** For somebody who is signed in. The same statement again, while the first one is open, changes nothing. */
+  /** For somebody who is signed in. While a statement is open, one that adds nothing to it changes nothing. */
   async withdraw(customer: SignedInUser, orderId: ObjectId, input: WithdrawOrderDTO): Promise<OrderDocument> {
     // Before everything that takes time: a period ends at a moment, and this one is in the email.
     const statedAt = new Date()
     await this.limiter.check('withdrawal', customer.id.toHexString())
     await this.store.getOwn(orderId, customer.id)
     return this.store.change(orderId, async (order, session) => {
-      const productIds = chosenProducts(order, input.productIds)
       const open = openWithdrawalOf(order)
-      if (open && isSameChoice(open.productIds, productIds)) return false
+      const productIds = chosenProducts(order, input.productIds, open)
+      // The items of the open one are always among them, so the number is enough.
+      if (open && open.productIds?.length === productIds?.length) return false
       if (!canBeStated(order)) throw refusalFor(order)
       // The address of today, not that of the order, and not the one from the start of the request.
       const account = await this.database.users.findOne({ _id: customer.id }, { session })
@@ -68,10 +69,11 @@ export class WithdrawalService {
     })
   }
 
-  /** Closes the statement that the admin has read, and no other one. The customer can state a new one afterwards. */
+  /** Closes the statement that the admin has read, and no other one, also when a newer one replaced it. The customer can state a new one afterwards. */
   close(orderId: ObjectId, { statedAt }: CloseWithdrawalDTO, by: string): Promise<OrderDocument> {
     return this.store.change(orderId, (order) => {
-      const withdrawal = order.withdrawals?.find((one) => one.statedAt.getTime() === new Date(statedAt).getTime())
+      // The last one, because two can have the same time, and only the last can be open.
+      const withdrawal = order.withdrawals?.findLast((one) => one.statedAt.getTime() === new Date(statedAt).getTime())
       if (!withdrawal) throw Errors.orderWrongStatus('This order has no such withdrawal.')
       if (!withdrawal.isOpen) return false
       Object.assign(withdrawal, { isOpen: false, closedAt: new Date(), closedBy: by })
@@ -80,9 +82,12 @@ export class WithdrawalService {
 
   /** Everything about a new statement is written here, in the change of the order: there is never a record without its emails, or an email without a record. */
   private async record(order: OrderDocument, statement: Statement, recipients: Iterable<string>, session: ClientSession): Promise<void> {
+    const earlier = withdrawalRequestOf(order)
+    const replaced = openWithdrawalOf(order)
+    if (replaced) Object.assign(replaced, { isOpen: false, closedAt: new Date() })
     const withdrawal: OrderWithdrawal = { ...statement, isOpen: true, closedAt: null, closedBy: null }
     order.withdrawals = [...(order.withdrawals ?? []), withdrawal]
-    for (const recipient of recipients) await this.mails.queue(recipient, this.templates.withdrawalReceived(order, withdrawal), session)
+    for (const recipient of recipients) await this.mails.queue(recipient, this.templates.withdrawalReceived(order, withdrawal, earlier), session)
   }
 }
 
@@ -92,17 +97,15 @@ function refusalFor({ status, isPaymentProcessing }: OrderDocument): Error {
   if (status === 'cancelled') return Errors.orderWrongStatus('This order was canceled, so there is nothing to withdraw from.')
   if (status === 'refunded') return Errors.orderWrongStatus('The money of this order went back already.')
   if (isPaymentProcessing) return Errors.orderWrongStatus('Your bank is still working on the payment. To withdraw now, write to us.')
-  if (status === 'pendingPayment') return Errors.orderWrongStatus('This order is not paid yet. You can cancel it.')
-  // With other items than now. To answer with the open statement would look as if this one had been taken too.
-  return Errors.orderWrongStatus('You already withdrew from this order, but not from the same items. The shop is looking at it. To change that, write to us.')
+  return Errors.orderWrongStatus('This order is not paid yet. You can cancel it.')
 }
 
-/** In the order of the lines. Null when it is all of them. */
-function chosenProducts({ lines }: OrderDocument, ids: string[] | null): ObjectId[] | null {
-  if (!ids) return null
-  const chosen = lines.map(({ productId }) => productId).filter((id) => ids.includes(id.toHexString()))
-  if (chosen.length !== ids.length) throw Errors.invalidInput({ productIds: ['This product is not in the order.'] })
+/** The chosen items and those of the open statement, so nothing that was withdrawn can get lost. In the order of the lines. Null when it is all of them. */
+function chosenProducts({ lines }: OrderDocument, ids: string[] | null, open: OrderWithdrawal | undefined): ObjectId[] | null {
+  const products = lines.map(({ productId }) => productId)
+  if (ids?.some((id) => !products.some((product) => product.equals(id)))) throw Errors.invalidInput({ productIds: ['This product is not in the order.'] })
+  if (!ids || open?.productIds === null) return null
+  const wanted = new Set([...ids, ...(open?.productIds ?? []).map(String)])
+  const chosen = products.filter((id) => wanted.has(id.toHexString()))
   return chosen.length === lines.length ? null : chosen
 }
-
-const isSameChoice = (a: ObjectId[] | null, b: ObjectId[] | null): boolean => String(a) === String(b)

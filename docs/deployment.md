@@ -109,6 +109,8 @@ docker compose exec shop node backend/dist/cli.js test-email you@example.com
   about it: `NODE_EXTRA_CA_CERTS=/path/to/authority.pem`. In Docker, the file has to be in the container, so mount it as a volume.
 - `localhost`, `127.0.0.1`, `::1` and `mailbox` count as a test mailbox. For a real mail server on the same computer, set `SMTP_PORT` and `SMTP_SECURITY` too.
   A shop that looks real, with a public address, live keys or `SMTP_USER`, writes a warning to its log when it starts with one of these names.
+- When the mail server does not answer, or refuses an email, the shop tries again after 1, 2, 4 minutes and so on. After ten tries, about eight and a
+  half hours, it gives the email up, and nothing sends it later. See [Watching it](#watching-it).
 
 ### Server
 
@@ -204,8 +206,9 @@ personal data from them, for good. `SHOP_KEEP_ORDER_DATA_YEARS` counts full cale
   and the reasons that admins typed for refunds.
 - **Kept:** the number of the order, the products, all amounts, the tax, the dates, the country, the id of the payment, and which admin did what. In the
   history also what the shop or Stripe wrote about a cancellation, a refund that failed and a dispute, such as `lost`.
+  Of a withdrawal, the times, the items and the admin who closed it stay, without the name and the email address.
 - **Left alone:** orders of accounts that exist, however old they are. Also orders that wait for their payment, that have to be shipped, or that have an open
-  dispute, or a refund that is on its way or owed. They follow when that is over.
+  dispute, a refund that is on its way or owed, or a withdrawal that is still to be paid back or closed. They follow when that is over.
 
 A job looks for such orders every six hours. A new number of years holds from the next start of the shop. What is removed already does not come
 back with a higher number.
@@ -339,6 +342,8 @@ versions of the files in the bucket. Without one, a picture that is deleted by m
 - The log is JSON, one line for each request and event. Every error answer has a `requestId`, which is `req.id` in the log.
 - When customers say that they cannot register, look for "An email could not be sent". New accounts need the link in it. [`test-email`](#email) tries the mail
   server out.
+- When the mail server was gone for more than eight hours, look for "An email could not be sent and is given up". Nothing sends these emails again. Then
+  look at the withdrawals of these hours: they are on the orders, with the time, the items and the address, but the customer has no confirmation. Send it yourself.
 - Look for `"level":50`: a refund that Stripe refused, an email that was given up, or a picture that the storage did not return.
 
 ```bash

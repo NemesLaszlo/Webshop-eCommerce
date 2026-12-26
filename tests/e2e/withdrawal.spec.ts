@@ -63,7 +63,7 @@ test('a customer withdraws from an order with two clicks, and gets the confirmat
 
   await expect(page).toHaveURL(new RegExp(`/orders/${order.id}$`))
   await expect(main(page)).toBeFocused()
-  await expect(main(page).getByText(/^You withdrew from this order on /)).toContainText(`The confirmation went to ${email}.`)
+  await expect(main(page).getByText(/^You withdrew from this order\. /)).toContainText(`The confirmation went to ${email}.`)
   await expect(linkOnOrder(page)).toHaveCount(0)
   await expect(main(page).getByText('This order is not sent while the shop looks at your withdrawal.')).toBeVisible()
   await expect(page.getByRole('region', { name: 'Progress' })).not.toContainText('Not shipped')
@@ -113,7 +113,7 @@ test('the link is there for every order that the server takes a withdrawal for, 
   await payOrder(page.request, unpaid.id, 'processing')
   await check(unpaid, 'Your bank is still working on the payment. To withdraw now, write to us.')
   await withdraw(page, shipped)
-  await check(shipped, 'You withdrew from this order on ')
+  await check(shipped, 'You withdrew from this order. Your latest statement arrived on ')
 })
 
 test('a customer withdraws from single items, but not from none', { tag: '@everywhere' }, async ({ page, shop }) => {
@@ -133,7 +133,7 @@ test('a customer withdraws from single items, but not from none', { tag: '@every
   await boxes[1].check()
   await expect(main(page).getByText('Choose at least one item.')).toHaveCount(0)
   await confirm(page).click()
-  await expect(main(page).getByText(/^You withdrew from a part of this order on /)).toBeVisible()
+  await expect(main(page).getByText(/^You withdrew from a part of this order\. /)).toBeVisible()
   await expect(page.getByRole('region', { name: 'Withdrawal' }).getByRole('listitem')).toHaveText([`2 × ${second.name}`])
   expect(await shop.mailTo(email, RECEIPT)).toContain(`2 × ${second.name}`)
 
@@ -141,6 +141,77 @@ test('a customer withdraws from single items, but not from none', { tag: '@every
   await page.goto(`/withdraw?order=${single.id}`)
   await expect(confirm(page)).toBeVisible()
   await expect(page.getByRole('checkbox')).toHaveCount(0)
+})
+
+test('a customer adds items to an open withdrawal, and the admin sees the days since the first one', { tag: '@everywhere' }, async ({ page, openOther, shop }) => {
+  const email = await signUp(page)
+  const order = await orderFor(page, shop, 4)
+  const [first, second, third, fourth] = order.lines
+  if (!first || !second || !third || !fourth) throw new Error('The order needs four lines')
+  await withdraw(page, order, [first.productId])
+  await shop.ageWithdrawal(order.id, 10)
+
+  await page.goto(`/orders/${order.id}`)
+  await expect(main(page).getByText('You can still withdraw from the other items too:')).toBeVisible()
+  await linkOnOrder(page).click()
+  await expect(main(page).getByRole('heading', { name: 'Already withdrawn' })).toBeVisible()
+  await expect(main(page).getByText(first.name)).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: first.name })).toHaveCount(0)
+  const boxes = page.getByRole('group', { name: 'Items that you add' }).getByRole('checkbox')
+  await expect(boxes).toHaveCount(3)
+  // What is confirmed cannot be taken back, so nothing is ticked that nobody chose.
+  for (const box of await boxes.all()) await expect(box).not.toBeChecked()
+  await confirm(page).click()
+  await expect(main(page).getByText('Choose at least one item.')).toBeVisible()
+  await boxes.nth(1).check()
+  await confirm(page).click()
+
+  await expect(page).toHaveURL(new RegExp(`/orders/${order.id}$`))
+  const statement = page.getByRole('region', { name: 'Withdrawal' })
+  await expect(statement.getByRole('listitem')).toHaveText([`1 × ${first.name}`, `3 × ${third.name}`])
+  const mails = await shop.mailsTo(email, RECEIPT)
+  expect(mails).toHaveLength(2)
+  for (const text of [`1 × ${first.name}`, `3 × ${third.name}`]) expect(mails[1]).toContain(text)
+  const saved = (await shop.orderOf(email)).withdrawals ?? []
+  expect(saved.map(({ isOpen }) => isOpen)).toEqual([false, true])
+
+  const admin = await openOther()
+  await signUpAdmin(admin, shop)
+  await admin.goto(`/admin/orders/${order.id}`)
+  await expect(notice(admin).getByRole('listitem')).toHaveText([`1 × ${first.name}`, `3 × ${third.name}`])
+  const due = new Date(saved[0]?.statedAt ?? 0)
+  due.setUTCDate(due.getUTCDate() + 14)
+  await expect(notice(admin)).toContainText(`Pay back by ${new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' }).format(due)}, 14 days after the first statement of this request.`)
+  await expect(main(admin).getByText(new RegExp(`^The customer withdrew on .+ from 1 × ${first.name}\\. A later statement added to it\\.$`))).toBeVisible()
+
+  // The last item has no choice, and with it nothing is left to add.
+  await withdraw(page, order, [second.productId])
+  await page.goto(`/withdraw?order=${order.id}`)
+  await expect(main(page).getByRole('heading', { name: 'Item that you add' })).toBeVisible()
+  await expect(page.getByRole('checkbox')).toHaveCount(0)
+  await confirm(page).click()
+  await expect(main(page).getByText(/^You withdrew from this order\. /)).toBeVisible()
+  await expect(linkOnOrder(page)).toHaveCount(0)
+
+  // This page still shows an older statement. Closing that one must not close the newest.
+  await admin.getByRole('button', { name: 'Close the request' }).click()
+  await admin.getByRole('dialog').getByRole('button', { name: 'Close the request' }).click()
+  await expect(admin.getByRole('alert')).toContainText('The customer has withdrawn again since, and that request is still open.')
+  await expect(notice(admin)).toContainText('The customer withdrew from this order')
+  await expect(main(admin).getByText(/A later statement added to it\.$/)).toHaveCount(3)
+})
+
+test('the form takes the whole order while a part of it is withdrawn', async ({ page, shop }) => {
+  const email = await signUp(page)
+  const order = await orderFor(page, shop, 2)
+  await withdraw(page, order, [order.lines[0]?.productId ?? ''])
+  await page.goto('/withdraw')
+  await fillForm(page, { orderNumber: order.number, email })
+  await confirm(page).click()
+  await expect(main(page).getByText('If you withdrew from the whole order before and the shop still looks at it, you get no second email.')).toBeVisible()
+  expect(await shop.mailsTo(email, RECEIPT)).toHaveLength(2)
+  await page.goto(`/orders/${order.id}`)
+  await expect(main(page).getByText(/^You withdrew from this order\. /)).toBeVisible()
 })
 
 test('a visitor withdraws with a form that never says whether there is such an order', { tag: '@everywhere' }, async ({ page, openOther, shop }) => {
@@ -152,7 +223,7 @@ test('a visitor withdraws with a form that never says whether there is such an o
   let requestCount = 0
   page.on('request', (request) => { if (request.url().endsWith('/api/withdrawals')) requestCount++ })
   await confirm(page).click()
-  await expect(main(page).getByText('Write only the name, without digits or addresses, and with a space after a period.')).toBeVisible()
+  await expect(main(page).getByText(/^Write only the name, without digits/)).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Name' })).toBeFocused()
   expect(requestCount).toBe(0)
 
@@ -166,13 +237,13 @@ test('a visitor withdraws with a form that never says whether there is such an o
     return (await answer.innerText()).replace(orderNumber, 'NUMBER')
   }
   const wrong = await answerFor('99')
-  expect(await shop.countMails(email, RECEIPT)).toBe(0)
+  expect(await shop.mailsTo(email, RECEIPT)).toHaveLength(0)
   // What was typed is still there, to look for the mistake.
   await page.getByRole('button', { name: 'Back to the form' }).click()
   await expect(page.getByRole('textbox', { name: 'Order number' })).toHaveValue('99')
   expect(await answerFor(order.number)).toBe(wrong)
   expect(await shop.mailTo(email, RECEIPT)).toContain(`Name given in the form: ${ADDRESS.name}`)
-  expect(await shop.countMails(email, RECEIPT)).toBe(1)
+  expect(await shop.mailsTo(email, RECEIPT)).toHaveLength(1)
 })
 
 test('somebody without the right to see an order gets the form, and can sign in to come back', async ({ page, openOther, shop }) => {
@@ -195,7 +266,7 @@ test('somebody without the right to see an order gets the form, and can sign in 
   }
 })
 
-test('when the answer to a withdrawal is lost, the next click finds it, and other items are not silently taken for the same', async ({ page, shop }) => {
+test('when the answer to a withdrawal is lost, the next click finds it, and a refusal is shown with what is true now', async ({ page, openOther, shop }) => {
   const email = await signUp(page)
   const order = await orderFor(page, shop, 2)
   const loseAnswer = () => page.route(`**/api/orders/${order.id}/withdrawal`, async (route) => {
@@ -208,18 +279,21 @@ test('when the answer to a withdrawal is lost, the next click finds it, and othe
   await expect(main(page).getByRole('alert')).toHaveText('The shop cannot be reached. Please check your connection.')
   await expect(main(page)).not.toContainText('You withdrew')
   await confirm(page).click()
-  await expect(main(page).getByText(/^You withdrew from this order on /)).toBeVisible()
+  await expect(main(page).getByText(/^You withdrew from this order\. /)).toBeVisible()
   expect((await shop.orderOf(email)).withdrawals).toHaveLength(1)
-  expect(await shop.countMails(email, RECEIPT)).toBe(1)
+  expect(await shop.mailsTo(email, RECEIPT)).toHaveLength(1)
 
+  // The shop pays everything back while the page is open to add an item.
   const next = await orderFor(page, shop, 2)
+  await withdraw(page, next, [next.lines[0]?.productId ?? ''])
   await page.goto(`/withdraw?order=${next.id}`)
   await expect(confirm(page)).toBeVisible()
-  await withdraw(page, next)
-  await page.getByRole('checkbox').first().uncheck()
+  const admin = await openOther()
+  await signUpAdmin(admin, shop)
+  await call(admin.request, api.admin.refundOrder, { params: { id: next.id }, body: { refundId: crypto.randomUUID(), amount: next.totals.total, reason: 'Withdrawal', restock: false } })
   await confirm(page).click()
-  await expect(main(page).getByRole('alert')).toContainText('You already withdrew from this order, but not from the same items.')
-  await expect(main(page).getByText(/^You withdrew from this order on /)).toBeVisible()
+  await expect(main(page).getByRole('alert')).toHaveText('The money of this order went back already.')
+  await expect(main(page).getByText(/^You withdrew from a part of this order\. /)).toBeVisible()
   await expect(confirm(page)).toHaveCount(0)
   await expect(main(page)).toBeFocused()
   expect((await shop.orderOf(email)).withdrawals).toHaveLength(1)
@@ -285,7 +359,7 @@ test('the keyboard alone is enough to withdraw from one of two items', async ({ 
   await page.keyboard.press('Tab')
   await expect(confirm(page)).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(main(page).getByText(/^You withdrew from a part of this order on /)).toBeVisible()
+  await expect(main(page).getByText(/^You withdrew from a part of this order\. /)).toBeVisible()
 })
 
 test('an admin sees a withdrawal and until when to decide, closes it, and the order can be shipped', { tag: '@everywhere' }, async ({ page, openOther, shop }) => {
@@ -298,7 +372,7 @@ test('an admin sees a withdrawal and until when to decide, closes it, and the or
 
   await signUpAdmin(page, shop)
   await page.goto('/admin')
-  await expect(page.getByRole('region', { name: 'Needs attention' }).getByText(/^\d+ orders? with a withdrawal\. Decide on each within 14 days of its statement\.$/)).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Needs attention' }).getByText(/^\d+ orders? with a withdrawal\. Pay back or close the request within 14 days of the statement\.$/)).toBeVisible()
   await page.getByRole('link', { name: 'See what needs attention' }).click()
   const row = page.getByRole('row').filter({ hasText: order.number })
   await expect(row).toContainText('Withdrawn')
@@ -334,10 +408,10 @@ test('an admin sees a withdrawal and until when to decide, closes it, and the or
   await expect(page.getByRole('button', { name: 'Mark as shipped' })).toBeVisible()
 
   await customer.goto(`/orders/${order.id}`)
-  await expect(main(customer).getByText(/^You withdrew from a part of this order on .+ The shop closed this request on /)).toBeVisible()
+  await expect(main(customer).getByText(/^You withdrew from a part of this order\. .+ The shop closed this request on /)).toBeVisible()
   await linkOnOrder(customer).click()
   await confirm(customer).click()
-  await expect(main(customer).getByText(/^You withdrew from this order on .+ The confirmation went to /)).toBeVisible()
+  await expect(main(customer).getByText(/^You withdrew from this order\. .+ The confirmation went to /)).toBeVisible()
   await page.reload()
   await expect(notice(page)).toContainText('The customer withdrew from this order')
   await expect(main(page).getByText(/^The customer withdrew on .+ by Admin\.$/)).toHaveCount(1)
@@ -356,7 +430,7 @@ test('an admin with an old page does not close a statement that nobody has read'
 
   await page.getByRole('button', { name: 'Close the request' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Close the request' }).click()
-  await expect(page.getByRole('alert')).toContainText('the customer has withdrawn again since. Please read the newer statement below.')
+  await expect(page.getByRole('alert')).toContainText('The customer has withdrawn again since, and that request is still open.')
   await expect(notice(page)).toBeVisible()
   await expect(main(page).getByText(/^The customer withdrew on /)).toHaveCount(1)
 })

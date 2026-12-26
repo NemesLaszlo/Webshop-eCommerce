@@ -40,9 +40,9 @@ The shop is new. It shares its name and its idea with the version of 2021, but n
   order says until when a dispute has to be answered. When a refund fails, an admin can record that the money went back another way, and the customer gets an email. If you
   already run the shop: add three events to the webhook in the Stripe Dashboard, `charge.dispute.updated`, `charge.dispute.funds_withdrawn` and
   `charge.dispute.funds_reinstated`. A dispute that was lost before this update is not counted by itself. See [Disputes](docs/payments.md#disputes).
-- Customers can withdraw from an order that is paid, from its page or with a form that needs no account, and get an email with the date and the time. Admins see it on the
-  order and on the overview, and pay the money back or close the request. Nothing is paid back or put into stock by itself, and an order is not shipped until an admin has
-  decided. The new limit is `LIMIT_WITHDRAWAL`.
+- Customers can withdraw from an order that is paid, from its page or with a form that needs no account, and get an email with the date and the time. They can add
+  items while the request is open. Admins see it on the order and on the overview, and pay the money back or close the request. Nothing is paid back or put into stock
+  by itself, and an order is not shipped until an admin has decided. The new limit is `LIMIT_WITHDRAWAL`.
 - Emails about orders, payments, parcels and refunds.
 - Docker image and Compose file, health checks, migrations, tests with a real database.
 

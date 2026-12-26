@@ -1,6 +1,6 @@
 import type { OrderDTO, OrderStatus } from '@webshop/shared'
 import { describe, expect, it } from 'vitest'
-import { isDayOver, openWithdrawal, withdrawalState, withdrawnLines } from '../src/lib/withdrawal.ts'
+import { isDayOver, isReplaced, openWithdrawal, splitLines, withdrawalState, withdrawnLines } from '../src/lib/withdrawal.ts'
 
 const line = (productId: string) => ({ productId, slug: 'mug', name: 'Mug', imageId: null, unitPrice: 2_500, quantity: 1 })
 const order: OrderDTO = {
@@ -19,6 +19,16 @@ describe('withdrawing from an order', () => {
     expect(state(status)).toBe('possible')
     expect(state(status, closed)).toBe('possible')
     expect(state(status, open)).toBe('open')
+  })
+  it('is possible for the other items while a part is open', () => {
+    const part = { ...open, productIds: ['b'] }
+    expect(state('paid', part)).toBe('possible')
+    expect(state('refunded', part)).toBe('open')
+    const [a, b] = order.lines
+    expect(splitLines({ ...order, withdrawal: part })).toEqual({ withdrawn: [b], left: [a] })
+    expect(splitLines({ ...order, withdrawal: open })).toEqual({ withdrawn: [a, b], left: [] })
+    // The shop closed it, so the customer can state all of it again.
+    for (const withdrawal of [null, { ...part, closedAt: closed.closedAt }]) expect(splitLines({ ...order, withdrawal })).toEqual({ withdrawn: [], left: [a, b] })
   })
   it('names the reason when it is not possible', () => {
     expect(state('pendingPayment')).toBe('unpaid')
@@ -39,6 +49,12 @@ it('no statement is open without one, or once it is closed', () => {
   expect(openWithdrawal({ withdrawal: open })).toBe(open)
   expect(openWithdrawal({ withdrawal: closed })).toBeNull()
   expect(openWithdrawal({ withdrawal: null })).toBeNull()
+})
+
+it('a statement without the name of an admin was replaced, not closed', () => {
+  expect(isReplaced({ closedAt: closed.closedAt, closedBy: null })).toBe(true)
+  expect(isReplaced({ closedAt: closed.closedAt, closedBy: 'Admin' })).toBe(false)
+  expect(isReplaced({ closedAt: null, closedBy: null })).toBe(false)
 })
 
 it('the day to pay back by is over at midnight, not at the hour of the statement', () => {

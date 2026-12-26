@@ -7,7 +7,7 @@ import { keepAnswer, orderKey } from '../api/queries.ts'
 import { focusMain } from '../lib/focus.ts'
 import { formatDate } from '../lib/format.ts'
 import { useForm } from '../lib/useForm.ts'
-import { withdrawalState, type WithdrawalState } from '../lib/withdrawal.ts'
+import { splitLines, withdrawalState, type WithdrawalState } from '../lib/withdrawal.ts'
 import { Button, ErrorNote, TextLink } from '../ui/controls.tsx'
 import { Loaded, PageHeading, Section } from '../ui/page.tsx'
 import { WriteToUs } from '../ui/WriteToUs.tsx'
@@ -31,7 +31,7 @@ export function WithdrawOrder({ orderId, user }: { orderId: string; user: Profil
         <Loaded query={order}>
           {(data) => {
             const state = withdrawalState(data)
-            return state === 'possible' ? <Statement order={data} user={user} onRefused={setRefusal} /> : <NotPossible order={data} state={state} refusal={refusal} />
+            return state === 'possible' ? <Statement key={data.withdrawal?.statedAt} order={data} user={user} onRefused={setRefusal} /> : <NotPossible order={data} state={state} refusal={refusal} />
           }}
         </Loaded>
       </div>
@@ -60,12 +60,16 @@ const NotPossible = ({ order, state, refusal }: {
 function Statement({ order, user, onRefused }: { order: OrderDTO; user: ProfileDTO; onRefused: (message: string) => void }) {
   const client = useQueryClient()
   const navigate = useNavigate()
-  const hasChoice = order.lines.length > 1
-  const form = useForm(withdrawOrderDTO, { productIds: hasChoice ? order.lines.map(({ productId }) => productId) : null }, async (body) => {
+  const { withdrawn, left } = splitLines(order)
+  const isMore = withdrawn.length > 0
+  const hasChoice = left.length > 1
+  // Nothing is ticked for somebody who adds items: they came for some of them, and what is stated cannot be taken back here.
+  const initial = hasChoice && isMore ? [] : order.lines.length > 1 ? left.map(({ productId }) => productId) : null
+  const form = useForm(withdrawOrderDTO, { productIds: initial }, async (body) => {
     // The answer to a second try is the same statement, so a click after a lost answer does no harm.
     const answer = await call(api.orders.withdraw, { params: { id: order.id }, body }).catch(async (error: unknown) => {
       if (error instanceof ApiError && hasCode(error, 'order.wrong_status')) {
-        // The order has changed since, or an earlier statement names other items. With the new order, this page says what is true now.
+        // The order has changed since. With the new order, this page says what is true now.
         onRefused(error.message)
         await client.invalidateQueries({ queryKey: orderKey(order.id) })
         focusMain()
@@ -81,14 +85,26 @@ function Statement({ order, user, onRefused }: { order: OrderDTO; user: ProfileD
   return (
     <Section title="Your statement" isTitleHidden>
       <form noValidate onSubmit={form.submit} className="space-y-5">
-        <p className="text-sm">With the button below, you withdraw from the contract for {hasChoice ? 'the items that are ticked' : 'this order'}.</p>
+        <p className="text-sm">
+          With the button below, you {isMore && 'also '}withdraw from the contract for {hasChoice ? 'the items that are ticked' : isMore ? 'the last item' : 'this order'}.
+          {isMore && ' What you withdrew from before stays withdrawn.'}
+        </p>
         <dl className="space-y-2.5 text-sm">
           <div className={row}><dt className={name}>Name</dt><dd className={value}>{user.name}</dd></div>
           <div className={row}><dt className={name}>Order</dt><dd className={value}>{order.number} of {formatDate(order.createdAt)}</dd></div>
           <div className={row}><dt className={name}>We confirm it to</dt><dd className={value}>{user.email}</dd></div>
         </dl>
-        <div className="border-t border-line pt-4">
-          {hasChoice ? <WithdrawItems lines={order.lines} currency={order.currency} field={form.field('productIds')} /> : <OrderLines lines={order.lines} currency={order.currency} />}
+        {isMore && (
+          <div className="space-y-3 border-t border-line pt-4">
+            <h3 className="text-sm font-medium">Already withdrawn</h3>
+            <OrderLines lines={withdrawn} currency={order.currency} />
+          </div>
+        )}
+        <div className="space-y-3 border-t border-line pt-4">
+          {isMore && !hasChoice && <h3 className="text-sm font-medium">Item that you add</h3>}
+          {hasChoice
+            ? <WithdrawItems title={isMore ? 'Items that you add' : 'Items that you withdraw from'} lines={left} currency={order.currency} field={form.field('productIds')} />
+            : <OrderLines lines={left} currency={order.currency} />}
         </div>
         <ErrorNote>{form.error}</ErrorNote>
         <Button type="submit" look="primary" className="w-full" isBusy={form.isBusy}>Confirm withdrawal</Button>
