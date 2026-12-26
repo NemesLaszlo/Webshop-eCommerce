@@ -104,7 +104,7 @@ Migrations run when the server starts. Each one runs once, and other servers wai
 | Script injection | React escapes text, and a strict content security policy allows scripts only from the shop and from Stripe |
 | Guessing passwords | limits for each account and address, counted in the database |
 | Flooding a mailbox | at most three emails for a new password in an hour for one account; the last link stays valid |
-| Holding the stock without paying | one unpaid order at a time, and after ten in 24 hours the customer has to wait |
+| Holding the stock without paying | one unpaid order at a time, not counting those whose bank is still working on the payment; after ten in 24 hours that were given up, the customer has to wait |
 | Many sign-ins at once | two passwords are checked at a time on each server, twenty wait, and the others are told to try again |
 | Dangerous uploads | only for admins; every picture is decoded and written again as WebP |
 | Leaks through logs | no passwords, tokens, cookies, email texts or addresses |

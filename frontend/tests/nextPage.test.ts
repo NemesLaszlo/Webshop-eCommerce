@@ -36,6 +36,15 @@ describe('signing in after a payment', () => {
     expect(readPayment(paramsOf(signIn))).toBe(payment)
     expect(readNextPage(paramsOf(signIn), ORIGIN)).toContain('/orders/1?payment_intent=')
   })
+  it.each([
+    ['unknown', '/orders/1?payment_intent='], ['sent', '/orders/1?payment_intent=&redirect_status=succeeded'],
+  ] as const)('forgets what the address says about an older try: %s', (payment, next) => {
+    for (const old of ['succeeded', 'failed']) {
+      const signIn = signInPath({ pathname: '/orders/1', search: `${fromStripe}${old}`, state: { payment } })
+      expect(signIn).toBe(`/login?next=${encodeURIComponent(next)}`)
+      expect(readPayment(paramsOf(signIn))).toBe(payment)
+    }
+  })
   it('is something else when the bank refused, or nobody paid', () => {
     expect(readPayment(paramsOf(signInPath({ pathname: '/orders/1', search: `${fromStripe}failed`, state: null })))).toBeNull()
     expect(readPayment(paramsOf(signInPath({ pathname: '/orders/1', search: '', state: null })))).toBeNull()

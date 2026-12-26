@@ -8,7 +8,7 @@ import { Button } from '../ui/controls.tsx'
 import { Empty, Loaded, PageHeading, Pagination, PastTheEnd } from '../ui/page.tsx'
 import { whenOld } from '../ui/styles.ts'
 import { CatalogFilters } from './CatalogFilters.tsx'
-import { NO_FILTERS, readFilters } from './readFilters.ts'
+import { isFiltered, NO_FILTERS, readFilters } from './readFilters.ts'
 import { ProductCard } from './ProductCard.tsx'
 
 export function Component() {
@@ -16,9 +16,9 @@ export function Component() {
   const filters = readFilters(get)
   const products = useQuery(readPage(api.catalog.products, { query: { ...filters, page } }))
   const start = useListStart<HTMLElement>(page)
-  const isFiltered = Object.keys(NO_FILTERS).some((name) => get(name))
+  const hasFilters = isFiltered(filters)
   // An old answer without products belongs to the filters that were just cleared.
-  const isNothingFound = isFiltered || products.isPlaceholderData
+  const isNothingFound = hasFilters || products.isPlaceholderData
   const clear = () => {
     set(NO_FILTERS)
     // The button is gone after this.
@@ -35,7 +35,7 @@ export function Component() {
             <>
               <div className="mb-4 flex min-h-10 flex-wrap items-center gap-x-2 text-sm">
                 <p role="status" className="text-muted">{count(result.totalCount, 'product')}</p>
-                {isFiltered && result.items.length > 0 && <Button look="quiet" onClick={clear}>Clear filters</Button>}
+                {hasFilters && result.items.length > 0 && <Button look="quiet" onClick={clear}>Clear filters</Button>}
               </div>
               {result.items.length > 0 && (
                 <ul

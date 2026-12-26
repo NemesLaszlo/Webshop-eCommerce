@@ -53,6 +53,15 @@ test('from the search to a paid order, with a new account on the way', { tag: '@
   expect(await shop.mailTo(email, `Your order ${order.number}`)).toContain('Total: €59.90')
 })
 
+test('a search for nothing but a space is no filter', async ({ page, shop }) => {
+  await shop.product()
+  await page.goto('/?search=%20')
+  await expect(page.getByText(/^\d+ products?$/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Clear filters' })).toHaveCount(0)
+  await page.goto(`/?search=${unique()}`)
+  await expect(page.getByRole('button', { name: 'Clear filters' })).toBeVisible()
+})
+
 test('a declined card can be followed by a good one', { tag: '@everywhere' }, async ({ page, shop }) => {
   const { id } = await shop.product()
   const email = await signUp(page)

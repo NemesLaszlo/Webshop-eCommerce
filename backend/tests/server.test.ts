@@ -238,7 +238,7 @@ describe('settings', () => {
   it('know when strangers can open the shop', () => {
     const isOnline = (NODE_ENV: string, PUBLIC_URL: string) => readConfig({ ...stripe, NODE_ENV, PUBLIC_URL }).isOnline
     expect(isOnline('production', 'https://shop.example')).toBe(true)
-    expect(isOnline('production', 'http://localhost:8080')).toBe(false)
+    for (const host of ['localhost', '127.0.0.1', '[::1]']) expect(isOnline('production', `http://${host}:8080`)).toBe(false)
     expect(isOnline('development', 'https://shop.example')).toBe(false)
   })
 
