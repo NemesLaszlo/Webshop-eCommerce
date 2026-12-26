@@ -36,6 +36,9 @@ The shop is new. It shares its name and its idea with the version of 2021, but n
 - Pages for contact, terms, returns and privacy, which admins write in the shop with a preview. An order keeps the versions of the terms and of the returns policy it was placed
   under, and the email about the payment holds their text. Orders from before say nothing about terms. Before you open the shop, write all four: the shop has no texts of its own, and those
   of the demo are hidden while it is online. See [Pages](docs/guide.md#pages).
+- Customers can withdraw from an order that is paid, from its page or with a form that needs no account, and get an email with the date and the time. Admins see it on the
+  order and on the overview, and pay the money back or close the request. Nothing is paid back or put into stock by itself, and an order is not shipped until an admin has
+  decided. The new limit is `LIMIT_WITHDRAWAL`.
 - Emails about orders, payments, parcels and refunds.
 - Docker image and Compose file, health checks, migrations, tests with a real database.
 

@@ -75,6 +75,7 @@ function createOldOrder(
     lostAmount: 0,
     isRestocked: false,
     disputes: [],
+    withdrawals: [],
     events: [
       { type: 'created', at: at(0), by: customer.name, note: '' },
       { type: 'paid', at: at(0), by: null, note: '' },

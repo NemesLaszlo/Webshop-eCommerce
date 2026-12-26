@@ -136,6 +136,15 @@ const MIGRATIONS: Migration[] = [
       await orders.updateMany({ policies: { $exists: false } }, { $set: { policies: null } })
     },
   },
+  {
+    name: '2026-12-26-order-withdrawals',
+    // The version before still makes orders without the field, which count as orders without a statement. It keeps the field of the others.
+    run: async ({ orders }) => {
+      await orders.updateMany({ withdrawals: { $exists: false } }, { $set: { withdrawals: [] } })
+      // Only the few orders with an open one are in it, as with the disputes.
+      await orders.createIndex({ 'withdrawals.isOpen': 1 }, { partialFilterExpression: { 'withdrawals.isOpen': true } })
+    },
+  },
 ]
 
 /** Brings the database to the state that this version needs. When several servers start at once, one does it and the others wait. */

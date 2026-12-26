@@ -4,7 +4,7 @@ import type { Database } from '../database/database.ts'
 import type { OrderDocument } from '../database/documents.ts'
 import type { Logger } from '../log.ts'
 import type { ShopSettings } from '../settings/shop.ts'
-import { isToBeShipped, type OrderStore } from './order.store.ts'
+import { hasWithdrawalToPayBack, isToBeShipped, type OrderStore } from './order.store.ts'
 import { owedOf } from './orderMoney.ts'
 import { SHOP_REASONS } from './refund.service.ts'
 
@@ -29,10 +29,10 @@ export const oldOrdersWithoutAccount = (createdBefore: Date): Document[] => [
   { $project: { _id: 1 } },
 ]
 
-/** While something is open, somebody may still have to write to the customer or to answer their bank. */
+/** While something is open, a withdrawal that is not decided too, somebody may still have to write to the customer or to answer their bank. */
 const isSettled = (order: OrderDocument): boolean =>
   order.status !== 'pendingPayment' && !isToBeShipped(order) && owedOf(order) === 0
-  && order.refunds.every(({ status }) => status !== 'pending') && order.disputes.every(({ isOpen }) => !isOpen)
+  && order.refunds.every(({ status }) => status !== 'pending') && order.disputes.every(({ isOpen }) => !isOpen) && !hasWithdrawalToPayBack(order)
 
 /**
  * Takes the personal data out of old orders of deleted accounts. What the books need stays: the number, the products, all amounts, the
@@ -99,6 +99,8 @@ function clearPersonalData(order: OrderDocument): void {
   for (const refund of order.refunds) {
     if (!isFromShop(refund.reason)) refund.reason = ''
   }
+  // When they withdrew, from what, and which admin closed it stay.
+  for (const withdrawal of order.withdrawals ?? []) Object.assign(withdrawal, { name: '', email: '' })
   for (const event of order.events) {
     // The note of a refund is its reason. One that was paid another way has it on `refundSucceeded`.
     if (!HARMLESS_NOTES.includes(event.type) && !isFromShop(event.note)) event.note = ''

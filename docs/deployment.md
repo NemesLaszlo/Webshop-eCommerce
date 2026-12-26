@@ -188,6 +188,7 @@ at most 100 times, in `15m` to `24h`. `LIMIT_ORDER` and `LIMIT_PAYMENT` only sav
 | `LIMIT_PASSWORD_RESET_ADDRESS` | `20/1h` | 100 | asking for a new password for any address, from one network |
 | `LIMIT_PASSWORD_RESET_ACCOUNT` | `3/1h` | 100 | emails for a new password to one account |
 | `LIMIT_RESET_TOKEN` | `20/1h` | 100 | setting a new password with a link, from one network |
+| `LIMIT_WITHDRAWAL` | `10/15m` | 100 | withdrawing from an order, from one network or by one customer who is signed in |
 | `LIMIT_ORDER` | `30/1h` | 100000 | orders of one customer |
 | `LIMIT_PAYMENT` | `60/1m` | 100000 | how often one customer or admin can make the shop ask Stripe |
 

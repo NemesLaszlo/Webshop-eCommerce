@@ -2,9 +2,9 @@ import { ORDER_POLICY_SLUGS, POLICY_TITLES, type OrderPoliciesDTO, type PolicySl
 import type { PolicyVersionDocument } from '../database/documents.ts'
 
 /** In UTC, because the server does not know where the customer is. */
-const dateFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' })
+export const dateFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' })
 
-const linkTo = (slug: PolicySlug, version: number, publicUrl: URL): string => new URL(`/${slug}?version=${version}`, publicUrl).href
+export const linkTo = (slug: PolicySlug, version: number, publicUrl: URL): string => new URL(`/${slug}?version=${version}`, publicUrl).href
 
 /**
  * The paragraphs of an email with the texts that an order was placed under. The whole text and not only a link, because a page can change

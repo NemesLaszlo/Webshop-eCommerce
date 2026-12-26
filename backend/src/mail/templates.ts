@@ -1,12 +1,15 @@
 import { formatMoney, toDurationText } from '@webshop/shared'
-import type { OrderDocument, PolicyVersionDocument } from '../database/documents.ts'
+import type { OrderDocument, OrderWithdrawal, PolicyVersionDocument } from '../database/documents.ts'
 import type { AccountSettings } from '../settings/accounts.ts'
-import { policyLinks, policyParagraphs } from './policyTexts.ts'
+import { dateFormat, linkTo, policyLinks, policyParagraphs } from './policyTexts.ts'
 
 export interface MailContent {
   subject: string
   text: string
 }
+
+/** With the letters UTC, because the server does not know the time zone of the customer. */
+const momentFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeStyle: 'long', timeZone: 'UTC' })
 
 /** Seconds are left out, so an email never promises more time than there is. */
 const lasts = (lifetime: number): string => toDurationText(Math.floor(lifetime / 60_000))
@@ -16,6 +19,9 @@ const lasts = (lifetime: number): string => toDurationText(Math.floor(lifetime /
  * stranger can trigger holds a text of theirs. Links for new customers go to any address that somebody types in. An account from before
  * addresses were confirmed can have the address of somebody else, and a name such as "You won, see example.com". So a name is only in
  * emails about an order that was paid. That email also holds what an admin wrote as Terms and Returns.
+ *
+ * `withdrawalReceived` is the one email with a text that a stranger may have typed, because it has to repeat the statement. It only goes to the
+ * customer of the order, once for each statement, says where the name comes from, and `withdrawByNumberDTO` lets no link into it.
  */
 export class MailTemplates {
   private readonly publicUrl: URL
@@ -65,6 +71,25 @@ export class MailTemplates {
   orderRefundedOutside(order: OrderDocument, amount: number): MailContent {
     return this.build(`A refund for your order ${order.number}`, order.customer.name, [
       `${formatMoney(amount, order.currency)} goes back to you another way, not through your payment.`,
+      this.orderLink(order),
+    ])
+  }
+
+  /** Confirms that the statement arrived, with its content and its time, and nothing else. Whether the customer has the right is for an admin to say. */
+  withdrawalReceived(order: OrderDocument, { statedAt, name, email, isSignedIn, productIds }: OrderWithdrawal): MailContent {
+    const lines = order.lines.filter(({ productId }) => productIds?.some((id) => id.equals(productId)))
+    const returns = order.policies?.returns
+    return this.build(`We received your withdrawal from order ${order.number}`, null, [
+      `We received your withdrawal from the contract on ${momentFormat.format(statedAt)}.`,
+      [
+        'Your statement:',
+        `${isSignedIn ? 'Name of the account' : 'Name given in the form'}: ${name}`,
+        `Order: ${order.number} of ${dateFormat.format(order.createdAt)}`,
+        ...(productIds ? ['Withdrawn from:', ...lines.map((line) => `${line.quantity} × ${line.name}`)] : ['Withdrawn from: the whole order']),
+        `Confirmation sent to: ${email}`,
+      ].join('\n'),
+      'Keep this email. It confirms that your statement arrived.\nIf this was not you, or it was a mistake, please contact the shop right away.',
+      ...(returns ? [`How returns work, in the version of your order: ${linkTo('returns', returns, this.publicUrl)}`] : []),
       this.orderLink(order),
     ])
   }

@@ -132,6 +132,24 @@ export interface OrderDispute {
   isRefundable?: boolean
 }
 
+/** A customer said that they withdraw from the contract. It moves no money and changes no status: an admin decides. See `WithdrawalService`. */
+export interface OrderWithdrawal {
+  /** When the server received it. */
+  statedAt: Date
+  /** As typed in the form without a sign-in, or the name of the account. Empty once the personal data was removed, like `email`. */
+  name: string
+  /** Where the confirmation went. */
+  email: string
+  /** Through the account, or through the form without a sign-in. */
+  isSignedIn: boolean
+  /** Whole lines of the order. Null is all of it. */
+  productIds: ObjectId[] | null
+  /** False once an admin closed it. Then the other two say when and who. */
+  isOpen: boolean
+  closedAt: Date | null
+  closedBy: string | null
+}
+
 export interface OrderEvent {
   type: OrderEventType
   at: Date
@@ -179,6 +197,8 @@ export interface OrderDocument {
   isRestocked: boolean
   /** By Stripe's id. One payment can have several, and the end of one can be reported before its start. */
   disputes: OrderDispute[]
+  /** The oldest first. Only the last one can be open. Missing in an order that the version before made while both ran. */
+  withdrawals?: OrderWithdrawal[]
   events: OrderEvent[]
   /** Since then the name, the addresses and every text that could lead to the person are gone, for good. Null while they are there. See `OldOrderService`. */
   personalDataRemovedAt: Date | null

@@ -21,6 +21,7 @@ import { OverviewService } from './orders/overview.service.ts'
 import { PaymentService } from './orders/payment.service.ts'
 import { RefundService } from './orders/refund.service.ts'
 import { StripeGateway } from './orders/stripe.gateway.ts'
+import { WithdrawalService } from './orders/withdrawal.service.ts'
 import { PolicyService } from './shop/policy.service.ts'
 import { RateLimiter } from './shop/rateLimiter.ts'
 import type { FileStore } from './storage/fileStore.ts'
@@ -52,6 +53,7 @@ export function createServices({ database, files, config, log }: Parts) {
   const payments = new PaymentService({ database, store, gateway, disputes, refunds, policies, mails, templates, limiter, log })
   const adminPayments = new AdminPaymentService({ store, gateway, limiter, log })
   const orders = new OrderService({ database, shop, store, payments, policies, users, mails, templates, limiter, log })
+  const withdrawals = new WithdrawalService({ database, store, mails, templates, limiter })
   const oldOrders = new OldOrderService({ database, shop, store, log })
   const overview = new OverviewService(database, shop, policies)
 
@@ -65,7 +67,7 @@ export function createServices({ database, files, config, log }: Parts) {
 
   return {
     accounts, adminPayments, catalog, emailLinks, gateway, images, mails, oldOrders, orders, overview, payments, products, refunds, reviews, sessions, store, users,
-    policies,
+    policies, withdrawals,
   }
 }
 

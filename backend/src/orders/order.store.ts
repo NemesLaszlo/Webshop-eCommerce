@@ -1,21 +1,31 @@
 import type { OrderEventType } from '@webshop/shared'
 import type { ClientSession, Filter, ObjectId } from 'mongodb'
 import type { Database } from '../database/database.ts'
-import type { OrderDocument, OrderLine } from '../database/documents.ts'
+import type { OrderDocument, OrderLine, OrderWithdrawal } from '../database/documents.ts'
 import { Errors } from '../errors.ts'
-import { HAS_REST, KEEPS_MONEY, keepsMoney } from './orderMoney.ts'
+import { HAS_REST, KEEPS_MONEY, keepsMoney, restOf } from './orderMoney.ts'
 
 /** What an admin has to look after. The overview counts these orders, and the list of orders can show only them. */
 export const HAS_OPEN_DISPUTE: Filter<OrderDocument> = { 'disputes.isOpen': true }
 /** The first condition finds the index. The second leaves out what the bank took meanwhile, as `owedOf` does. */
 export const HAS_OWED_REFUND: Filter<OrderDocument> = { owedAmount: { $gt: 0 }, $expr: HAS_REST }
 /**
- * The status can still be paid when the goods are back in the stock, or when the whole amount went back, is on its way, is owed or was
- * taken by the bank, each of them for a part or for all. Such an order must not be shipped. `isToBeShipped` is the same rule for an order that
- * is loaded: change both together.
+ * A customer withdrew, no admin closed it, and money of the order is left. A refund on its way counts as gone, so the order is found again when
+ * that one fails. `hasWithdrawalToPayBack` is the same rule for an order that is loaded: change both together.
  */
-export const HAS_TO_BE_SHIPPED: Filter<OrderDocument> = { status: 'paid', isRestocked: false, $expr: KEEPS_MONEY }
-export const isToBeShipped = (order: OrderDocument): boolean => order.status === 'paid' && !order.isRestocked && keepsMoney(order)
+export const HAS_WITHDRAWAL_TO_PAY_BACK: Filter<OrderDocument> = { 'withdrawals.isOpen': true, $expr: HAS_REST }
+export const openWithdrawalOf = ({ withdrawals = [] }: OrderDocument): OrderWithdrawal | undefined => withdrawals.find(({ isOpen }) => isOpen)
+export const hasWithdrawalToPayBack = (order: OrderDocument): boolean => openWithdrawalOf(order) !== undefined && restOf(order) > 0
+/**
+ * The status can still be paid when the goods are back in the stock, or when the whole amount went back, is on its way, is owed or was
+ * taken by the bank, each of them for a part or for all. Such an order must not be shipped, nor one whose customer withdrew, until an admin has
+ * decided. `isToBeShipped` is the same rule for an order that is loaded: change both together.
+ */
+export const HAS_TO_BE_SHIPPED: Filter<OrderDocument> = {
+  status: 'paid', isRestocked: false, 'withdrawals.isOpen': { $ne: true }, $expr: KEEPS_MONEY,
+}
+export const isToBeShipped = (order: OrderDocument): boolean =>
+  order.status === 'paid' && !order.isRestocked && !openWithdrawalOf(order) && keepsMoney(order)
 
 /** Loads orders and changes them. Every change of an order after it was made goes through `change`. */
 export class OrderStore {

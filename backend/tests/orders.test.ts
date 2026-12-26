@@ -365,6 +365,30 @@ describe('the way of the parcel', () => {
     expect((await ship()).status).toBe(200)
   })
 
+  it('waits while a customer withdraws, and goes on when an admin closes the request', async () => {
+    await using other = await TestShop.open()
+    const [admin, customer] = [await other.admin(), await other.customer()]
+    const { order, intentId } = await other.placeOrder(customer, [{ productId: (await other.product()).id, quantity: 1 }])
+    await other.pay(intentId)
+    const params = { id: order.id }
+    const toShip = async () => ({
+      count: (await admin.call(api.admin.overview, {})).data.toShipCount,
+      ids: (await admin.call(api.admin.orders, { query: { toShip: 'true' } })).data.items.map(({ id }) => id),
+      customerSees: (await customer.call(api.orders.get, { params })).data.isToBeShipped,
+    })
+    const ship = () => admin.call(api.admin.shipOrder, { params, body: { carrier: 'GLS' } })
+    const { data } = await customer.call(api.orders.withdraw, { params, body: { productIds: null } })
+    expect(data).toMatchObject({ status: 'paid', isToBeShipped: false })
+    expect(await toShip()).toEqual({ count: 0, ids: [], customerSees: false })
+    expect((await ship()).error).toMatchObject({
+      code: 'order.wrong_status', message: 'The customer withdrew from this order. Pay it back or close the request first.',
+    })
+
+    await admin.call(api.admin.closeWithdrawal, { params, body: { statedAt: data.withdrawal?.statedAt ?? '' } })
+    expect(await toShip()).toEqual({ count: 1, ids: [order.id], customerSees: true })
+    expect((await ship()).data.status).toBe('shipped')
+  })
+
   it('and the loss of the money at the same moment leave one of two results: never shipped after the loss', async () => {
     const admin = await shop.admin()
     for (let i = 0; i < 5; i++) {
