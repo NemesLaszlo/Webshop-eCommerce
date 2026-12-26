@@ -1,8 +1,8 @@
-import type { CancelReason } from '@webshop/shared'
+import type { CancelReason, PaidWithDTO } from '@webshop/shared'
 import Stripe from 'stripe'
 import type { Config } from '../config.ts'
 import type { OrderDocument } from '../database/documents.ts'
-import { Errors } from '../errors.ts'
+import { AppError, Errors } from '../errors.ts'
 
 /** Sent along with a cancel, so that Stripe's report of it, which can be faster than our own write, tells why. */
 const STRIPE_REASONS = { customer: 'requested_by_customer', expired: 'abandoned', newCheckout: 'duplicate' } as const
@@ -10,6 +10,20 @@ const STRIPE_REASONS = { customer: 'requested_by_customer', expired: 'abandoned'
 /** Null for a payment that was cancelled without one of our reasons, for example by Stripe itself. */
 export const cancelReasonOf = (intent: Stripe.PaymentIntent): CancelReason | null =>
   (Object.keys(STRIPE_REASONS) as (keyof typeof STRIPE_REASONS)[]).find((reason) => STRIPE_REASONS[reason] === intent.cancellation_reason) ?? null
+
+/** Null when Stripe does not say it. Only for cards it is certain that there are a brand and last digits, so all others have just their type. */
+export const paidWithOf = ({ payment_method_details: details }: Stripe.Charge): PaidWithDTO | null =>
+  details && { type: details.type, brand: details.card?.brand ?? null, last4: details.card?.last4 ?? null }
+
+/** Stripe refers to another object by its id, or holds the whole object when that was asked for. */
+export const idOf = (reference: string | { id: string } | null | undefined): string | null =>
+  typeof reference === 'string' ? reference : reference?.id ?? null
+
+/** Whether a call failed because the restricted key of the shop may not do this. Trying again does not help until somebody changes the key. */
+export const isMissingRight = (error: unknown): boolean => error instanceof AppError && error.cause instanceof Stripe.errors.StripePermissionError
+
+/** For what is only shown, and decides nothing about money. After a payment, or for a page, nobody waits a minute for it. */
+const DETAIL_OPTIONS: Stripe.RequestOptions = { timeout: 5_000, maxNetworkRetries: 1 }
 
 /** Stripe said no, for a reason that does not go away by trying again. */
 export class StripeRefusal extends Error {
@@ -80,6 +94,11 @@ export class StripeGateway {
     return this.find(() => this.stripe.paymentIntents.retrieve(id))
   }
 
+  /** Like `getIntent`, but gives up sooner. Only for a page that shows the payment. */
+  getIntentToShow(id: string): Promise<Stripe.PaymentIntent | null> {
+    return this.find(() => this.stripe.paymentIntents.retrieve(id, {}, DETAIL_OPTIONS))
+  }
+
   /**
    * Returns the payment as it is afterwards. When the customer has paid already, it stays paid. A direct debit that the bank is working
    * on is no obstacle for Stripe: it is cancelled as well, for as long as the bank allows it. So look at the payment before.
@@ -120,6 +139,19 @@ export class StripeGateway {
     return this.find(() => this.stripe.disputes.retrieve(id))
   }
 
+  /**
+   * One try to pay, by the id in `latest_charge` of a payment. It is a request of its own, so that a key without the right to read
+   * charges can still read payments. Every failure is `payment.unavailable`; `isMissingRight` tells whether the right was the reason.
+   */
+  getCharge(id: string): Promise<Stripe.Charge> {
+    return this.readNamed(id, () => this.stripe.charges.retrieve(id, {}, DETAIL_OPTIONS))
+  }
+
+  /** What a charge did to the balance of the Stripe account, with the fee. It needs one more right, and fails like `getCharge`. */
+  getBalanceTransaction(id: string): Promise<Stripe.BalanceTransaction> {
+    return this.readNamed(id, () => this.stripe.balanceTransactions.retrieve(id, {}, DETAIL_OPTIONS))
+  }
+
   /** Reads an event of the webhook. Null when the signature is wrong or too old, so when it is not from Stripe. */
   readEvent(body: Buffer, signature: string): Stripe.Event | null {
     try {
@@ -138,6 +170,13 @@ export class StripeGateway {
       if (error.code === 'resource_missing') return null
       throw Errors.paymentUnavailable(error)
     }
+  }
+
+  /** For an id that Stripe has just named itself. So "not there" is no case that a caller could handle, but a fault like no answer. */
+  private async readNamed<T>(id: string, request: () => Promise<T>): Promise<T> {
+    const found = await this.find(request)
+    if (!found) throw Errors.paymentUnavailable(`Stripe named ${id}, but does not know it`)
+    return found
   }
 
   private async call<T>(request: () => Promise<T>): Promise<T> {

@@ -1,4 +1,4 @@
-import type { AddressDTO, CancelReason, Currency, OrderEventType, OrderStatus, RefundStatus, TotalsDTO, UserRole } from '@webshop/shared'
+import type { AddressDTO, CancelReason, Currency, OrderEventType, OrderStatus, PaidWithDTO, RefundStatus, TotalsDTO, UserRole } from '@webshop/shared'
 import type { ObjectId } from 'mongodb'
 
 /** What is stored. Fields that can be empty are null and not missing, so that a query for them finds every document. */
@@ -121,6 +121,8 @@ export interface OrderDocument {
   isPaymentProcessing: boolean
   paymentError: string | null
   paidAt: Date | null
+  /** Saved together with "paid". Null when Stripe did not tell it at that moment; nobody asks again. */
+  paidWith: PaidWithDTO | null
   shipment: { carrier: string; trackingNumber: string; shippedAt: Date } | null
   deliveredAt: Date | null
   cancelledAt: Date | null

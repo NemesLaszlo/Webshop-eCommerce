@@ -13,9 +13,13 @@ export const CURRENCY_DECIMALS = {
 export type Currency = keyof typeof CURRENCY_DECIMALS
 export const CURRENCIES = Object.keys(CURRENCY_DECIMALS) as [Currency, ...Currency[]]
 
-/** 12999 and 'eur' become "€129.99". */
-export function formatMoney(amount: number, currency: Currency, locale = 'en-US'): string {
-  const decimals = CURRENCY_DECIMALS[currency]
+const isCurrency = (currency: string): currency is Currency => Object.hasOwn(CURRENCY_DECIMALS, currency)
+
+/** 12999 and 'eur' become "€129.99". It takes every currency, because the fee of Stripe can be in one that the shop cannot sell in. */
+export function formatMoney(amount: number, currency: string, locale = 'en-US'): string {
+  const decimals = isCurrency(currency)
+    ? CURRENCY_DECIMALS[currency]
+    : new Intl.NumberFormat(locale, { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2
   return new Intl.NumberFormat(locale, {
     style: 'currency', currency, minimumFractionDigits: decimals, maximumFractionDigits: decimals,
   }).format(amount / 10 ** decimals)

@@ -33,6 +33,8 @@ export const toOrderDTO = (order: OrderDocument): OrderDTO => ({
   isPaymentProcessing: order.isPaymentProcessing,
   paymentError: order.paymentError,
   paidAt: toText(order.paidAt),
+  // Missing in an order that the version before made after the migration, while both ran.
+  paidWith: order.paidWith ?? null,
   isToBeShipped: isToBeShipped(order),
   shipment: order.shipment && { ...order.shipment, shippedAt: order.shipment.shippedAt.toISOString() },
   deliveredAt: toText(order.deliveredAt),

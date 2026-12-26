@@ -6,6 +6,7 @@ import { PageHeading, Section } from '../ui/page.tsx'
 import { Address } from '../ui/shopParts.tsx'
 import { StatusBadge } from '../ui/toned.tsx'
 import { AdminOrderLines } from './AdminOrderLines.tsx'
+import { DetailRow } from './DetailRow.tsx'
 import { OrderActions } from './OrderActions.tsx'
 import { OrderHistory } from './OrderHistory.tsx'
 import { OrderPayment } from './OrderPayment.tsx'
@@ -61,9 +62,7 @@ function Dates({ order }: { order: AdminOrderDTO }) {
   ] as const
   return (
     <dl className="space-y-1.5 text-sm">
-      {dates.map(([name, value]) => value && (
-        <div key={name} className="flex flex-wrap justify-between gap-x-4"><dt className="text-muted">{name}</dt><dd className="[overflow-wrap:anywhere]">{value}</dd></div>
-      ))}
+      {dates.map(([name, value]) => value && <DetailRow key={name} name={name}>{value}</DetailRow>)}
     </dl>
   )
 }

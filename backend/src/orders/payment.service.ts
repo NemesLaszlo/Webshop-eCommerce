@@ -1,4 +1,4 @@
-import type { CancelReason, PaymentDTO } from '@webshop/shared'
+import type { CancelReason, PaidWithDTO, PaymentDTO } from '@webshop/shared'
 import { ObjectId } from 'mongodb'
 import type Stripe from 'stripe'
 import type { Database } from '../database/database.ts'
@@ -10,7 +10,7 @@ import type { MailTemplates } from '../mail/templates.ts'
 import type { RateLimiter } from '../shop/rateLimiter.ts'
 import { addEvent, type OrderStore } from './order.store.ts'
 import type { RefundService } from './refund.service.ts'
-import { cancelReasonOf, type StripeGateway } from './stripe.gateway.ts'
+import { cancelReasonOf, idOf, paidWithOf, type StripeGateway } from './stripe.gateway.ts'
 
 /** A direct debit can take days. The goods stay reserved, and the job looks again after this time. */
 const PROCESSING_RECHECK = 60 * 60_000
@@ -235,6 +235,8 @@ export class PaymentService {
       await this.closeUnpaid(id, cancelReasonOf(intent) ?? (isOver(order) ? 'expired' : 'shop'))
       return
     }
+    // Before the transaction, which must not wait for Stripe. Only an order that still waits can become paid, so a repeated report does not ask again.
+    const paidWith = intent.status === 'succeeded' && order.status === 'pendingPayment' ? await this.readPaidWith(id, intent) : null
     const changed = await this.store.change(id, async (current, session) => {
       if (current.status !== 'pendingPayment') return false
       if (intent.status === 'succeeded') {
@@ -244,6 +246,7 @@ export class PaymentService {
         }
         current.status = 'paid'
         current.paidAt = new Date()
+        current.paidWith = paidWith
         current.reservedUntil = null
         current.isPaymentProcessing = false
         current.paymentError = null
@@ -271,12 +274,24 @@ export class PaymentService {
     }
   }
 
+  /** Only for the page of the order. So whatever goes wrong here, such as a key that may not read it, never stops the order from becoming paid. */
+  private async readPaidWith(orderId: ObjectId, intent: Stripe.PaymentIntent): Promise<PaidWithDTO | null> {
+    const chargeId = idOf(intent.latest_charge)
+    if (!chargeId) return null
+    try {
+      return paidWithOf(await this.gateway.getCharge(chargeId))
+    } catch (error) {
+      this.log.warn({ err: error, orderId, intentId: intent.id }, 'How an order was paid could not be read. It becomes paid without it')
+      return null
+    }
+  }
+
   private async applyDispute(disputeId: string): Promise<void> {
     const dispute = await this.gateway.getDispute(disputeId)
     // As with a payment: the secret of the webhook and the key are from different accounts.
     if (!dispute) throw Errors.paymentUnavailable(`Stripe reported the dispute ${disputeId}, but does not know it`)
     const isOpen = !CLOSED_DISPUTES.includes(dispute.status)
-    const intentId = typeof dispute.payment_intent === 'string' ? dispute.payment_intent : dispute.payment_intent?.id
+    const intentId = idOf(dispute.payment_intent)
     const order = intentId ? await this.database.orders.findOne({ paymentIntentId: intentId }) : null
     if (!order) return
     await this.store.change(order._id, (current) => {

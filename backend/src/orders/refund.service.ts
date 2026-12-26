@@ -8,7 +8,7 @@ import type { Logger } from '../log.ts'
 import type { MailService } from '../mail/mail.service.ts'
 import type { MailTemplates } from '../mail/templates.ts'
 import { addEvent, type OrderStore } from './order.store.ts'
-import { StripeRefusal, type StripeGateway } from './stripe.gateway.ts'
+import { idOf, StripeRefusal, type StripeGateway } from './stripe.gateway.ts'
 
 /**
  * Pays money back. A refund is written down first and sent to Stripe afterwards, with its own id as the idempotency key. Whatever
@@ -64,7 +64,7 @@ export class RefundService {
     const refund = await this.gateway.getRefund(stripeRefundId)
     // As with a payment: the secret of the webhook and the key are from different accounts.
     if (!refund) throw Errors.paymentUnavailable(`Stripe reported the refund ${stripeRefundId}, but does not know it`)
-    const intentId = typeof refund.payment_intent === 'string' ? refund.payment_intent : refund.payment_intent?.id
+    const intentId = idOf(refund.payment_intent)
     const order = intentId ? await this.database.orders.findOne({ paymentIntentId: intentId }) : null
     if (!order) return
     await this.apply(order._id, refund.metadata?.refundId ?? refund.id, refund)

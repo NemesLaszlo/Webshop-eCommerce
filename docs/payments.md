@@ -15,9 +15,51 @@ look.
 
 So it makes no difference when a webhook is lost, late, repeated or in the wrong order.
 
+## Who does what
+
+| | Stripe | The shop |
+|---|---|---|
+| Card number and security code | gets them directly from the browser, in a form that is a page of Stripe inside of the shop's page | never sees them. Of the card, it keeps only the brand and the last four digits |
+| Approval by the bank (3-D Secure), wallets, checks for fraud | does all of it | waits for the result |
+| Which ways to pay are offered | decides by your settings in the Dashboard, the currency and the country | shows what Stripe offers |
+| The amount | takes what the server says | calculates it on the server; what the browser sends is only compared |
+| Whether an order is paid | knows it | asks |
+| Stock, order, emails | knows nothing about them | does all of it |
+
+**What Stripe gets:** from the server the amount, the currency, the name of the shop, the number and the id of the order, and the name and address for shipping, which
+help to detect fraud. From the browser, when the customer pays, what is in the payment form; the shop fills in the name, the address and the email address there.
+The form sends the email address only for ways to pay that need it. Stripe does not get the products. Mention this in your privacy policy.
+
+**What the shop keeps:** the id of the payment, how it was paid, such as "Visa" and the last four digits, why the last try failed, and the refunds with their amount, state and
+reason. Everything else that admins see of a payment is read from Stripe when they open the order.
+
 ## States of an order
 
 ![Waiting for payment, paid, shipped, delivered, canceled and refunded, with what leads from one to the next](diagrams/order-states.png)
+
+What Stripe says about a payment, and what it means for the order:
+
+| At Stripe | The order |
+|---|---|
+| `requires_payment_method`, `requires_action`, `requires_confirmation` | waits for the customer. A declined card is here too, with its reason |
+| `processing` | waits for the bank, for days if need be. The goods stay reserved |
+| `succeeded` | is paid. If it was canceled before, the money goes back |
+| `canceled` | is canceled, and the goods go back into the stock |
+
+## The payment on the admin page
+
+Whoever opens an order as an admin sees its payment as Stripe has it at that moment:
+
+- **Status and payment method**, also for a try that was declined.
+- **Charged and refunded**, in the currency of the order.
+- **Stripe fee and net.** Net is what is left after the refunds and the fee. Stripe writes the fee down some time after the payment, so it can be
+  missing at first. It is in the currency of your Stripe account. When that is another one than the shop's, or the payment is disputed, the net amount
+  is not shown, because the shop cannot know it. What a payment costs is on the [price list of Stripe](https://stripe.com/pricing); the fee usually
+  does not come back with a refund.
+- **Risk**, as Stripe rates it: normal, elevated or highest. Look at the order again before you ship one that is not normal.
+- **Receipt**, a page of Stripe that you can send to a customer.
+
+None of this decides anything in the shop. When Stripe does not answer, or the key may not read a part, the page says so and the rest works.
 
 ## When something goes wrong
 
@@ -46,8 +88,17 @@ You need three values in `.env`:
   (`sk_test_`, `pk_test_`) until you open the shop. The server refuses to start when one key is live and the other one is not.
 - `STRIPE_WEBHOOK_SECRET`, which belongs to the webhook.
 
-A restricted key (`rk_`) works too. It has to be allowed to write payment intents and refunds, and to read disputes. When a right is missing,
-the log has an error with `does not have access`, and the report of a dispute does not reach the overview.
+A restricted key (`rk_`) is safer than the secret key, because it can only do what the shop needs. Its rights:
+
+| Right | Level | Without it |
+|---|---|---|
+| Payment Intents | write | nobody can pay |
+| Charges and Refunds | write | no refunds, and orders do not show how they were paid |
+| Disputes | read | a dispute does not reach the overview |
+| Balance | read | admins do not see the Stripe fee |
+
+When a right is missing, the log has a line with the answer of Stripe, which names the key and says that it lacks access or permissions. For what is only shown, it is
+`How an order was paid could not be read` or `A part of a payment could not be read`. An order becomes paid all the same, as long as the first right is there.
 
 Finish open payments and refunds before you change to the keys of another account, because the new keys do not see them. An order that
 waits for such a payment is canceled, and such a refund is shown as failed. Look in the old account whether the money went back before you
@@ -72,8 +123,27 @@ comes back. Refunds and disputes that are made in the Dashboard do not arrive.
 
 ### The webhook online
 
-Add an [endpoint](https://dashboard.stripe.com/webhooks) with the address `https://<your shop>/api/webhooks/stripe` and the nine events
-above. Its signing secret goes into `STRIPE_WEBHOOK_SECRET`.
+Add an [endpoint](https://dashboard.stripe.com/webhooks) with the address `https://<your shop>/api/webhooks/stripe` and these nine events. Its
+signing secret goes into `STRIPE_WEBHOOK_SECRET`.
+
+| Event | What the shop does |
+|---|---|
+| `payment_intent.succeeded`, `.processing`, `.payment_failed`, `.canceled` | reads the payment from Stripe and brings the order to the same state |
+| `refund.created`, `.updated`, `.failed` | reads the refund. One that was made in the Dashboard is added to its order |
+| `charge.dispute.created`, `.closed` | reads the dispute, and marks the order or removes the mark |
+
+An event without a valid signature is refused. When the shop cannot handle one, it answers with an error, and Stripe sends it again for up to three days.
+Payments of other systems in the same Stripe account are ignored.
+
+### Before you take real money
+
+1. Activate your account at Stripe, and choose the ways to pay for live mode. They are separate from those of the test mode.
+2. Put the live keys into `.env`, both of them. The server refuses to start with one of each.
+3. Add the webhook in live mode, with a secret of its own. With a live key, the server refuses a secret that is too short to be a real one.
+4. Open the shop only with HTTPS, and with `PUBLIC_URL` set to its real address. The form of Stripe and the way back from a bank need it.
+5. Set the name that customers see on their bank statement, in the Stripe Dashboard. A name that they do not know is a common reason for disputes.
+6. Buy something with a real card, pay it back as an admin, and look for both in the Dashboard.
+7. Decide who answers disputes. There is a deadline, and the shop shows them only on the overview.
 
 ### Test cards
 

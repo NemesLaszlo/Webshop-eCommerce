@@ -31,6 +31,8 @@ export type OrderEventType = (typeof ORDER_EVENT_TYPES)[number]
 
 export const MAX_CART_LINES = 50
 export const MAX_QUANTITY = 99
+/** How long the goods are held for somebody who has not paid. */
+export const RESERVATION_MINUTES = 30
 
 export const cartItemDTO = z.object({ productId: idSchema, quantity: z.int().min(1).max(MAX_QUANTITY) }).meta({ id: 'CartItemDTO' })
 export type CartItemDTO = z.infer<typeof cartItemDTO>
@@ -96,6 +98,16 @@ export type OrderLineDTO = z.infer<typeof orderLineDTO>
 export const shipmentDTO = z.object({ carrier: z.string(), trackingNumber: z.string(), shippedAt: dateSchema }).meta({ id: 'ShipmentDTO' })
 export type ShipmentDTO = z.infer<typeof shipmentDTO>
 
+/** How somebody paid. No more of a card than this is stored or shown. */
+export const paidWithDTO = z.object({
+  /** Stripe's word for it, such as `card`, `sepa_debit` or `klarna`. New ones can appear at any time, because they are switched on in the Dashboard. */
+  type: z.string(),
+  /** Stripe's word for it, such as `visa`. Null for everything but cards, and so is `last4`. */
+  brand: z.string().nullable(),
+  last4: z.string().nullable(),
+}).meta({ id: 'PaidWithDTO' })
+export type PaidWithDTO = z.infer<typeof paidWithDTO>
+
 export const orderSummaryDTO = z.object({
   id: idSchema,
   number: z.string(),
@@ -119,6 +131,8 @@ export const orderDTO = orderSummaryDTO.omit({ total: true }).extend({
   /** Why the last try to pay did not work. */
   paymentError: z.string().nullable(),
   paidAt: dateSchema.nullable(),
+  /** Null until it is paid, and also afterwards when Stripe did not tell. So never take it for the sign that an order is paid. */
+  paidWith: paidWithDTO.nullable(),
   /** A paid order waits for its parcel. False for a paid order means that its goods or all of its money went back, so none will be sent. */
   isToBeShipped: z.boolean(),
   shipment: shipmentDTO.nullable(),
@@ -176,6 +190,50 @@ export const adminOrderDTO = orderDTO.extend({
   events: z.array(orderEventDTO),
 }).meta({ id: 'AdminOrderDTO' })
 export type AdminOrderDTO = z.infer<typeof adminOrderDTO>
+
+/**
+ * `none`: nobody has opened the payment form yet, or the order is from the demo data. `unknown`: Stripe does not know the payment, as
+ * after the keys changed to those of another account. `open`: it waits for the customer, also after a declined card.
+ */
+export const PAYMENT_STATES = ['none', 'unknown', 'open', 'processing', 'succeeded', 'cancelled'] as const
+export type PaymentState = (typeof PAYMENT_STATES)[number]
+
+/** How likely Stripe thinks a fraud is. */
+export const RISK_LEVELS = ['normal', 'elevated', 'highest'] as const
+export type RiskLevel = (typeof RISK_LEVELS)[number]
+
+/** The payment as Stripe has it now. Amounts are in the currency of the order, except for the fee. */
+export const adminPaymentDTO = z.object({
+  state: z.enum(PAYMENT_STATES),
+  /** The last try to pay, also one that failed. Null when nobody has tried, or when `notRead` says that it could not be read. */
+  charge: z.object({
+    paidWith: paidWithDTO.nullable(),
+    /** Zero until the money is there. */
+    charged: sum,
+    refunded: sum,
+    /** Null when Stripe did not rate it, as with everything but cards. */
+    risk: z.enum(RISK_LEVELS).nullable(),
+    /** The page of Stripe with the receipt. */
+    receiptUrl: z.string().nullable(),
+  }).nullable(),
+  /**
+   * What Stripe keeps, in the currency of the Stripe account. That can be one that the shop cannot sell in; `formatMoney` takes it. Null
+   * without a payment that succeeded, up to an hour after it, or when `notRead` says that it could not be read.
+   */
+  fee: z.object({ amount: sum, currency: z.string() }).nullable(),
+  /**
+   * Charged, minus refunds and the fee. Below zero when everything was paid back, because Stripe keeps its fee. Null when it cannot be
+   * told: without the fee, when that is in another currency, or after a dispute, which takes money that is not in these numbers.
+   */
+  left: z.int().nullable(),
+  /** The part that is missing, although Stripe may have it. Without the charge there is no fee either. */
+  notRead: z.object({
+    part: z.enum(['charge', 'fee']),
+    /** `notAllowed`: the key of the shop lacks the right, which stays so until somebody changes the key. `noAnswer`: try again later. */
+    reason: z.enum(['notAllowed', 'noAnswer']),
+  }).nullable(),
+}).meta({ id: 'AdminPaymentDTO' })
+export type AdminPaymentDTO = z.infer<typeof adminPaymentDTO>
 
 export const adminOrderSummaryDTO = orderSummaryDTO.extend({ customerName: z.string(), customerEmail: z.string(), isDisputed: z.boolean() }).meta({ id: 'AdminOrderSummaryDTO' })
 export type AdminOrderSummaryDTO = z.infer<typeof adminOrderSummaryDTO>

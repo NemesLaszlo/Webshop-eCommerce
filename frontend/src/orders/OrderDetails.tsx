@@ -1,5 +1,6 @@
 import type { OrderDTO } from '@webshop/shared'
 import { MapPin, ShoppingBag } from 'lucide-react'
+import { paidWithText } from '../lib/paidWith.ts'
 import { PageHeading, Section } from '../ui/page.tsx'
 import { Address, Totals } from '../ui/shopParts.tsx'
 import { StatusBadge } from '../ui/toned.tsx'
@@ -26,6 +27,9 @@ export function OrderDetails({ order }: { order: OrderDTO }) {
           <OrderLines lines={order.lines} currency={order.currency} />
           <div className="mt-4 border-t border-line pt-4">
             <Totals totals={order.totals} taxPercent={order.taxPercent} refunded={order.moneyBack.paid} currency={order.currency} />
+            {order.paidWith && (
+              <dl className="mt-1.5 flex flex-wrap justify-between gap-x-4 text-sm"><dt>Paid with</dt><dd className="[overflow-wrap:anywhere]">{paidWithText(order.paidWith)}</dd></dl>
+            )}
           </div>
         </Section>
       </div>

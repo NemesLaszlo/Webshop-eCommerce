@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import {
-  calculateTotals, MAX_AMOUNT, type AdminOrderSummaryDTO, type CartItemDTO, type CreateOrderDTO, type OrderSummaryDTO, type PageDTO, type QueryAdminOrdersDTO,
-  type QueryOrdersDTO, type QuoteDTO, type ShipOrderDTO,
+  calculateTotals, MAX_AMOUNT, RESERVATION_MINUTES, type AdminOrderSummaryDTO, type CartItemDTO, type CreateOrderDTO, type OrderSummaryDTO, type PageDTO,
+  type QueryAdminOrdersDTO, type QueryOrdersDTO, type QuoteDTO, type ShipOrderDTO,
 } from '@webshop/shared'
 import { ObjectId, type ClientSession, type Filter } from 'mongodb'
 import type { SignedInUser } from '../accounts/session.service.ts'
@@ -20,8 +20,6 @@ import { toAdminOrderSummaryDTO, toOrderSummaryDTO } from './order.mapper.ts'
 import { addEvent, HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_TO_BE_SHIPPED, isToBeShipped, type OrderStore } from './order.store.ts'
 import type { PaymentService } from './payment.service.ts'
 
-/** How long the goods are held for somebody who has not paid. */
-const RESERVATION = 30 * 60_000
 const FIRST_NUMBER = 100_000
 const MAX_UNPAID = 10
 const UNPAID_WINDOW = 24 * 60 * 60_000
@@ -195,11 +193,12 @@ export class OrderService {
       currency: shop.currency,
       totals,
       taxPercent: shop.taxPercent,
-      reservedUntil: new Date(now.getTime() + RESERVATION),
+      reservedUntil: new Date(now.getTime() + RESERVATION_MINUTES * 60_000),
       paymentIntentId: null,
       isPaymentProcessing: false,
       paymentError: null,
       paidAt: null,
+      paidWith: null,
       shipment: null,
       deliveredAt: null,
       cancelledAt: null,
