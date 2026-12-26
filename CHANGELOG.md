@@ -33,6 +33,8 @@ The shop is new. It shares its name and its idea with the version of 2021, but n
   [Updating](docs/deployment.md#updating).
 - Settings for how long sessions, links and reservations last, for the limits against guessing, for the size and number of pictures, and for when a product is
   running out. Without them, all stays as it was. When settings are wrong, the start names all of them at once. See [Settings](docs/deployment.md#settings).
+- When a new connection to the database gets no answer, a request waits 5 seconds for it and no longer 30, then the shop tries again. The log
+  gets the warning "A new connection to the database failed".
 - Emails about orders, payments, parcels and refunds.
 - Docker image and Compose file, health checks, migrations, tests with a real database.
 

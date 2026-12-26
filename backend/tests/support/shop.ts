@@ -92,7 +92,7 @@ export class TestShop {
     })
     const log = createLog(config)
     const files = await openFileStore(config.storage)
-    const database = await Database.connect(config.mongoUri)
+    const database = await Database.connect(config.mongoUri, log)
     await migrate(database, files, log)
     const services = createServices({ database, files, config, log })
     const server = createServer(createApp({ database, config, services, log }))
