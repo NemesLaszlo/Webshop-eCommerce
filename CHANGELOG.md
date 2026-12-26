@@ -33,6 +33,10 @@ The shop is new. It shares its name and its idea with the version of 2021, but n
   [Updating](docs/deployment.md#updating).
 - Settings for how long sessions, links and reservations last, for the limits against guessing, for the size and number of pictures, and for when a product is
   running out. Without them, all stays as it was. When settings are wrong, the start names all of them at once. See [Settings](docs/deployment.md#settings).
+- When a customer wins a dispute, the money counts as gone: it is no revenue, cannot be refunded a second time, and an order that lost all of it is not shipped. The
+  order says until when a dispute has to be answered. When a refund fails, an admin can record that the money went back another way, and the customer gets an email. If you
+  already run the shop: add three events to the webhook in the Stripe Dashboard, `charge.dispute.updated`, `charge.dispute.funds_withdrawn` and
+  `charge.dispute.funds_reinstated`. A dispute that was lost before this update is not counted by itself. See [Disputes](docs/payments.md#disputes).
 - Emails about orders, payments, parcels and refunds.
 - Docker image and Compose file, health checks, migrations, tests with a real database.
 

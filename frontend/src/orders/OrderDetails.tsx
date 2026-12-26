@@ -26,7 +26,7 @@ export function OrderDetails({ order }: { order: OrderDTO }) {
         <Section title="Items" icon={ShoppingBag}>
           <OrderLines lines={order.lines} currency={order.currency} />
           <div className="mt-4 border-t border-line pt-4">
-            <Totals totals={order.totals} taxPercent={order.taxPercent} refunded={order.moneyBack.paid} currency={order.currency} />
+            <Totals totals={order.totals} taxPercent={order.taxPercent} moneyBack={order.moneyBack} currency={order.currency} />
             {order.paidWith && (
               <dl className="mt-1.5 flex flex-wrap justify-between gap-x-4 text-sm"><dt>Paid with</dt><dd className="[overflow-wrap:anywhere]">{paidWithText(order.paidWith)}</dd></dl>
             )}

@@ -28,5 +28,7 @@ describe('the steps of an order', () => {
     const moneyBack = { ...order.moneyBack, paid: 3_490 }
     expect(read({ ...paid, status: 'refunded', moneyBack })).toEqual([`Ordered ${at(1)}`, `Paid ${at(2)}`, 'Refunded €34.90'])
     expect(read({ ...shipped, status: 'refunded', moneyBack })).toEqual([`Ordered ${at(1)}`, `Paid ${at(2)}`, `Shipped ${at(3)}`, 'Refunded €34.90'])
+    // The bank took all of it, and the shop paid nothing back itself.
+    expect(read({ ...paid, status: 'refunded', moneyBack: { ...order.moneyBack, reversed: 3_490 } })).toEqual([`Ordered ${at(1)}`, `Paid ${at(2)}`, 'Refunded €34.90'])
   })
 })

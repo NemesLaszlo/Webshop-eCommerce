@@ -25,8 +25,8 @@ export function ButtonLink({ look = 'plain', className = '', ...props }: LinkPro
 export const TextLink = ({ className = '', ...props }: LinkProps) => <Link {...props} className={`${LINK} ${className}`} />
 
 /** To a page of somebody else, in a new tab. */
-export const OutsideLink = ({ href, children }: { href: string; children: ReactNode }) => (
-  <a href={href} target="_blank" rel="noreferrer" className={`${LINK} [overflow-wrap:anywhere]`}>
+export const OutsideLink = ({ href, className = '', children }: { href: string; className?: string | undefined; children: ReactNode }) => (
+  <a href={href} target="_blank" rel="noreferrer" className={`${LINK} [overflow-wrap:anywhere] ${className}`}>
     {children}<ExternalLink size={14} aria-hidden className="ml-1 inline align-[-0.125em]" /><span className="sr-only">, opens a new tab</span>
   </a>
 )
