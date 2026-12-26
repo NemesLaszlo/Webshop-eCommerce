@@ -12,14 +12,15 @@ queue, and Redis only if you want its cache to be shared. Several processes can 
 ```ts
 cancel: defineEndpoint({
   method: 'post', path: '/api/orders/:id/cancel', access: 'customer', summary: 'Cancels an order that is not paid',
-  params: idParams, response: orderDTO, errors: ['order.not_found', 'order.wrong_status', 'payment.in_progress', 'payment.unavailable'],
+  params: idParams, response: orderDTO,
+  errors: ['order.not_found', 'order.wrong_status', 'payment.in_progress', 'payment.unavailable', 'generic.too_many_requests'],
 }),
 ```
 
 - The server refuses requests that do not match, checks the access before anything else, and checks its own answers. A field that is not
   described there, such as a password hash, never leaves the server.
 - The web client gets its types from it: `call(api.orders.cancel, { params: { id } })`. The forms use the same rules.
-- `/api/openapi.json` is written from it, for other clients.
+- `/api/openapi.json` is written from it, for other clients. Pictures (`/api/images`) and the webhook (`/api/webhooks/stripe`) are not JSON and not in it.
 
 ## Where to start
 
@@ -37,10 +38,12 @@ cancel: defineEndpoint({
 | Shipping cost and tax | `shared/src/money.ts` |
 | A collection or an index | a new migration in `backend/src/database/migrations.ts` |
 | An email | `backend/src/mail/templates.ts` |
+| When the shop writes to whoever looks after it | `backend/src/mail/alert.service.ts`, see [Payments](payments.md#emails-when-something-is-wrong) |
 | The pages that admins write, such as the terms | `shared/src/pages.ts`, `backend/src/shop/policy.service.ts`, `frontend/src/lib/policyText.ts` |
 | Where files are kept | `backend/src/storage/` |
 | What the catalog remembers, and what clears it | `backend/src/catalog/catalogCache.ts`, and `backend/src/cache/` for where |
 | A setting | the file of its topic in `backend/src/settings/`, `.env.example` and [Settings](deployment.md#settings) |
+| A command | `backend/src/cli.ts` |
 | A page | `frontend/src/routes.tsx` |
 | A control or a color | `frontend/src/ui/`, `frontend/src/index.css` |
 
@@ -112,8 +115,12 @@ There is one exception. Some years after the order, `OldOrderService` removes th
 once, by the index on `createdAt`, and changes each one in a transaction of its own that looks at the order again. So a refund that starts at the same moment wins,
 and a run that was stopped leaves the rest to the next one. `personalDataRemovedAt` says when it happened.
 
-`stripeStatus` has one document for live keys and one for test keys, so a shop that ran on test keys for a while goes on where its live
-keys stopped. Each says when the webhook took an event the last time, when it refused one, and since when and until when the events of Stripe were looked at. The events themselves are not kept, because every one is only a reason to ask Stripe.
+`isLive` on an order says whether its payment was real money (`true`), a test (`false`), or that the shop does not know it yet (`null`). What that changes is in
+[Test orders](payments.md#test-orders).
+
+`stripeStatus` has one document for live keys and one for test keys, so a shop that ran on test keys for a while goes on where its live keys stopped. Each says when the webhook
+took an event the last time, when it refused one, since when and until when the events of Stripe were looked at, and when the last email about a problem with them was written.
+The events themselves are not kept, because every one is only a reason to ask Stripe.
 
 Migrations run when the server starts. Each one runs once, and other servers wait for it.
 
@@ -122,7 +129,7 @@ Migrations run when the server starts. Each one runs once, and other servers wai
 An account belongs to an address whose owner opened a link. `EmailLinkService` sends the links, and `emailLinks` holds the hash of the token, the
 address, the account that wants to have it, or null for a new customer, and the end after `EMAIL_LINK_LIFETIME`.
 
-![Making an account in three steps: enter the email address, open the link in the email, choose a name and a password. An address that has an account gets an email that says so, and a blocked one gets none, but the page says the same in all cases. After opening the link in the same browser, the customer goes on to the cart. After opening it on another device, they sign in where they began](diagrams/registration.png)
+![Making an account in three steps: enter the email address, open the link in the email, choose a name and a password. An address that has an account gets an email that says so, and a blocked one gets none, but the page says the same in all cases. After opening the link in the same browser, the customer goes on to the cart, or to a page with a button to the products when it is empty. After opening it on another device, they sign in where they began](diagrams/registration.png)
 
 1. `POST /api/account/register` takes only the address and answers 204 whether it has an account or not. A free address gets a link, and one with an account an email that
    says so. A blocked account gets nothing.
@@ -158,7 +165,7 @@ the one with the highest number is current. An empty text is a version too, and 
 - **Two admins.** The request says which version the admin started from. When it is not the current one, nothing is written. The index on page and version is unique,
   so two requests at the same moment cannot both make the next one. The same text again makes no new version.
 - **An order names the versions of Terms and Returns** that its customer had on the page. The browser sends them, and the server accepts only the current
-  ones, as it does with the total. A page of the shop from before this existed sends none, and then `policies` is null.
+  ones, as it does with the total. A page from an older version, still open during an update, sends none, and then `policies` is null.
 - **Old versions.** Those of Terms and Returns stay for good, because orders name them. Those of Contact and Privacy are deleted.
 - **The email about a paid order holds the texts of its versions**, because a page can change and an email stays. They are read before the
   transaction that marks the order as paid. When the database gives no answer within three seconds, the email has links instead, and the order becomes paid all the same.
@@ -230,7 +237,7 @@ classes, one in the memory of the server and one for Redis, and both pass the sa
 |---|---|
 | Card data | is typed into a frame of Stripe. The number and the security code never reach the server. The shop keeps only the brand and the last four digits |
 | Somebody else's order | every query of a customer includes their id; an order of another person does not exist for them |
-| Changed prices | the browser sends only products, quantities and the total it showed; the server calculates and compares |
+| Changed prices | the browser sends no price, only products, quantities and the total it showed; the server calculates and compares |
 | Forged webhooks | the signature is checked, and the state is read from Stripe anyway |
 | Stolen database | passwords are hashed with scrypt; the tokens of sessions and of links in emails are stored as hashes. Only an email that is not sent yet holds its link |
 | Stolen cookie | not readable by scripts, only sent over HTTPS, ended by signing out, by a new password and by blocking the account |
@@ -264,7 +271,8 @@ classes, one in the memory of the server and one for Redis, and both pass the sa
 
 ## Limits
 
-- One currency and one tax rate, and prices include the tax. There is no calculation for other countries.
+- One currency, one tax rate and one shipping fee, for all countries. Prices include the tax.
+- The pages and the emails are in English. Only the pages that admins write can be in another language.
 - Customers need an account. There is no order as a guest.
 - New customers need an email that arrives. When the mail server fails, nobody can register until it works again.
 - The search looks for words in name, brand and category, and reads all products for it. That is fine for some thousand products; for more,

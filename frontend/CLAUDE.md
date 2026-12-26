@@ -41,5 +41,5 @@ for dark; a page never names a color of its own, it takes a `Tone`. The color of
 
 ## Tests
 
-What a page decides without a browser is a function in `lib/` with a test in `frontend/tests/`. Everything a person does is tested in `tests/e2e/`, with roles and labels, never with CSS
+What a page decides without a browser is a function in `lib/`, or next to the page that alone uses it, with a test in `frontend/tests/`. Everything a person does is tested in `tests/e2e/`, with roles and labels, never with CSS
 classes. `everyone.spec.ts` checks every page with axe at 360 pixels, in light and dark: a new page goes into its list.

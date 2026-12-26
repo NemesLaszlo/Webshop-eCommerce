@@ -111,6 +111,6 @@ Commit messages, PR text, comments and docs you touch follow the `/unslop` check
 - No request to Stripe or a mail server inside a transaction. Write down what is to be done, commit, then do it, and let a job
   finish what was interrupted.
 - An error for the caller comes from `Errors`, with a code that is never renamed.
-- Tests run against a real MongoDB. Only Stripe has a stand-in. It cannot tell whether a request is right, so `stripe-contract.test.ts` sends
+- Tests run against a real MongoDB. Stripe has a stand-in. It cannot tell whether a request is right, so `stripe-contract.test.ts` sends
   the requests to stripe-mock or a test account.
 - Commands, checks and invariants are in `AGENTS.md`.
