@@ -13,6 +13,34 @@ interface Intent {
   metadata: Record<string, string>
   last_payment_error: { message: string } | null
   cancellation_reason: string | null
+  latest_charge: string | null
+}
+
+/** One try to pay. */
+interface Charge {
+  id: string
+  object: 'charge'
+  amount: number
+  amount_captured: number
+  /** Counted from the refunds when somebody asks. */
+  amount_refunded: number
+  currency: string
+  status: 'pending' | 'succeeded' | 'failed'
+  disputed: boolean
+  payment_intent: string
+  payment_method_details: { type: string; card?: { brand: string; last4: string }; sepa_debit?: { last4: string } }
+  outcome: { risk_level: string }
+  receipt_url: string | null
+  balance_transaction: string | null
+}
+
+interface BalanceTransaction {
+  id: string
+  object: 'balance_transaction'
+  amount: number
+  fee: number
+  net: number
+  currency: string
 }
 
 interface Refund {
@@ -38,6 +66,8 @@ export const WEBHOOK_SECRET = 'whsec_stand_in'
 const CANCELABLE = ['requires_payment_method', 'requires_confirmation', 'requires_action', 'processing']
 /** For euros. */
 const MIN_AMOUNT = 50
+/** For every payment, so that a test can count with it. */
+export const FEE = 113
 
 /**
  * Behaves like the small part of Stripe that the shop uses, with a memory: payments change their state, idempotency keys work, and
@@ -46,6 +76,8 @@ const MIN_AMOUNT = 50
  */
 export class StripeStandIn {
   readonly intents = new Map<string, Intent>()
+  readonly charges = new Map<string, Charge>()
+  readonly balanceTransactions = new Map<string, BalanceTransaction>()
   readonly refunds = new Map<string, Refund>()
   readonly disputes = new Map<string, Dispute>()
   /** Every request that arrived, such as "POST /v1/refunds". */
@@ -54,6 +86,8 @@ export class StripeStandIn {
   isDown = false
   /** With which status they fail then. 401 and 403 are what a wrong key gets. */
   downStatus = 500
+  /** Which kinds of objects cannot be read, such as `charges`, and with which status: 403 for a key without the right, 500 for an outage. */
+  readonly failing = new Map<string, number>()
   /** The status that new refunds get. */
   refundStatus = 'succeeded'
   /** When set, refunds are refused with this message. */
@@ -88,7 +122,24 @@ export class StripeStandIn {
     intent.status = status
     intent.amount_received = status === 'succeeded' ? intent.amount : 0
     intent.last_payment_error = error ? { message: error } : null
+    if (status === 'succeeded') this.addCharge(intent, 'succeeded')
+    if (status === 'processing') this.addCharge(intent, 'pending')
+    if (status === 'requires_payment_method' && error) this.addCharge(intent, 'failed')
     return intent
+  }
+
+  /** The last try to pay, to change what Stripe says about it. */
+  chargeOf(intentId: string): Charge {
+    const charge = this.charges.get(this.intents.get(intentId)?.latest_charge ?? '')
+    if (!charge) throw new Error(`Nobody has tried to pay ${intentId}`)
+    return charge
+  }
+
+  /** What the payment did to the balance, to change what Stripe says about it. */
+  balanceTransactionOf(intentId: string): BalanceTransaction {
+    const transaction = this.balanceTransactions.get(this.chargeOf(intentId).balance_transaction ?? '')
+    if (!transaction) throw new Error(`The payment ${intentId} is not in the balance`)
+    return transaction
   }
 
   /** What the bank of the customer does. */
@@ -134,11 +185,38 @@ export class StripeStandIn {
     send(status, copy)
   }
 
+  /** A debit that the bank worked on ends as the charge that it was. Everything else is a new try. */
+  private addCharge(intent: Intent, status: Charge['status']): void {
+    const last = this.charges.get(intent.latest_charge ?? '')
+    // The same news twice.
+    if (last?.status === status && status !== 'failed') return
+    const isDebit = status === 'pending' || last?.status === 'pending'
+    const charge: Charge = {
+      id: last?.status === 'pending' ? last.id : `ch_${++this.count}`, object: 'charge', amount: intent.amount, amount_captured: status === 'failed' ? 0 : intent.amount,
+      amount_refunded: 0, currency: intent.currency, status, disputed: false, payment_intent: intent.id,
+      payment_method_details: isDebit ? { type: 'sepa_debit', sepa_debit: { last4: '3000' } } : { type: 'card', card: { brand: 'visa', last4: '4242' } },
+      outcome: { risk_level: isDebit ? 'not_assessed' : 'normal' },
+      receipt_url: status === 'succeeded' ? `https://pay.stripe.com/receipts/${intent.id}` : null,
+      balance_transaction: null,
+    }
+    if (status === 'succeeded') {
+      const transaction: BalanceTransaction = {
+        id: `txn_${++this.count}`, object: 'balance_transaction', amount: intent.amount, fee: FEE, net: intent.amount - FEE, currency: intent.currency,
+      }
+      this.balanceTransactions.set(transaction.id, transaction)
+      charge.balance_transaction = transaction.id
+    }
+    this.charges.set(charge.id, charge)
+    intent.latest_charge = charge.id
+  }
+
   private handle(method: string, url: string, input: URLSearchParams): [number, unknown] {
     const refuse = (message: string, status = 400, code?: string): [number, unknown] => [status, { error: { type: 'invalid_request_error', message, code } }]
     const metadata = Object.fromEntries([...input].flatMap(([name, value]) => (name.startsWith('metadata[') ? [[name.slice(9, -1), value]] : [])))
     const { pathname, searchParams } = new URL(url, 'http://stripe')
-    const [, , resource, id = '', action] = pathname.split('/')
+    const [, , resource = '', id = '', action] = pathname.split('/')
+    const failure = this.failing.get(resource)
+    if (failure) return refuse(failure === 403 ? 'The provided key does not have the required permissions for this endpoint.' : 'Out of order', failure)
 
     if (resource === 'payment_intents') {
       if (method === 'POST' && !id) {
@@ -147,7 +225,7 @@ export class StripeStandIn {
         const intent: Intent = {
           id: intentId, object: 'payment_intent', amount: Number(input.get('amount')), amount_received: 0, currency: input.get('currency') ?? '',
           status: 'requires_payment_method', client_secret: `${intentId}_secret_${this.count}`, metadata, last_payment_error: null,
-          cancellation_reason: null,
+          cancellation_reason: null, latest_charge: null,
         }
         this.intents.set(intentId, intent)
         return [200, intent]
@@ -160,6 +238,17 @@ export class StripeStandIn {
         intent.cancellation_reason = input.get('cancellation_reason')
       }
       return [200, intent]
+    }
+
+    if (resource === 'charges') {
+      const charge = this.charges.get(id)
+      if (!charge) return refuse('No such charge', 404, 'resource_missing')
+      const refunds = [...this.refunds.values()].filter(({ payment_intent, status }) => payment_intent === charge.payment_intent && !['failed', 'canceled'].includes(status))
+      return [200, { ...charge, amount_refunded: refunds.reduce((sum, { amount }) => sum + amount, 0) }]
+    }
+    if (resource === 'balance_transactions') {
+      const transaction = this.balanceTransactions.get(id)
+      return transaction ? [200, transaction] : refuse('No such balance_transaction', 404, 'resource_missing')
     }
 
     if (resource === 'refunds') {

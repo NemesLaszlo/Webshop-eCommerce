@@ -61,6 +61,7 @@ function createOldOrder(
     isPaymentProcessing: false,
     paymentError: null,
     paidAt: at(0),
+    paidWith: null,
     shipment: { carrier: 'GLS', trackingNumber: `DEMO${index}`, shippedAt: at(1) },
     deliveredAt: at(3),
     cancelledAt: null,

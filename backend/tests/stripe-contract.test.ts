@@ -4,7 +4,7 @@ import Stripe from 'stripe'
 import { describe, expect, it, vi } from 'vitest'
 import { readConfig } from '../src/config.ts'
 import type { OrderDocument } from '../src/database/documents.ts'
-import { StripeGateway } from '../src/orders/stripe.gateway.ts'
+import { idOf, isMissingRight, paidWithOf, StripeGateway } from '../src/orders/stripe.gateway.ts'
 import { ADDRESS } from './support/shop.ts'
 
 /**
@@ -34,6 +34,8 @@ describe.skipIf(!mockUrl)('stripe-mock', () => {
     expect((await gateway.createRefund('pi_1', crypto.randomUUID(), 100)).object).toBe('refund')
     expect((await gateway.getRefund('re_1'))?.object).toBe('refund')
     expect((await gateway.getDispute('dp_1'))?.object).toBe('dispute')
+    expect((await gateway.getCharge('ch_1')).object).toBe('charge')
+    expect((await gateway.getBalanceTransaction('txn_1')).object).toBe('balance_transaction')
     expect(await gateway.findRefund('pi_1', crypto.randomUUID())).toBeNull()
   })
 })
@@ -42,6 +44,8 @@ describe.skipIf(!testKey)('a Stripe test account', { timeout: 60_000 }, () => {
   if (testKey?.includes('_live_')) throw new Error('These tests are only for a test key.')
   const gateway = createGateway(testKey ?? 'sk_test_1')
   const stripe = new Stripe(testKey ?? 'sk_test_1')
+  /** The key of a sandbox that nobody has claimed may read neither disputes nor fees. */
+  const isUnclaimed = testKey?.startsWith('rkcs_') ?? false
   const pay = (id: string, card: string) => stripe.paymentIntents.confirm(id, { payment_method: card, return_url: 'https://example.com' })
 
   it('takes a payment and pays it back, each once', async () => {
@@ -62,6 +66,41 @@ describe.skipIf(!testKey)('a Stripe test account', { timeout: 60_000 }, () => {
     expect(await gateway.findRefund(intent.id, crypto.randomUUID())).toBeNull()
     expect(await gateway.getRefund(first.id)).toMatchObject({ amount: 1_000, status: 'succeeded', metadata: { refundId } })
     await expect(gateway.createRefund(intent.id, crypto.randomUUID(), 5_000)).rejects.toThrow(/greater than/)
+  })
+
+  it('tells how a payment was paid, what was paid back and where the receipt is', async () => {
+    const intent = await gateway.createIntent(order())
+    expect(intent.latest_charge).toBeNull()
+    await pay(intent.id, 'pm_card_visa')
+    await gateway.createRefund(intent.id, crypto.randomUUID(), 1_000)
+    const chargeId = idOf((await gateway.getIntent(intent.id))?.latest_charge) ?? ''
+    const charge = await gateway.getCharge(chargeId)
+    expect(charge).toMatchObject({ status: 'succeeded', currency: 'eur', amount_captured: 5_990, amount_refunded: 1_000, disputed: false, outcome: { risk_level: 'normal' } })
+    expect(charge.receipt_url).toMatch(/^https:\/\//)
+    expect(paidWithOf(charge)).toEqual({ type: 'card', brand: 'visa', last4: '4242' })
+    await expect(gateway.getCharge('ch_that_does_not_exist')).rejects.toMatchObject({ code: 'payment.unavailable' })
+  })
+
+  it.runIf(isUnclaimed)('tells that the key may not read the fee', async () => {
+    const error: unknown = await gateway.getBalanceTransaction('txn_1').catch((problem: unknown) => problem)
+    expect(isMissingRight(error)).toBe(true)
+  })
+
+  it.skipIf(isUnclaimed)('tells the fee, some time after the payment', async () => {
+    const intent = await gateway.createIntent(order())
+    const chargeId = idOf((await pay(intent.id, 'pm_card_visa')).latest_charge) ?? ''
+    const readTransactionId = async () => idOf((await gateway.getCharge(chargeId)).balance_transaction)
+    await expect.poll(readTransactionId, { timeout: 45_000, interval: 1_000 }).not.toBeNull()
+    const { fee, net, amount } = await gateway.getBalanceTransaction((await readTransactionId()) ?? '')
+    expect(fee).toBeGreaterThan(0)
+    expect(net).toBe(amount - fee)
+  })
+
+  it('knows the last try of a payment when it was declined', async () => {
+    const intent = await gateway.createIntent(order())
+    await expect(pay(intent.id, 'pm_card_chargeDeclined')).rejects.toThrow(/declined/)
+    const charge = await gateway.getCharge(idOf((await gateway.getIntent(intent.id))?.latest_charge) ?? '')
+    expect(charge).toMatchObject({ status: 'failed', balance_transaction: null })
   })
 
   it('reports a declined card and can be paid with another one', async () => {
@@ -90,8 +129,7 @@ describe.skipIf(!testKey)('a Stripe test account', { timeout: 60_000 }, () => {
     await expect(gateway.createIntent({ ...order(), totals: { items: 1, shipping: 0, tax: 0, total: 1 } })).rejects.toMatchObject({ code: 'payment.amount_too_small' })
   })
 
-  // The key of a sandbox that nobody has claimed must not read disputes.
-  it.skipIf(testKey?.startsWith('rkcs_'))('knows a dispute that does not exist', async () => {
+  it.skipIf(isUnclaimed)('knows a dispute that does not exist', async () => {
     expect(await gateway.getDispute('dp_that_does_not_exist')).toBeNull()
   })
 })

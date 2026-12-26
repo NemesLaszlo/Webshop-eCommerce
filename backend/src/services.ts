@@ -11,6 +11,7 @@ import type { Job } from './jobs/jobRunner.ts'
 import type { Logger } from './log.ts'
 import { MailService } from './mail/mail.service.ts'
 import { MailTemplates } from './mail/templates.ts'
+import { AdminPaymentService } from './orders/adminPayment.service.ts'
 import { OrderService } from './orders/order.service.ts'
 import { OrderStore } from './orders/order.store.ts'
 import { OverviewService } from './orders/overview.service.ts'
@@ -42,6 +43,7 @@ export function createServices({ database, files, config, log }: Parts) {
   const gateway = new StripeGateway(config)
   const refunds = new RefundService({ database, store, gateway, mails, templates, log })
   const payments = new PaymentService({ database, store, gateway, refunds, mails, templates, limiter, log })
+  const adminPayments = new AdminPaymentService({ store, gateway, limiter, log })
   const orders = new OrderService({ database, config, store, payments, users, mails, templates, limiter, log })
   const overview = new OverviewService(database)
 
@@ -52,7 +54,7 @@ export function createServices({ database, files, config, log }: Parts) {
   const catalog = new CatalogService(database)
   const reviews = new ReviewService(database, users)
 
-  return { accounts, catalog, gateway, images, mails, orders, overview, payments, products, refunds, reviews, sessions, store, users }
+  return { accounts, adminPayments, catalog, gateway, images, mails, orders, overview, payments, products, refunds, reviews, sessions, store, users }
 }
 
 /** What happens without a request. Every job can run twice or stop in the middle without harm. */

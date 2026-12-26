@@ -10,8 +10,8 @@ import {
 import { idParams, pageOf, pageQuery } from './common.ts'
 import { defineEndpoint } from './endpoint.ts'
 import {
-  adminOrderDTO, adminOrderSummaryDTO, createOrderDTO, orderDTO, orderSummaryDTO, overviewDTO, paymentDTO, queryAdminOrdersDTO, queryOrdersDTO, quoteCartDTO,
-  quoteDTO, refundOrderDTO, shipOrderDTO, shopConfigDTO,
+  adminOrderDTO, adminOrderSummaryDTO, adminPaymentDTO, createOrderDTO, orderDTO, orderSummaryDTO, overviewDTO, paymentDTO, queryAdminOrdersDTO, queryOrdersDTO,
+  quoteCartDTO, quoteDTO, refundOrderDTO, shipOrderDTO, shopConfigDTO,
 } from './orders.ts'
 
 const slugParams = z.object({ slug: z.string().max(120) })
@@ -171,6 +171,11 @@ export const api = {
     order: defineEndpoint({
       method: 'get', path: '/api/admin/orders/:id', access: 'admin', summary: 'One order with its customer, its refunds and its history',
       params: idParams, response: adminOrderDTO, errors: ['order.not_found'],
+    }),
+    orderPayment: defineEndpoint({
+      method: 'get', path: '/api/admin/orders/:id/payment', access: 'admin',
+      summary: 'The payment of an order, read from Stripe: what was charged and paid back, the fee, the risk and the receipt',
+      params: idParams, response: adminPaymentDTO, errors: ['order.not_found', 'payment.unavailable', 'generic.too_many_requests'],
     }),
     shipOrder: defineEndpoint({
       method: 'post', path: '/api/admin/orders/:id/ship', access: 'admin', summary: 'Marks a paid order as shipped and tells the customer',

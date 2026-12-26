@@ -35,6 +35,10 @@ describe('money as text', () => {
     expect(formatMoney(12_999, 'eur')).toBe('€129.99')
     expect(toDecimalText(5, 'eur')).toBe('0.05')
   })
+  it('writes the fee of a Stripe account in a currency that the shop cannot sell in', () => {
+    expect(formatMoney(12_999, 'sgd')).toBe('SGD\u00a0129.99')
+    expect(formatMoney(12_999, 'krw')).toBe('₩12,999')
+  })
 })
 
 describe('toSlug', () => {

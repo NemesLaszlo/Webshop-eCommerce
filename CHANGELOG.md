@@ -8,6 +8,9 @@ The shop is new. It shares its name and its idea with the version of 2021, but n
 - Payments with Stripe in the shop: cards, wallets, 3-D Secure, slow payment methods, partial refunds, disputes. PayPal is gone.
 - Orders take their goods from the stock, hold them for 30 minutes and return them when nobody pays. While a bank is still working on a payment,
   they stay held.
+- An order keeps how it was paid, such as the brand and the last four digits of a card. Admins can read the payment from Stripe: what was charged and
+  paid back, the fee, the risk and the receipt. A restricted key needs the right to read charges and the balance for it; without them, orders
+  are still paid as before.
 - The server decides prices and totals, and only Stripe says whether an order is paid. Before, the browser could set all of it.
 - Accounts with password reset, limits against guessing, and deletion.
 - An admin area with an overview, orders, refunds, products, pictures and accounts.

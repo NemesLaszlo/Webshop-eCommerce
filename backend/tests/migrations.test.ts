@@ -77,3 +77,19 @@ it('goes on where it was interrupted, and can run again', async () => {
   expect([await all(), await files()]).toEqual([after, before])
   expect((await shop.visitor().fetch(imageUrl(id, 'small'))).status).toBe(200)
 })
+
+it('adds how an order was paid to old orders, and leaves the others alone', async () => {
+  const customer = await shop.customer()
+  const items = [{ productId: (await shop.product()).id, quantity: 1 }]
+  const paid = await shop.placeOrder(customer, items)
+  await shop.pay(paid.intentId)
+  const old = await shop.placeOrder(customer, items)
+  const { orders, migrations } = shop.database
+  await orders.updateOne({ _id: new ObjectId(old.order.id) }, { $unset: { paidWith: 1 } })
+  for (let i = 0; i < 2; i++) {
+    await migrations.deleteOne({ _id: '2026-12-26-order-paid-with' })
+    await migrate(shop.database, shop.files, log)
+    expect(await orders.findOne({ _id: new ObjectId(old.order.id) })).toHaveProperty('paidWith', null)
+    expect(await orders.findOne({ _id: new ObjectId(paid.order.id) })).toMatchObject({ paidWith: { type: 'card', brand: 'visa', last4: '4242' } })
+  }
+})
