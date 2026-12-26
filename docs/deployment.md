@@ -193,7 +193,7 @@ at most 100 times, in `15m` to `24h`. `LIMIT_ORDER` and `LIMIT_PAYMENT` only sav
 | `LIMIT_PASSWORD_RESET_ACCOUNT` | `3/1h` | 100 | emails for a new password to one account |
 | `LIMIT_RESET_TOKEN` | `20/1h` | 100 | setting a new password with a link, from one network |
 | `LIMIT_WITHDRAWAL` | `10/15m` | 100 | withdrawing from an order, from one network or by one customer who is signed in |
-| `LIMIT_WITHDRAWAL_MAILBOX` | `20/15m` | 100 | withdrawing without a sign-in with one email address, from anywhere |
+| `LIMIT_WITHDRAWAL_MAILBOX` | `20/15m` | 100 | withdrawing without a sign-in with one email address, from anywhere. Keep it higher than `LIMIT_WITHDRAWAL`, or one network can stop a customer |
 | `LIMIT_ORDER` | `30/1h` | 100000 | orders of one customer |
 | `LIMIT_PAYMENT` | `60/1m` | 100000 | how often one customer or admin can make the shop ask Stripe |
 
