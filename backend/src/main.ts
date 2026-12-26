@@ -1,6 +1,7 @@
 import { createServer } from 'node:http'
 import { resolve } from 'node:path'
 import { blockDemoAccounts } from './accounts/demoAccounts.ts'
+import { openCache } from './cache/cache.ts'
 import { readConfigOrExit } from './config.ts'
 import { Database } from './database/database.ts'
 import { migrate } from './database/migrations.ts'
@@ -19,10 +20,11 @@ const log = createLog(config)
 warnAboutTestMailbox(config, log)
 
 const files = await openFileStore(config.storage)
-const database = await Database.connect(config.mongoUri)
+const cache = await openCache(config, log)
+const database = await Database.connect(config.mongoUri, log)
 await migrate(database, files, log)
 
-const services = createServices({ database, files, config, log })
+const services = createServices({ database, files, cache, config, log })
 await blockDemoAccounts({ database, isOnline: config.isOnline, sessions: services.sessions, log })
 const webRoot = resolve(process.env.WEB_ROOT ?? resolve(import.meta.dirname, '../../frontend/dist'))
 const server = createServer(createApp({ database, config, services, log, webRoot }))
@@ -50,6 +52,7 @@ async function stop(signal: string): Promise<void> {
   await new Promise((done) => server.close(done))
   await jobs.stop()
   services.mails.close()
+  cache.close()
   await database.close()
   log.info('Closed')
 }
