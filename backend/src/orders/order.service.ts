@@ -18,7 +18,7 @@ import type { ShopSettings } from '../settings/shop.ts'
 import type { RateLimiter } from '../shop/rateLimiter.ts'
 import { toAdminOrderSummaryDTO, toOrderSummaryDTO } from './order.mapper.ts'
 import { addEvent, HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_TO_BE_SHIPPED, isToBeShipped, type OrderStore } from './order.store.ts'
-import type { PaymentService } from './payment.service.ts'
+import { MAX_FAILED_TRIES, type PaymentService } from './payment.service.ts'
 
 const FIRST_NUMBER = 100_000
 /** Together with the window, it decides how long the goods may be held at most: see SHOP_RESERVATION_MINUTES in `settings/shop.ts`. */
@@ -26,14 +26,14 @@ const MAX_UNPAID = 10
 const UNPAID_WINDOW = 24 * 60 * 60_000
 
 /**
- * The orders of the last 24 hours that this customer let go. Not those that the shop or Stripe ended, and not those whose money came
- * too late and went back.
+ * The orders of the last 24 hours that this customer let go, or that ended after too many failed tries to pay. Not those that the shop or Stripe
+ * ended for another reason, and not those whose money came too late and went back.
  */
 export const givenUpOrdersOf = (customerId: ObjectId): Filter<OrderDocument> => ({
   'customer.id': customerId,
   createdAt: { $gte: new Date(Date.now() - UNPAID_WINDOW) },
   status: 'cancelled',
-  cancelReason: { $ne: 'shop' },
+  $or: [{ cancelReason: { $ne: 'shop' } }, { [`failedChargeIds.${MAX_FAILED_TRIES - 1}`]: { $exists: true } }],
   refunds: { $size: 0 },
 })
 
@@ -195,8 +195,10 @@ export class OrderService {
       taxPercent: this.shop.taxPercent,
       reservedUntil: new Date(now.getTime() + this.shop.reservationMinutes * 60_000),
       paymentIntentId: null,
+      isLive: null,
       isPaymentProcessing: false,
       paymentError: null,
+      failedChargeIds: [],
       paidAt: null,
       paidWith: null,
       shipment: null,

@@ -17,6 +17,11 @@ export const HAS_OWED_REFUND: Filter<OrderDocument> = { owedAmount: { $gt: 0 }, 
 export const HAS_TO_BE_SHIPPED: Filter<OrderDocument> = { status: 'paid', isRestocked: false, $expr: KEEPS_MONEY }
 export const isToBeShipped = (order: OrderDocument): boolean => order.status === 'paid' && !order.isRestocked && keepsMoney(order)
 
+/** Orders without real money: paid with test keys, or from the demo data, which alone is paid without a payment. `isTestOrder` is the same rule. */
+export const IS_TEST_ORDER: Filter<OrderDocument> = { $or: [{ isLive: false }, { isLive: { $ne: true }, paymentIntentId: null, paidAt: { $ne: null } }] }
+export const isTestOrder = ({ isLive, paymentIntentId, paidAt }: Pick<OrderDocument, 'isLive' | 'paymentIntentId' | 'paidAt'>): boolean =>
+  isLive === false || (isLive !== true && paymentIntentId === null && paidAt !== null)
+
 /** Loads orders and changes them. Every change of an order after it was made goes through `change`. */
 export class OrderStore {
   private readonly database: Database

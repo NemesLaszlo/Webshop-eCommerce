@@ -8,6 +8,7 @@ import { sendTestEmail } from './mail/testEmail.ts'
 import { seed } from './seed.ts'
 import { createServices } from './services.ts'
 import { isTestMailbox } from './settings/mail.ts'
+import { describe } from './orders/testOrder.service.ts'
 import { openFileStore } from './storage/fileStore.ts'
 
 const HELP = `Commands for the shop:
@@ -16,13 +17,16 @@ const HELP = `Commands for the shop:
   admin <email>          makes an existing account an admin
   test-email <address>   sends one email with the settings of the mail server, and says what is wrong with them
   check-stripe           says whether Stripe is set up right, also with live keys. It charges nobody
+  delete-test-orders     says which orders of test keys and of the demo data it would delete. With --yes, it deletes them
 
 All but test-email bring the database up to date first.`
 
-const COMMANDS = ['migrate', 'seed', 'admin', 'test-email', 'check-stripe']
+const COMMANDS = ['migrate', 'seed', 'admin', 'test-email', 'check-stripe', 'delete-test-orders']
 const WITH_ADDRESS = ['admin', 'test-email']
 const [command, argument] = process.argv.slice(2)
-if (!command || !COMMANDS.includes(command) || (WITH_ADDRESS.includes(command) && !argument)) {
+// A mistyped --yes must not look like a harmless run.
+const isMistyped = command === 'delete-test-orders' && argument !== undefined && argument !== '--yes'
+if (!command || !COMMANDS.includes(command) || (WITH_ADDRESS.includes(command) && !argument) || isMistyped) {
   console.log(HELP)
   process.exit(command ? 1 : 0)
 }
@@ -67,6 +71,11 @@ try {
       console.log(`${words[result].padEnd(11)}  ${name}: ${text}`)
       if (result === 'problem') process.exitCode = 1
     }
+  }
+  if (command === 'delete-test-orders') {
+    const report = await services.testOrders.delete(argument === '--yes')
+    console.log(describe(report).join('\n'))
+    if (report.isInterrupted) process.exitCode = 1
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : error)

@@ -39,6 +39,11 @@ The shop is new. It shares its name and its idea with the version of 2021, but n
   `charge.dispute.funds_reinstated`. A dispute that was lost before this update is not counted by itself. See [Disputes](docs/payments.md#disputes).
 - The shop asks Stripe every 15 minutes for events that the webhook did not bring, so a refund from the Dashboard or a dispute is not lost. If you already run the shop
   with a restricted key, give it the right to read Events.
+- Orders remember whether they were paid with test keys or with real money. A shop with live keys leaves test orders and demo orders out of the revenue and does not
+  refund them, and `npm run cli -- delete-test-orders` deletes them. It never deletes an order with real money. Orders that exist already are known after the command has asked Stripe
+  with their test keys.
+- Card customers see the number of the order on their bank statement, such as `NO 100002`.
+- After ten failed tries to pay, an order is canceled and its goods go back into the stock.
 - `npm run cli -- check-stripe` says whether the keys, the webhook, the domain and the account at Stripe are right. It charges nobody, also with live keys.
 - `SHOP_ALERT_EMAIL`: an address that gets an email when a refund failed, a payment does not fit its order, or the events of Stripe do not arrive.
 - Emails about orders, payments, parcels and refunds.

@@ -77,7 +77,7 @@ The first admin is made on the [command line](deployment.md#on-one-server). Admi
 
 ![Paid orders to ship, products that run out, and the revenue of 30 days](images/admin-overview.webp)
 
-What has to be shipped, what runs out, and the revenue of the last 30 days without refunds and lost disputes. When a customer disputes a payment, a bank
+What has to be shipped, what runs out, and the revenue of the last 30 days without refunds and lost disputes. In a shop with live keys, test orders are not in the revenue. When a customer disputes a payment, a bank
 asks about one, or a refund failed, a box at the top says so and leads to these orders.
 
 ### Orders

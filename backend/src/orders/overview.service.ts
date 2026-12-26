@@ -1,7 +1,7 @@
 import { MAX_LOW_STOCK_NAMED, type OverviewDTO } from '@webshop/shared'
 import type { Database } from '../database/database.ts'
 import type { ShopSettings } from '../settings/shop.ts'
-import { HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_TO_BE_SHIPPED } from './order.store.ts'
+import { HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_TO_BE_SHIPPED, IS_TEST_ORDER } from './order.store.ts'
 import { REST } from './orderMoney.ts'
 import type { StripeStatus } from './stripeStatus.ts'
 
@@ -13,11 +13,14 @@ export class OverviewService {
   private readonly database: Database
   private readonly lowStock: number
   private readonly stripeStatus: StripeStatus
+  private readonly isLive: boolean
 
-  constructor(database: Database, { lowStock }: ShopSettings, stripeStatus: StripeStatus) {
+  /** `isLive`: the shop runs with live keys. */
+  constructor(database: Database, { lowStock }: ShopSettings, stripeStatus: StripeStatus, isLive: boolean) {
     this.database = database
     this.lowStock = lowStock
     this.stripeStatus = stripeStatus
+    this.isLive = isLive
   }
 
   async get(): Promise<OverviewDTO> {
@@ -25,7 +28,8 @@ export class OverviewService {
     const from = new Date(today - (DAYS - 1) * DAY)
     const [paid, toShipCount, openDisputeCount, owedRefundCount, lowStock, webhook] = await Promise.all([
       this.database.orders.aggregate<{ _id: string; revenue: number; orderCount: number }>([
-        { $match: { paidAt: { $gte: from } } },
+        // With test keys they all count, or somebody who tries out the shop would see nothing.
+        { $match: { paidAt: { $gte: from }, ...(this.isLive && { $nor: [IS_TEST_ORDER] }) } },
         {
           $group: {
             _id: { $dateToString: { date: '$paidAt', format: '%Y-%m-%d' } },

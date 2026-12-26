@@ -25,6 +25,7 @@ import { RefundService } from './orders/refund.service.ts'
 import { StripeCheck } from './orders/stripeCheck.ts'
 import { StripeGateway } from './orders/stripe.gateway.ts'
 import { StripeStatus } from './orders/stripeStatus.ts'
+import { TestOrderService } from './orders/testOrder.service.ts'
 import { RateLimiter } from './shop/rateLimiter.ts'
 import type { FileStore } from './storage/fileStore.ts'
 
@@ -58,8 +59,9 @@ export function createServices({ database, files, config, log }: Parts) {
   const adminPayments = new AdminPaymentService({ store, gateway, limiter, log })
   const orders = new OrderService({ database, shop, store, payments, users, mails, templates, limiter, log })
   const oldOrders = new OldOrderService({ database, shop, store, log })
+  const testOrders = new TestOrderService({ database, gateway, payments, store })
   const stripeCheck = new StripeCheck({ gateway, stripeStatus, secretKey: config.stripe.secretKey, publicUrl, currency: shop.currency })
-  const overview = new OverviewService(database, shop, stripeStatus)
+  const overview = new OverviewService(database, shop, stripeStatus, gateway.isLive)
 
   const emailLinks = new EmailLinkService({ database, mails, templates, limiter, settings: accountSettings })
   const accounts = new AccountService({ database, sessions, users, emailLinks, payments, mails, templates, limiter, settings: accountSettings })
@@ -71,7 +73,7 @@ export function createServices({ database, files, config, log }: Parts) {
 
   return {
     accounts, adminPayments, alerts, catalog, emailLinks, eventCatchUp, gateway, images, mails, oldOrders, orders, overview, payments, products, refunds, reviews,
-    sessions, store, stripeCheck, stripeStatus, users,
+    sessions, store, stripeCheck, stripeStatus, testOrders, users,
   }
 }
 

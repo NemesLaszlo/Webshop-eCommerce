@@ -29,6 +29,7 @@ cancel: defineEndpoint({
 | What an order may do | `backend/src/orders/order.service.ts` |
 | What happens after a payment | `backend/src/orders/payment.service.ts`, see [Payments](payments.md) |
 | What the shop looks up when an event of Stripe was lost | `backend/src/orders/eventCatchUp.service.ts` |
+| Which orders `delete-test-orders` may delete | `backend/src/orders/testOrder.service.ts` |
 | What `check-stripe` looks at | `backend/src/orders/stripeCheck.ts` |
 | What a refund or a dispute does to the money of an order | `backend/src/orders/orderMoney.ts` |
 | What admins see of a payment | `backend/src/orders/adminPayment.service.ts` |

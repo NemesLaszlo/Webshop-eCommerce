@@ -17,6 +17,9 @@ import { cancelReasonOf, idOf, paidWithOf, type StripeGateway } from './stripe.g
 
 /** A direct debit can take days. The goods stay reserved, and the job looks again after this time. */
 const PROCESSING_RECHECK = 60 * 60_000
+/** Whoever tries out stolen cards gets no more of them for one order. A person who mistypes does not get there. */
+export const MAX_FAILED_TRIES = 10
+const TOO_MANY_TRIES = { note: `${MAX_FAILED_TRIES} tries to pay failed.` }
 const PAYMENT_MISSING = { note: 'Stripe does not know the payment.' }
 /** Never changes: an order that has this note is not reported again. */
 const WRONG_AMOUNT = 'Stripe has a payment with another amount or currency than this order, so the order does not become paid. Look at it in the Dashboard.'
@@ -44,6 +47,9 @@ interface CancelDetails {
 
 const hasAmountOf = ({ totals, currency }: OrderDocument, intent: Stripe.PaymentIntent): boolean =>
   intent.amount_received === totals.total && intent.currency === currency
+
+const hasTooManyTries = ({ status, isPaymentProcessing, failedChargeIds = [] }: OrderDocument): boolean =>
+  status === 'pendingPayment' && !isPaymentProcessing && failedChargeIds.length >= MAX_FAILED_TRIES
 
 const isOver = ({ reservedUntil }: OrderDocument): boolean => reservedUntil !== null && reservedUntil < new Date()
 
@@ -94,6 +100,12 @@ export class PaymentService {
     const order = await this.store.getOwn(orderId, customerId)
     if (order.status !== 'pendingPayment' || isOver(order)) throw Errors.orderWrongStatus()
 
+    // Stripe did not answer when the last try was counted.
+    if (hasTooManyTries(order)) {
+      await this.closeUnpaid(orderId, 'shop', TOO_MANY_TRIES)
+      throw Errors.orderWrongStatus()
+    }
+
     const intent = order.paymentIntentId ? await this.gateway.getIntent(order.paymentIntentId) : await this.createIntent(order)
     if (!intent) {
       await this.closeUnpaid(orderId, 'shop', PAYMENT_MISSING)
@@ -103,6 +115,7 @@ export class PaymentService {
       const saved = await this.store.change(orderId, (current) => {
         if (current.status !== 'pendingPayment' || current.paymentIntentId) return false
         current.paymentIntentId = intent.id
+        current.isLive = intent.livemode
       })
       // The order was cancelled in the meantime. Nobody has seen the payment yet, so nobody can have paid.
       if (saved.paymentIntentId !== intent.id) {
@@ -125,7 +138,7 @@ export class PaymentService {
     if (order.status !== 'pendingPayment' || !order.paymentIntentId) return order
     const intent = await this.gateway.getIntent(order.paymentIntentId)
     if (!intent) return this.closeUnpaid(orderId, 'shop', PAYMENT_MISSING)
-    await this.apply(intent)
+    await this.applyAndCount(intent)
     return this.store.get(orderId)
   }
 
@@ -162,12 +175,17 @@ export class PaymentService {
    * Cancels an order that is not paid and returns its goods to the stock. The payment is cancelled first: after that, nobody can pay
    * for an order that no longer exists. When the customer was faster, the order is paid instead, or still waits for the bank.
    * Only an order that ran out of time gets an email, because nobody is looking at the page any more.
+   *
+   * The keys of the shop can be of the other mode since the payment was opened, and then Stripe cannot cancel it. A test payment brings no money,
+   * so its order just ends. An order for real money stays as it is, with its goods: somebody could still pay it.
    */
   async closeUnpaid(orderId: ObjectId, reason: CancelReason, details: CancelDetails = {}): Promise<OrderDocument> {
     const order = await this.store.get(orderId)
     if (order.status !== 'pendingPayment') return order
     let isPaymentUnknown = false
-    if (order.paymentIntentId) {
+    const isOfOtherMode = this.gateway.isOfOtherMode(order)
+    if (isOfOtherMode && order.isLive) throw Errors.paymentUnavailable(`The payment ${order.paymentIntentId} is a live one, and the shop runs with test keys`)
+    if (order.paymentIntentId && !isOfOtherMode) {
       const intent = await this.endIntent(order.paymentIntentId, reason)
       isPaymentUnknown = !intent
       // The order closes now, so this is logged once.
@@ -209,9 +227,9 @@ export class PaymentService {
     }
   }
 
-  /** Orders whose time is over. It also finds payments whose webhook never arrived. */
+  /** Orders whose time is over. It also finds payments whose webhook never arrived. With test keys, those for real money wait: see `closeUnpaid`. */
   async closeExpired(): Promise<void> {
-    const orders = await this.database.orders.find({ reservedUntil: { $lt: new Date() } }, { projection: { _id: 1 } }).toArray()
+    const orders = await this.database.orders.find({ reservedUntil: { $lt: new Date() }, ...(!this.gateway.isLive && { isLive: { $ne: true } }) }, { projection: { _id: 1 } }).toArray()
     for (const { _id } of orders) {
       try {
         await this.closeUnpaid(_id, 'expired')
@@ -248,28 +266,35 @@ export class PaymentService {
     const intent = await this.gateway.getIntent(intentId)
     // The secret of the webhook and the key are from different accounts. With an error, Stripe sends the event again for some days.
     if (!intent) throw Errors.paymentUnavailable(`Stripe reported the payment ${intentId}, but does not know it`)
-    await this.apply(intent)
+    await this.applyAndCount(intent)
   }
 
-  /** Brings the order to the state of its payment. Doing it twice changes nothing. */
-  private async apply(intent: Stripe.PaymentIntent): Promise<void> {
+  /** Ends the order after too many failed tries. When Stripe does not answer to that, this fails, and the event comes again. */
+  private async applyAndCount(intent: Stripe.PaymentIntent): Promise<void> {
+    const order = await this.apply(intent)
+    if (order && hasTooManyTries(order)) await this.closeUnpaid(order._id, 'shop', TOO_MANY_TRIES)
+  }
+
+  /** Brings the order to the state of its payment. Doing it twice changes nothing. Returns null when the payment is not of an order here. */
+  private async apply(intent: Stripe.PaymentIntent): Promise<OrderDocument | null> {
     const { orderId } = intent.metadata
-    if (!orderId || !ObjectId.isValid(orderId)) return
+    if (!orderId || !ObjectId.isValid(orderId)) return null
     const id = new ObjectId(orderId)
     const order = await this.database.orders.findOne({ _id: id })
     // Another shop with another database can use the same Stripe account, such as a test system.
-    if (!order || order.paymentIntentId !== intent.id) return
+    if (!order || order.paymentIntentId !== intent.id) return null
 
     if (intent.status === 'canceled') {
       // Mostly this is our own cancel, when its report was faster than our write, or the server stopped in between.
-      await this.closeUnpaid(id, cancelReasonOf(intent) ?? (isOver(order) ? 'expired' : 'shop'))
-      return
+      return this.closeUnpaid(id, cancelReasonOf(intent) ?? (isOver(order) ? 'expired' : 'shop'))
     }
     // Before the transaction, which must not wait for Stripe. Only an order that still waits can become paid, so a repeated report does not ask again.
     const paidWith = intent.status === 'succeeded' && order.status === 'pendingPayment' ? await this.readPaidWith(id, intent) : null
     if (intent.status === 'succeeded' && !hasAmountOf(order, intent)) await this.noteWrongAmount(id)
     const changed = await this.store.change(id, async (current, session) => {
       if (current.status !== 'pendingPayment') return false
+      // The version before opened the payment.
+      current.isLive ??= intent.livemode
       if (intent.status === 'succeeded') {
         // It cannot happen, because the amount comes from the order. If it does, a person has to look at it.
         if (!hasAmountOf(current, intent)) {
@@ -296,15 +321,21 @@ export class PaymentService {
         return
       }
       const error = intent.last_payment_error?.message ?? null
-      if (!current.isPaymentProcessing && current.paymentError === error) return false
+      const chargeId = intent.last_payment_error && idOf(intent.latest_charge)
+      const failedChargeIds = current.failedChargeIds ?? []
+      // One that failed before the bank was asked has no charge of its own, and does not count.
+      const isNewTry = chargeId !== null && !failedChargeIds.includes(chargeId)
+      if (!isNewTry && !current.isPaymentProcessing && current.paymentError === error) return false
       current.isPaymentProcessing = false
       current.paymentError = error
-      if (error) addEvent(current, 'paymentFailed', null, error)
+      if (isNewTry) current.failedChargeIds = [...failedChargeIds, chargeId]
+      if (error || isNewTry) addEvent(current, 'paymentFailed', null, error ?? '')
     })
     if (intent.status === 'succeeded' && changed.status === 'cancelled') {
       this.log.warn({ orderId, intentId: intent.id }, 'A payment arrived for a cancelled order and is paid back')
       await this.refunds.refundLatePayment(id)
     }
+    return changed
   }
 
   /** A change of its own: the transaction that finds it out as well throws, and takes back everything that was written in it, also an email. */

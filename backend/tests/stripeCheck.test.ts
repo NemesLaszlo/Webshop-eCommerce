@@ -1,10 +1,9 @@
-import { spawn } from 'node:child_process'
-import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { Config } from '../src/config.ts'
 import { HANDLED_EVENTS } from '../src/orders/payment.service.ts'
 import { StripeGateway } from '../src/orders/stripe.gateway.ts'
 import { StripeCheck, type CheckLine } from '../src/orders/stripeCheck.ts'
+import { runCommand as run } from './support/command.ts'
 import { TestShop } from './support/shop.ts'
 import { WEBHOOK_SECRET } from './support/stripeStandIn.ts'
 
@@ -79,7 +78,8 @@ describe('check-stripe', () => {
     expect(textOf('Open a payment')).toContain('in live mode')
     const id = checkPayments().at(-1)?.id
     expect(shop.stripe.requests.filter((request) => !request.startsWith('GET '))).toEqual(['POST /v1/payment_intents', `POST /v1/payment_intents/${id}/cancel`])
-    expect(shop.stripe.inputs.join()).not.toMatch(/confirm|capture|payment_method=|orderId/)
+    expect(checkPayments().at(-1)?.statement_descriptor_suffix).toBe('NO 100001')
+    expect(decodeURIComponent(shop.stripe.inputs.join())).not.toMatch(/confirm|capture|payment_method=|orderId/)
     expect(lines).toHaveLength(14)
   })
 
@@ -238,18 +238,8 @@ describe('the domain and the account', () => {
   })
 })
 
-/** The command itself, as somebody runs it. */
-const runCommand = async (env: Record<string, string> = {}) => {
-  const { config, folder } = shop
-  const child = spawn(process.execPath, [join(import.meta.dirname, '../src/cli.ts'), 'check-stripe'], {
-    env: {
-      PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, NODE_ENV: 'test', MONGODB_URI: config.mongoUri, STRIPE_API_URL: config.stripe.apiUrl?.href,
-      STRIPE_SECRET_KEY: config.stripe.secretKey, STRIPE_PUBLISHABLE_KEY: config.stripe.publishableKey, STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET, STORAGE_FOLDER: folder, ...env,
-    },
-  })
-  let text = ''
-  for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => { text += String(data) })
-  const code = await new Promise((resolve) => child.once('close', resolve))
+const runCommand = async () => {
+  const { code, text } = await run(shop, ['check-stripe'])
   output.push(text)
   return { code, text }
 }

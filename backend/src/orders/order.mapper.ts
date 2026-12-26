@@ -1,6 +1,6 @@
 import type { AdminOrderDTO, AdminOrderSummaryDTO, DisputeDTO, OrderDTO, OrderSummaryDTO, RefundDTO } from '@webshop/shared'
 import type { OrderDispute, OrderDocument, OrderRefund } from '../database/documents.ts'
-import { isToBeShipped } from './order.store.ts'
+import { isTestOrder, isToBeShipped } from './order.store.ts'
 import { disputeStateOf, isBlocked, lostAmountOf, owedOf, refundableOf, sumOfRefunds } from './orderMoney.ts'
 
 const toText = (date: Date | null): string | null => date && date.toISOString()
@@ -42,7 +42,7 @@ export const toOrderSummaryDTO = (order: OrderDocument): OrderSummaryDTO => ({
 
 export const toAdminOrderSummaryDTO = (order: OrderDocument): AdminOrderSummaryDTO => ({
   ...toOrderSummaryDTO(order), customerName: order.customer.name, customerEmail: order.customer.email, isDisputed: isDisputed(order),
-  personalDataRemovedAt: removalDate(order),
+  isTest: isTestOrder(order), personalDataRemovedAt: removalDate(order),
 })
 
 export const toOrderDTO = (order: OrderDocument): OrderDTO => ({
@@ -75,6 +75,7 @@ export const toAdminOrderDTO = (order: OrderDocument): AdminOrderDTO => ({
   isDisputed: isDisputed(order),
   disputes: order.disputes.map(toDisputeDTO),
   paymentIntentId: order.paymentIntentId,
+  isTest: isTestOrder(order),
   personalDataRemovedAt: removalDate(order),
   events: order.events.map((event) => ({ ...event, at: event.at.toISOString() })),
 })

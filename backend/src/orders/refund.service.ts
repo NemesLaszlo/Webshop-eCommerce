@@ -58,6 +58,7 @@ export class RefundService {
     const order = await this.store.change(orderId, async (order, session) => {
       // The same request again, for example after the connection was lost.
       if (order.refunds.some((refund) => refund.id === input.refundId)) return false
+      this.checkMode(order)
       if (!isRefundable(order)) throw Errors.orderWrongStatus()
       // As with the orders of the demo data. The refund could never be sent.
       if (!order.paymentIntentId) throw Errors.orderWrongStatus('This order has no payment at Stripe.')
@@ -81,6 +82,7 @@ export class RefundService {
     const isRecorded = (order: OrderDocument) => order.refunds.some(({ id }) => id === input.refundId)
     const before = await this.store.get(orderId)
     if (isRecorded(before)) return before
+    this.checkMode(before)
     if (before.paymentIntentId) {
       await this.disputes.applyAll(orderId, before.paymentIntentId)
       for (const refund of await this.gateway.listRefunds(before.paymentIntentId)) await this.apply(orderId, ourIdOf(refund), refund)
@@ -133,9 +135,12 @@ export class RefundService {
     await this.apply(order._id, ourIdOf(refund), refund)
   }
 
-  /** Finishes refunds that did not get to Stripe, and asks about those that are still on their way. */
+  /**
+   * Finishes refunds that did not get to Stripe, and asks about those that are still on their way. Those of the other mode wait until its keys are
+   * back: Stripe would say that it does not know them, and each of them would fail and be owed.
+   */
   async finishPending(): Promise<void> {
-    const orders = await this.database.orders.find({ 'refunds.status': 'pending' }).toArray()
+    const orders = await this.database.orders.find({ 'refunds.status': 'pending', isLive: { $ne: !this.gateway.isLive } }).toArray()
     for (const order of orders) {
       for (const refund of order.refunds.filter(({ status }) => status === 'pending')) {
         try {
@@ -159,6 +164,14 @@ export class RefundService {
     await this.setStatus(orderId, refundId, 'failed', null, 'Stripe does not know the refund.')
   }
 
+  /** Only the keys of the other mode can pay it back. With these, the refund would fail and look as if the shop owed the money. */
+  private checkMode(order: OrderDocument): void {
+    if (!this.gateway.isOfOtherMode(order)) return
+    throw Errors.orderWrongStatus(this.gateway.isLive
+      ? 'This is a test order, and the shop runs with live keys now. No real money was paid, so there is nothing to pay back.'
+      : 'This order was paid with real money, and the shop runs with test keys now. Pay it back when the live keys are in place again.')
+  }
+
   private addRefund(order: OrderDocument, id: string, amount: number, reason: string, by: string | null): void {
     order.refunds.push({ id, stripeRefundId: null, amount, status: 'pending', reason, createdAt: new Date() })
     countRefund(order, amount)
@@ -168,7 +181,7 @@ export class RefundService {
 
   private async send(order: OrderDocument, refundId: string): Promise<OrderDocument> {
     const refund = order.refunds.find(({ id }) => id === refundId)
-    if (!refund || refund.status !== 'pending' || refund.stripeRefundId || !order.paymentIntentId) return order
+    if (!refund || refund.status !== 'pending' || refund.stripeRefundId || !order.paymentIntentId || this.gateway.isOfOtherMode(order)) return order
     try {
       // An earlier try may have reached Stripe without us hearing the answer, longer ago than the idempotency key lives.
       const known = await this.gateway.findRefund(order.paymentIntentId, refundId)

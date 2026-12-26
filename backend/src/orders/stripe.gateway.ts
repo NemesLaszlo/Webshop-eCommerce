@@ -2,7 +2,7 @@ import type { CancelReason, Currency, PaidWithDTO } from '@webshop/shared'
 import Stripe from 'stripe'
 import type { OrderDocument } from '../database/documents.ts'
 import { AppError, Errors } from '../errors.ts'
-import type { StripeSettings } from '../settings/stripe.ts'
+import { isLive, type StripeSettings } from '../settings/stripe.ts'
 
 /** Sent along with a cancel, so that Stripe's report of it, which can be faster than our own write, tells why. */
 const STRIPE_REASONS = { customer: 'requested_by_customer', expired: 'abandoned', newCheckout: 'duplicate' } as const
@@ -25,6 +25,12 @@ export const isMissingRight = (error: unknown): boolean => error instanceof AppE
 /** In the metadata of the payment that `StripeCheck` opens. It has no order, so the shop does nothing else with it. */
 export const CHECK_PURPOSE = 'check-stripe'
 
+/**
+ * Stands behind the name of the shop on the bank statement of whoever pays with a card, for example "WEBSHOP* NO 100002". Stripe wants a letter
+ * in it and keeps at least 10 characters free for it, which is enough up to the number 9999999.
+ */
+export const statementSuffixOf = (orderNumber: string): string => `NO ${orderNumber}`
+
 /** What the shop reads from Stripe. A restricted key needs a right for each. */
 export type ListName = 'paymentIntents' | 'charges' | 'refunds' | 'disputes' | 'balanceTransactions' | 'events'
 
@@ -41,6 +47,9 @@ export function stripeProblemOf(error: unknown): StripeProblem | null {
   }
   return null
 }
+
+/** The same idempotency key came with another request before. */
+const isKeyUsedOtherwise = (error: unknown): boolean => error instanceof AppError && error.cause instanceof Stripe.errors.StripeIdempotencyError
 
 const TEMPORARY = [
   Stripe.errors.StripeConnectionError, Stripe.errors.StripeRateLimitError, Stripe.errors.StripeAPIError, Stripe.errors.StripeAuthenticationError,
@@ -77,12 +86,15 @@ export class StripeRefusal extends Error {
  * the answers change only with an update of the package.
  */
 export class StripeGateway {
+  /** Whether the keys are for real money. */
+  readonly isLive: boolean
   private readonly stripe: Stripe
   private readonly publishableKey: string
   private readonly webhookSecret: string
   private readonly shopName: string
 
   constructor({ secretKey, publishableKey, webhookSecret, apiUrl }: StripeSettings, shopName: string) {
+    this.isLive = isLive(secretKey)
     this.publishableKey = publishableKey
     this.webhookSecret = webhookSecret
     this.shopName = shopName
@@ -93,6 +105,14 @@ export class StripeGateway {
       telemetry: false,
       ...(apiUrl && { host: apiUrl.hostname, port: apiUrl.port, protocol: apiUrl.protocol === 'http:' ? 'http' : 'https' }),
     })
+  }
+
+  /**
+   * Whether the payment of the order was made with test keys and the shop has live ones now, or the other way round. Then Stripe says that it does
+   * not know it, which means nothing. False for an order whose mode is not known.
+   */
+  isOfOtherMode(order: Pick<OrderDocument, 'isLive'>): boolean {
+    return typeof order.isLive === 'boolean' && order.isLive !== this.isLive
   }
 
   /**
@@ -115,8 +135,15 @@ export class StripeGateway {
         },
       },
     }
+    const create = (request: Stripe.PaymentIntentCreateParams) =>
+      this.call(() => this.stripe.paymentIntents.create(request, { idempotencyKey: `order-${order._id.toHexString()}` }))
     try {
-      return await this.call(() => this.stripe.paymentIntents.create(params, { idempotencyKey: `order-${order._id.toHexString()}` }))
+      return await create({ ...params, statement_descriptor_suffix: statementSuffixOf(order.number) }).catch((error: unknown) => {
+        // The version before sent the same key without the text for the statement, and Stripe wants the same request for the same key. Then it
+        // returns the payment that is there.
+        if (isKeyUsedOtherwise(error)) return create(params)
+        throw error
+      })
     } catch (error) {
       if (!(error instanceof StripeRefusal)) throw error
       throw error.code === 'amount_too_small' ? Errors.amountTooSmall() : Errors.paymentUnavailable(error)
@@ -208,6 +235,8 @@ export class StripeGateway {
   createCheckIntent(amount: number, currency: Currency): Promise<Stripe.PaymentIntent> {
     const params: Stripe.PaymentIntentCreateParams = {
       amount, currency, automatic_payment_methods: { enabled: true }, description: `${this.shopName}, a check of the settings`, metadata: { purpose: CHECK_PURPOSE },
+      // As with an order, to see that the account takes it.
+      statement_descriptor_suffix: statementSuffixOf('100001'),
     }
     return this.call(() => this.stripe.paymentIntents.create(params, { idempotencyKey: `check-${crypto.randomUUID()}` }))
   }
