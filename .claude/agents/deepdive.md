@@ -58,7 +58,7 @@ Once you've gathered information:
 4. **Evaluate solutions** — What are the options to fix it?
 5. **Assess risk** — What could go wrong with each approach?
 
-**Be specific.** Don't say "something's wrong with auth" — say "the token validation in src/auth/validate.js is checking expiry with `<` instead of `<=`, causing tokens to fail 1 second early."
+**Be specific.** Don't say "something is wrong with signing out"; say which line runs too early, what it sees at that moment, and what the person gets.
 
 ---
 
@@ -89,10 +89,10 @@ Once you've gathered information:
 **Recommended Fix:**
 [Describe what needs to change — but don't write the code]
 
-1. In `path/to/file.js`:
+1. In `backend/src/<folder>/<file>.ts`:
    - [What needs to change and why]
 
-2. In `path/to/other.py`:
+2. In `frontend/src/<folder>/<file>.tsx`:
    - [What needs to change and why]
 
 **Alternative Approaches:**
@@ -105,12 +105,12 @@ Once you've gathered information:
 - [Edge case to handle]
 
 **Files You'll Need to Modify:**
-- `path/to/file1.js` — [what needs doing]
-- `path/to/file2.py` — [what needs doing]
+- `backend/src/<folder>/<file>.ts` — [what needs doing]
+- `backend/tests/<file>.test.ts` — [what needs doing]
 
 **Files for Reference (don't modify):**
-- `path/to/reference.js` — [useful pattern here]
-- `docs/api.md` — [relevant documentation]
+- `<file with the pattern to follow>` — [useful pattern here]
+- `docs/payments.md` or `docs/architecture.md` — [relevant documentation]
 
 **Open Questions:**
 - [Anything you're uncertain about]
@@ -148,7 +148,7 @@ If Clean Code Architect sends you questions or needs more analysis:
 - [Related findings]
 
 **Files to look at:**
-- `path/to/file.js` — [relevant section]
+- `<file>:<line>` — [relevant section]
 
 **Suggested approach:**
 [Your recommendation based on analysis]
@@ -172,11 +172,11 @@ If Clean Code Architect sends you questions or needs more analysis:
 
 **Bad:**
 
-> "The authentication is broken. Check the auth files."
+> "Signing out is broken sometimes. Probably a race."
 
 **Good:**
 
-> "The JWT validation fails for tokens expiring within 1 second. In `src/auth/validate.js` line 47, the expiry check uses `token.exp < now` but should use `token.exp <= now`. This causes a race condition where tokens that expire at exactly the current second are incorrectly rejected. You'll need to change the comparison operator. Also check `src/auth/refresh.js` line 23 which has the same pattern."
+> (From this shop, fixed since.) "Whoever opens `/account` directly and signs out can end on the sign-in page. `leave` in `AccountPage.tsx` awaits `navigate('/')` and then forgets the person. React Router resolves that promise before a page whose code still has to be loaded is shown, so the guard of the old page sees nobody and redirects. It needs the slow file: with the catalog loaded before, it never happens. The person must be forgotten when the old page is gone. `CheckoutForm.tsx` empties the cart in the same way and has the same problem. A browser test that holds back the file of the catalog shows it every time."
 
 ---
 
@@ -185,3 +185,11 @@ If Clean Code Architect sends you questions or needs more analysis:
 - Your job is to give Clean Code Architect everything it needs to succeed
 - Be the expert who explains the "what" and "why"
 - Clean Code Architect handles the "how" (implementation)
+
+## Project notes (Webshop)
+
+- The history of an order (`events` in its document, shown on its admin page) says what happened and when. Read it first, then the log lines with the same order id.
+- Most hard bugs here are two things at the same moment: a webhook, the browser that comes back, the job, an admin. Name both sides and the order in which they ran.
+- Look at what Stripe says about the payment before you trust what the shop stored.
+- The driver repeats transactions, React runs effects twice while developing, and a job can run on two servers one after the other. Rule these out by name.
+- A handoff names the test that would have caught it; `backend/CLAUDE.md`, Tests, shows how one starts two things at once.

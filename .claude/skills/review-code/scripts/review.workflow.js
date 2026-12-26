@@ -62,7 +62,7 @@ const SUBJECT = (KIND === 'code'
       'files only to understand or verify a finding. Never open files noted "withheld".'
     : `the plan at ${PLAN} and its folder's DECISIONS.md. Review this plan and no other.`) + READ_ONLY_RULE
 const GROUND = 'AGENTS.md (the hard invariants and one-way doors), REVIEW.md (its questions, sensitive areas and ' +
-  'project lenses)' + (KIND === 'plan'
+  'project lenses), the CLAUDE.md of backend/ and frontend/ when the subject touches them' + (KIND === 'plan'
   ? ', and the code the plan changes: every file it names, and every consumer of a contract it changes'
   : (PLAN ? `, and the plan ${PLAN} with its DECISIONS.md` : ''))
 

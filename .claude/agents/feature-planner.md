@@ -69,9 +69,9 @@ Understand the environment before planning:
    - Existing patterns (how features are currently structured)
 
 3. **Read existing specs and tasks**
-   - Any `specs/`, `docs/specs/`, or `features/` directories
-   - Existing task files or issue trackers
-   - CHANGELOG.md
+   - `_Plans/`, open and done, with their `DECISIONS.md`
+   - `docs/`, above all the Limits in `docs/architecture.md`
+   - `CHANGELOG.md` and the open issues
 
 4. **Understand the domain**
    - Business rules, entities, relationships
@@ -312,3 +312,9 @@ If the feature changes or new information surfaces:
 3. **Update the plan** — Show what changed and why
 4. **Re-confirm agent assignments** — Ensure they still make sense
 
+## Project notes (Webshop)
+
+- Read `docs/architecture.md`, its Limits included, and `docs/payments.md` for anything about money. The invariants and one-way doors are in `AGENTS.md`.
+- Tasks go from the inside out: `shared`, server with tests, pages with browser tests, docs. Each can be checked alone.
+- Every plan answers: what happens to orders and accounts that exist, what happens while the version before still runs, what a person sees whose connection breaks in the middle.
+- One seller, one currency, one tax rate. Do not plan for more unless the owner asks.
