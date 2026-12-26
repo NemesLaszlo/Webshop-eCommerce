@@ -16,13 +16,14 @@ repository; the look and how to check it are in `.claude/agents/frontend-develop
 
 ## Patterns
 
-- **Reading:** `useQuery(read(api.orders.get, { params: { id } }))`, or `readPage` for a list. `Loaded` shows the waiting and the error. The key is the path of the endpoint, so after
+- **Reading:** `useQuery(read(api.orders.get, { params: { id } }))`, or `readPage` for a list. `Loaded` shows the waiting and the error. The key is the path of the endpoint with the request, so after
   a change `useRefresh()(api.orders.list)` loads every page of the list again.
 - **Writing:** `useForm` with the schema from `shared` for a form, `useMutation` with `call` for a button. The server's errors land at their fields. `reword`, `placeError` and
   `liftFields` (`lib/serverErrors.ts`) turn an error code into the text or the place that fits this page.
-- **Sending twice is safe:** `useSentIds` gives the same content the same id, so a second try does not order or refund again.
-- **Filters and page numbers** live in the address (`useFilters`), the cart in `lib/cart.ts`, everything else that the server knows in TanStack Query. Nothing is copied into state.
-- **Money** is formatted by `useMoney` and never added up here. Prices, stock and totals come from the server.
+- **Sending twice is safe:** `useSentIds` gives the same content the same id, so a second try on the same page does not order or refund again. The ids are gone
+  when the page is left or loaded again: whoever comes back starts a new order or refund, and has to see first what the last one did.
+- **Filters and page numbers** live in the address (`useFilters`), the cart in `lib/cart.ts`, everything else that the server knows in TanStack Query. Only the draft of a form is a copy in state.
+- **Money** is formatted by `useMoney`. Prices, stock and totals come from the server; at most a page multiplies the price of a line with its quantity.
 - **Who is signed in** can change at any time, also in another tab. `sessionQuery` asks again when the window gets the focus, and `followSession` reacts to an error that says so. Either way,
   what belonged to the last person is forgotten.
 - **After leaving a page:** `navigate()` is over before the old page is gone. `usePageGone` waits for that.

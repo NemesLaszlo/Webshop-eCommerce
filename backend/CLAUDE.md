@@ -6,7 +6,7 @@ picture and `docs/payments.md` before touching `orders/`. Commands and invariant
 ## The way of a request
 
 `main.ts` starts everything. `http/app.ts` puts the middleware in order: security headers, the webhook of Stripe with its raw body, pictures, the origin
-check and the session, then `ApiRouter`. That one checks access and input from the description in `shared`, calls the handler, and cuts the answer down to what
+check and the session, the upload of pictures (raw body, admins only), the JSON parser, then `ApiRouter`. That one checks access and input from the description in `shared`, calls the handler, and cuts the answer down to what
 `shared` promises. An `AppError` goes to the caller with its code; everything else goes to the log, and the caller gets only the id of the request.
 
 | Folder | Owns |

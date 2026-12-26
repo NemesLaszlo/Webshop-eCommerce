@@ -262,9 +262,10 @@ case "$cmd" in
     [ $# -ge 2 ] || die "usage: scope.sh new <pack> <mode> [args...]"
     pack="$1"; shift
     check_pack "$pack"
-    [ -e "$pack/args" ] && die "$pack already holds a scope; use next, or pick another pack name"
-    for f in files.txt scope.diff delta.diff snapshot heads end round r1; do
-      [ -e "$pack/$f" ] && die "$pack already has a $f that is not from a scope; pick another pack name"
+    [ -f "$pack/args" ] && die "$pack already holds a scope; use next, or pick another pack name"
+    for f in args files.txt files.prev scope.diff delta.diff snapshot snapshot.prev heads end round r1; do
+      # -L too: a link to something that does not exist yet would let the script write there.
+      { [ -e "$pack/$f" ] || [ -L "$pack/$f" ]; } && die "$pack already has a $f that is not from a scope; pick another pack name"
     done
     mkdir -p "$pack" || die "cannot create $pack"
     # In a subshell, because it exits on an error. The pack then stays free for another try.

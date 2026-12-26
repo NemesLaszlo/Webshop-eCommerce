@@ -17,9 +17,9 @@ unless the owner accepts it with the reason recorded.
 
 ## When the change touches them
 
-10. **An endpoint.** Does its description in `shared` name the access, every error, and nothing that a caller must not see?
+10. **An endpoint.** Does its description in `shared` name the access, every error of its own (`ApiRouter` adds the common ones), and nothing that a caller must not see?
 11. **A stored document.** Is there a migration, can it run twice, and does the version before still work next to it?
-12. **A call to Stripe.** Does the contract test cover it, and does the caller tell "not there", "refused" and "no answer" apart?
+12. **A call to Stripe.** On the server, does the contract test cover it, and in the browser, a test in `tests/e2e/`? Does the caller tell "not there", "refused" and "no answer" apart?
 13. **A setting.** Does a wrong value stop the start with a message that names it, and do `.env.example` and `docs/deployment.md` list it? (A review
     pack leaves `.env.example` out, so the main session checks that file.)
 14. **A page.** Is it in `everyone.spec.ts`, and does it use the controls of `frontend/src/ui/`?
@@ -51,7 +51,7 @@ steps, who finishes the work?
 
 Applies when: `backend/src/orders/`, `frontend/src/orders/` or `shared/src/money.ts` is in the scope. Applies to plans: yes.
 
-Does anything treat a webhook, an answer in the browser or a stored field as proof that money moved, without reading it from Stripe? Is there a request that moves money without an
+Does anything treat a webhook, an answer in the browser or a stored field as proof that money moved, without reading it from Stripe? Is there a request of the server that moves money without an
 idempotency key from an id that was stored first? Is an amount added up anywhere but in `calculateTotals`? What happens when Stripe answers after the order has changed?
 
 ### nobody-else (correctness)

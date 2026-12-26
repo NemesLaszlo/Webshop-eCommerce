@@ -36,6 +36,6 @@ Plain and quiet. No hero banner, no slogan, no decoration, no gradient, no shado
 ## Before you report
 
 - Type check, lint and build pass (`AGENTS.md`, Commands and checks), and so do the browser tests of what you changed
-  (`npx playwright test <file> --project chromium`, one run at a time).
+  in every browser (`npx playwright test <file>`, one run at a time).
 - You looked at the page at 360, 768 and 1440 pixels, in light and dark.
 - Report the files you changed, the checks with their numbers, and what you did not check.
