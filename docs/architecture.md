@@ -55,7 +55,9 @@ and a job finishes what was interrupted.
 | `finish-refunds` | 1 minute | sends refunds that did not get to Stripe, and asks about those on their way |
 | `delete-unused-images` | 6 hours | removes pictures that no product and no order uses |
 
-A lease in the database makes sure that only one server runs a job at a time. Every job can also run twice without harm.
+A lease in the database makes sure that only one server runs a job at a time. When a job stops in the middle, the next
+run goes on. Money never moves twice, because Stripe knows the id of each request. An email can arrive twice, if the server stops right after
+sending it.
 
 ## Inside the pages
 

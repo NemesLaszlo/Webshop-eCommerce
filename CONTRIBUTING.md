@@ -21,7 +21,7 @@ line to set. No Stripe account is needed.
 The end-to-end tests run the built shop in Chromium, Firefox and WebKit:
 
 ```bash
-npx playwright install   # once, and after an update of Playwright
+npx playwright install   # once, and after an update of Playwright. On Linux, add --with-deps
 npm run test:e2e
 ```
 

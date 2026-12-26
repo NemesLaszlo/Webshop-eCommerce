@@ -90,19 +90,22 @@ closed for some seconds in between.
 Everything is in the database, the pictures too.
 
 ```bash
-docker compose exec -T mongo mongodump --archive --gzip --db webshop > "webshop-$(date +%F).archive.gz"
+docker compose exec -T mongo mongodump --oplog --archive --gzip > "webshop-$(date +%F).archive.gz"
 ```
 
-Run it every day and keep the files on another machine. To go back, stop the shop, restore and start it again:
+`--oplog` makes the copy show one moment, although the shop goes on working: an order and the stock it took are both in it, or neither is. Run
+it every day and keep the files on another machine. To go back, stop the shop, restore and start it again:
 
 ```bash
 docker compose stop shop
-docker compose exec -T mongo mongorestore --archive --gzip --drop < webshop-2026-12-25.archive.gz
+docker compose exec -T mongo mongorestore --oplogReplay --archive --gzip --drop < webshop-2026-12-25.archive.gz
 docker compose start shop
 ```
 
-Payments go on while the shop is stopped. After it starts again, it asks Stripe about all orders that were waiting. Orders that were made
-after the backup are missing, but their payments are in the Stripe Dashboard, with the number of the order.
+Payments go on while the shop is stopped. After it starts again, it asks Stripe about every waiting order whose time is over, before it cancels
+one. Orders that were made after the backup are missing, but their payments are in the Stripe Dashboard, with the number of the order.
+
+This is for the database of the Compose file. With a hosted one, use the backup of the provider.
 
 ## Watching it
 

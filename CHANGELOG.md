@@ -6,8 +6,9 @@ The shop is new. It shares its name and its idea with the version of 2021, but n
 
 - Written in TypeScript, from the database to the pages, with one description of the API for both sides.
 - Payments with Stripe in the shop: cards, wallets, 3-D Secure, slow payment methods, partial refunds, disputes. PayPal is gone.
-- Orders take their goods from the stock, hold them for 30 minutes and return them when nobody pays.
-- Prices, totals and payments are decided by the server. Before, the browser could set them.
+- Orders take their goods from the stock, hold them for 30 minutes and return them when nobody pays. While a bank is still working on a payment,
+  they stay held.
+- The server decides prices and totals, and only Stripe says whether an order is paid. Before, the browser could set all of it.
 - Accounts with password reset, limits against guessing, and deletion.
 - An admin area with an overview, orders, refunds, products, pictures and accounts.
 - Emails about orders, payments, parcels and refunds.

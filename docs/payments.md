@@ -62,7 +62,7 @@ starts.
 stripe listen --forward-to localhost:5000/api/webhooks/stripe --events payment_intent.succeeded,payment_intent.processing,payment_intent.payment_failed,payment_intent.canceled,refund.created,refund.updated,refund.failed,charge.dispute.created,charge.dispute.closed
 ```
 
-With `docker compose up`, the shop listens on port 8080 instead of 5000.
+This is for `npm run dev`. With `docker compose up`, the shop listens on port 8080, so write `localhost:8080` instead.
 
 To try the shop without the Stripe CLI, write `whsec_none` as the secret. Payments still work, because the shop asks Stripe when the customer
 comes back. Refunds and disputes that are made in the Dashboard do not arrive.
