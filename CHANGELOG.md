@@ -48,6 +48,10 @@ The shop is new. It shares its name and its idea with the version of 2021, but n
   already run the shop: add three events to the webhook in the Stripe Dashboard, `charge.dispute.updated`, `charge.dispute.funds_withdrawn` and
   `charge.dispute.funds_reinstated`. A dispute that was lost before this update is not counted by itself. An order that missed a refund from the Dashboard, because it
   did not fit beside a refund that failed later, corrects itself when an admin tries "Paid back another way", or when a refund of it fails. See [Disputes](docs/payments.md#disputes).
+- The shop asks Stripe every 15 minutes for events that the webhook did not bring, so a refund from the Dashboard or a dispute is not lost. If you already run the shop
+  with a restricted key, give it the right to read Events.
+- `npm run cli -- check-stripe` says whether the keys, the webhook, the domain and the account at Stripe are right. It charges nobody, also with live keys.
+- `SHOP_ALERT_EMAIL`: an address that gets an email when a refund failed, a payment does not fit its order, or the events of Stripe do not arrive.
 - Emails about orders, payments, parcels and refunds.
 - Docker image and Compose file, health checks, migrations, tests with a real database.
 

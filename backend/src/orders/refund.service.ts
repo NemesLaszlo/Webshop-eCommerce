@@ -5,6 +5,7 @@ import type { Database } from '../database/database.ts'
 import type { OrderDocument, OrderRefund } from '../database/documents.ts'
 import { AppError, Errors } from '../errors.ts'
 import type { Logger } from '../log.ts'
+import type { AlertService } from '../mail/alert.service.ts'
 import type { MailService } from '../mail/mail.service.ts'
 import type { MailTemplates } from '../mail/templates.ts'
 import type { DisputeService } from './dispute.service.ts'
@@ -35,6 +36,7 @@ export class RefundService {
   private readonly store: OrderStore
   private readonly gateway: StripeGateway
   private readonly disputes: DisputeService
+  private readonly alerts: AlertService
   private readonly mails: MailService
   private readonly templates: MailTemplates
   private readonly log: Logger
@@ -44,6 +46,7 @@ export class RefundService {
     store: OrderStore
     gateway: StripeGateway
     disputes: DisputeService
+    alerts: AlertService
     mails: MailService
     templates: MailTemplates
     log: Logger
@@ -52,6 +55,7 @@ export class RefundService {
     this.store = services.store
     this.gateway = services.gateway
     this.disputes = services.disputes
+    this.alerts = services.alerts
     this.mails = services.mails
     this.templates = services.templates
     this.log = services.log
@@ -120,10 +124,11 @@ export class RefundService {
    */
   async refundLatePayment(orderId: ObjectId): Promise<OrderDocument> {
     const refundId = `late-${orderId.toHexString()}`
-    const order = await this.store.change(orderId, (order) => {
+    const order = await this.store.change(orderId, async (order, session) => {
       const rest = restOf(order)
       if (rest === 0 || order.refunds.some((refund) => refund.id === refundId)) return false
       this.addRefund(order, refundId, rest, SHOP_REASONS.latePayment, null)
+      await this.alerts.aboutOrder('latePayment', order, rest, session)
     })
     return this.send(order, refundId)
   }
@@ -248,14 +253,15 @@ export class RefundService {
     const status = statusOf(latest)
     // One that is still on its way can succeed at any moment.
     const isSucceededAtStripe = status !== 'failed'
-    return this.store.change(orderId, (order) => {
+    return this.store.change(orderId, async (order, session) => {
       const refund = order.refunds.find(({ id }) => id === refundId)
       if (refund?.status !== 'failed' || (refund.isSucceededAtStripe ?? false) === isSucceededAtStripe) return false
       refund.isSucceededAtStripe = isSucceededAtStripe
       if (isSucceededAtStripe) {
         const amount = formatMoney(latest.amount, order.currency)
         const state = status === 'succeeded' ? 'had succeeded' : 'was still on its way'
-        addEventOnce(order, `Stripe said that the refund ${latest.id} of ${amount} ${state}. Look at the payment before you pay anything back.`)
+        const isNews = addEventOnce(order, `Stripe said that the refund ${latest.id} of ${amount} ${state}. Look at the payment before you pay anything back.`)
+        if (isNews) await this.alerts.aboutOrder('refundMismatch', order, latest.amount, session)
       }
     })
   }
@@ -271,7 +277,10 @@ export class RefundService {
       // An error would only make Stripe send the same report for days.
       if (!fitsPayment(order, report.amount)) {
         const amount = formatMoney(report.amount, order.currency)
-        return addEventOnce(order, `Stripe reported the refund ${report.id} of ${amount}. It was more than what was left of this order then, so it was not counted.`)
+        const isNews = addEventOnce(order, `Stripe reported the refund ${report.id} of ${amount}. It was more than what was left of this order then, so it was not counted.`)
+        if (!isNews) return false
+        await this.alerts.aboutOrder('refundMismatch', order, report.amount, session)
+        return
       }
       refund = this.addForeignRefund(order, refundId, report)
     }
@@ -290,6 +299,7 @@ export class RefundService {
     if (status === 'failed') {
       countFailedRefund(order, refund.amount)
       addEvent(order, 'refundFailed', null, note)
+      await this.alerts.aboutOrder('refundFailed', order, refund.amount, session)
     }
     const wasUnpaid = order.status === 'pendingPayment'
     settleMoney(order)
@@ -316,8 +326,9 @@ const ourIdOf = (refund: Stripe.Refund): string => refund.metadata?.refundId ?? 
 
 const countFailures = ({ events }: OrderDocument): number => events.filter(({ type }) => type === 'refundFailed').length
 
-/** Stripe repeats its reports, but the history says it once. The note names the refund. Returns false when it is there already, for `OrderStore.change`. */
-function addEventOnce(order: OrderDocument, note: string): void | false {
+/** Stripe repeats its reports, but the history says it once. The note names the refund. Returns false when it is there already. */
+function addEventOnce(order: OrderDocument, note: string): boolean {
   if (order.events.some((event) => event.note === note)) return false
   addEvent(order, 'refundFailed', null, note)
+  return true
 }

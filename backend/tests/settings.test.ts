@@ -134,7 +134,7 @@ describe('settings', () => {
       MAIL_FROM: 'my-secret',
       NODE_ENV: 'my-secret', PORT: 'my-secret', PUBLIC_URL: 'my-secret', TRUST_PROXY: 'my-secret', LOG_LEVEL: 'my-secret', MONGODB_URI: 'my-secret',
       SHOP_NAME: 'my-secret'.repeat(10), SHOP_COUNTRIES: 'my-secret', SHOP_SHIPPING_FEE: 'my-secret', SHOP_FREE_SHIPPING_FROM: 'my-secret', SHOP_TAX_PERCENT: 'my-secret',
-      SHOP_KEEP_ORDER_DATA_YEARS: 'my-secret', SHOP_RESERVATION_MINUTES: 'my-secret', SHOP_LOW_STOCK: 'my-secret',
+      SHOP_KEEP_ORDER_DATA_YEARS: 'my-secret', SHOP_RESERVATION_MINUTES: 'my-secret', SHOP_LOW_STOCK: 'my-secret', SHOP_ALERT_EMAIL: 'my-secret',
       STORAGE: 'my-secret',
       PICTURE_MAX_MB: 'my-secret', PICTURE_MAX_MEGAPIXELS: 'my-secret', PICTURES_PER_PRODUCT: 'my-secret',
       SESSION_LIFETIME: 'my-secret', RESET_LINK_LIFETIME: 'my-secret', EMAIL_LINK_LIFETIME: 'my-secret',

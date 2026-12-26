@@ -7,7 +7,7 @@ import { AppError, Errors } from '../errors.ts'
 import type { Logger } from '../log.ts'
 import { addEvent, type OrderStore } from './order.store.ts'
 import { disputeStateOf, isOpenState, settleMoney, stateOfStatus } from './orderMoney.ts'
-import type { StripeGateway } from './stripe.gateway.ts'
+import { UnsettledError, type StripeGateway } from './stripe.gateway.ts'
 
 /** Mostly it takes two: one that writes, and one that finds nothing new. */
 const MAX_ROUNDS = 3
@@ -41,8 +41,8 @@ export class DisputeService {
       const seen = (await this.store.get(orderId)).disputes.find(({ id }) => id === disputeId)
       if (await this.write(orderId, seen, await this.read(disputeId))) return
     }
-    // Stripe sends the event again.
-    throw Errors.paymentUnavailable(`The dispute ${disputeId} changed each time it was read`)
+    // The webhook gets the event again from Stripe, and the catch-up reads it again in its next run.
+    throw Errors.paymentUnavailable(new UnsettledError(`The dispute ${disputeId} changed each time it was read`))
   }
 
   /** For a decision that cannot wait for the reports of Stripe. */

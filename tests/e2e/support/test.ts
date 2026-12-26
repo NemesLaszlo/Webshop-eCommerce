@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto'
 import { test as base, expect, type BrowserContext, type Locator, type Page } from '@playwright/test'
-import { api, type CartItemDTO, type ShopConfigDTO } from '@webshop/shared'
+import { api, type CartItemDTO, type OverviewDTO, type ShopConfigDTO } from '@webshop/shared'
 import { CONTROL_URL, SHOP_URL } from './settings.ts'
 import { ADDRESS, call, PASSWORD, Shop, unique } from './shop.ts'
 import { routeStripe } from './stripe.ts'
@@ -135,6 +135,13 @@ export const changeSettings = (page: Page, settings: Partial<ShopConfigDTO>) =>
   page.route('**/api/config', async (route) => {
     const response = await route.fetch()
     await route.fulfill({ response, json: { ...await response.json() as ShopConfigDTO, ...settings } })
+  })
+
+/** The overview as it is with other news about the events of Stripe. The real ones belong to all tests that run at the same time. */
+export const changeWebhook = (page: Page, webhook: OverviewDTO['webhook'] | undefined) =>
+  page.route('**/api/admin/overview', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...await response.json() as OverviewDTO, webhook } })
   })
 
 /** The server gets the next order, but the browser never hears of it. */

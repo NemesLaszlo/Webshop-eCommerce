@@ -4,7 +4,7 @@ import { PICTURE } from './support/app.ts'
 import { api, type AdminPaymentDTO, type ImageDTO } from '@webshop/shared'
 import { call, payOrder, placeOrder, placePaidOrder, unique, type Shop } from './support/shop.ts'
 import { readPayment, reportDispute, setDispute, setPayment, setRefunds, tellShop } from './support/stripe.ts'
-import { changeSettings, expect, signIn, signUp, signUpAdmin, test } from './support/test.ts'
+import { changeSettings, changeWebhook, expect, signIn, signUp, signUpAdmin, test } from './support/test.ts'
 
 test('an admin adds a product with a picture, and customers see it', async ({ page, openOther, shop }) => {
   await signUpAdmin(page, shop)
@@ -131,6 +131,45 @@ test('an admin sees on the overview that a payment is disputed, and finds the or
   await link.click()
   await expect(page).toHaveURL(new RegExp(`/admin/orders/${disputed.id}$`))
   await expect(page.getByText('Dispute opened')).toBeVisible()
+})
+
+test('the overview says when the events of Stripe do not reach the shop, and what to do', async ({ page, shop }) => {
+  await signUpAdmin(page, shop)
+  const title = page.getByRole('heading', { name: 'Check the connection to Stripe' })
+  const catchesUp = page.getByText('Orders catch up by themselves')
+  const [before, after] = ['2026-12-20T10:00:00.000Z', '2026-12-22T10:00:00.000Z']
+  const open = async (webhook: Parameters<typeof changeWebhook>[1]) => {
+    await page.unrouteAll({ behavior: 'wait' })
+    await changeWebhook(page, webhook)
+    await page.goto('/admin')
+    await expect(page.getByRole('heading', { name: 'Revenue', exact: true })).toBeVisible()
+  }
+
+  await test.step('an event with the payload style Thin, after the last one that arrived', async () => {
+    await open({ acceptedAt: before, refusedAt: after, refusedReason: 'thin', missedAt: null })
+    await expect(title).toBeVisible()
+    await expect(page.getByText(/^On Dec 22, 2026, .* Make the endpoint in the Stripe Dashboard again with the payload style Snapshot, and put its new secret into STRIPE_WEBHOOK_SECRET\.$/)).toBeVisible()
+    await expect(catchesUp).toBeVisible()
+  })
+  await test.step('an event that the shop could not handle', async () => {
+    await open({ acceptedAt: before, refusedAt: after, refusedReason: 'failed', missedAt: null })
+    await expect(page.getByText(/^On Dec 22, 2026, .* The log of the server says why\./)).toBeVisible()
+    await expect(page.getByText('an order may not be up to date')).toBeVisible()
+    await expect(catchesUp).toHaveCount(0)
+  })
+  await test.step('an event that did not arrive', async () => {
+    await open({ acceptedAt: before, refusedAt: null, refusedReason: null, missedAt: after })
+    await expect(page.getByText(/^An event of Dec 22, 2026, .* did not arrive\. .* npm run cli -- check-stripe tells more\.$/)).toBeVisible()
+    await expect(catchesUp).toBeVisible()
+  })
+  await test.step('nothing for a new shop, one that works, and the version before', async () => {
+    for (const webhook of [
+      { acceptedAt: null, refusedAt: null, refusedReason: null, missedAt: null }, { acceptedAt: after, refusedAt: null, refusedReason: null, missedAt: null }, undefined,
+    ]) {
+      await open(webhook)
+      await expect(title).toHaveCount(0)
+    }
+  })
 })
 
 test('an admin changes the stock, and an old answer does not bring the old number back', async ({ page, shop }) => {
