@@ -1,6 +1,7 @@
 import type { AdminOrderDTO, CancelReason } from '@webshop/shared'
 import { CalendarDays, History, MapPin, ShoppingBag, User } from 'lucide-react'
 import { countryName, formatDate, formatDateTime, formatTime } from '../lib/format.ts'
+import { OrderPolicies } from '../orders/OrderPolicies.tsx'
 import { TextLink } from '../ui/controls.tsx'
 import { PageHeading, Section } from '../ui/page.tsx'
 import { Address } from '../ui/shopParts.tsx'
@@ -39,7 +40,10 @@ export function Order({ order }: { order: AdminOrderDTO }) {
           <Section title="Ship to" icon={MapPin}>
             {order.personalDataRemovedAt ? <p className="text-sm">{countryName(order.shippingAddress.country)}</p> : <Address address={order.shippingAddress} />}
           </Section>
-          <Section title="Dates" icon={CalendarDays}><Dates order={order} /></Section>
+          <Section title="Dates" icon={CalendarDays}>
+            <Dates order={order} />
+            <div className="mt-1.5"><OrderPolicies policies={order.policies} /></div>
+          </Section>
         </div>
         <Section title="History" icon={History}><OrderHistory events={order.events} /></Section>
       </div>

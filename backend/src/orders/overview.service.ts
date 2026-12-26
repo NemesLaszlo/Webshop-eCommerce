@@ -1,6 +1,7 @@
 import { MAX_LOW_STOCK_NAMED, type OverviewDTO } from '@webshop/shared'
 import type { Database } from '../database/database.ts'
 import type { ShopSettings } from '../settings/shop.ts'
+import type { PolicyService } from '../shop/policy.service.ts'
 import { HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_TO_BE_SHIPPED } from './order.store.ts'
 import { REST } from './orderMoney.ts'
 
@@ -11,16 +12,18 @@ const DAY = 24 * 60 * 60_000
 export class OverviewService {
   private readonly database: Database
   private readonly lowStock: number
+  private readonly policies: PolicyService
 
-  constructor(database: Database, { lowStock }: ShopSettings) {
+  constructor(database: Database, { lowStock }: ShopSettings, policies: PolicyService) {
     this.database = database
     this.lowStock = lowStock
+    this.policies = policies
   }
 
   async get(): Promise<OverviewDTO> {
     const today = new Date().setUTCHours(0, 0, 0, 0)
     const from = new Date(today - (DAYS - 1) * DAY)
-    const [paid, toShipCount, openDisputeCount, owedRefundCount, lowStock] = await Promise.all([
+    const [paid, toShipCount, openDisputeCount, owedRefundCount, lowStock, emptyPages] = await Promise.all([
       this.database.orders.aggregate<{ _id: string; revenue: number; orderCount: number }>([
         { $match: { paidAt: { $gte: from } } },
         {
@@ -35,6 +38,7 @@ export class OverviewService {
       this.database.orders.countDocuments(HAS_OPEN_DISPUTE),
       this.database.orders.countDocuments(HAS_OWED_REFUND),
       this.database.products.find({ isActive: true, stock: { $lte: this.lowStock } }).sort({ stock: 1, _id: 1 }).limit(MAX_LOW_STOCK_NAMED).toArray(),
+      this.policies.listEmpty(),
     ])
     const byDay = new Map(paid.map((day) => [day._id, day]))
     const days = Array.from({ length: DAYS }, (_, index) => {
@@ -49,6 +53,7 @@ export class OverviewService {
       owedRefundCount,
       lowStock: lowStock.map((product) => ({ id: product._id.toHexString(), name: product.name, stock: product.stock })),
       days,
+      emptyPages,
     }
   }
 }

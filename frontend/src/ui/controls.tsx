@@ -24,12 +24,15 @@ export function ButtonLink({ look = 'plain', className = '', ...props }: LinkPro
 
 export const TextLink = ({ className = '', ...props }: LinkProps) => <Link {...props} className={`${LINK} ${className}`} />
 
-/** To a page of somebody else, in a new tab. */
+/** To a page of somebody else, or to one of the shop that must not take the place of this one. It opens in a new tab. */
 export const OutsideLink = ({ href, className = '', children }: { href: string; className?: string | undefined; children: ReactNode }) => (
   <a href={href} target="_blank" rel="noreferrer" className={`${LINK} [overflow-wrap:anywhere] ${className}`}>
     {children}<ExternalLink size={14} aria-hidden className="ml-1 inline align-[-0.125em]" /><span className="sr-only">, opens a new tab</span>
   </a>
 )
+
+/** Opens the mail program. */
+export const MailLink = ({ address }: { address: string }) => <a href={`mailto:${address}`} className={`${LINK} [overflow-wrap:anywhere]`}>{address}</a>
 
 export function IconButton({ icon: Icon, label, className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: LucideIcon; label: string }) {
   return (

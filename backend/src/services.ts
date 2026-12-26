@@ -23,6 +23,7 @@ import { OverviewService } from './orders/overview.service.ts'
 import { PaymentService } from './orders/payment.service.ts'
 import { RefundService } from './orders/refund.service.ts'
 import { StripeGateway } from './orders/stripe.gateway.ts'
+import { PolicyService } from './shop/policy.service.ts'
 import { RateLimiter } from './shop/rateLimiter.ts'
 import type { FileStore } from './storage/fileStore.ts'
 
@@ -42,6 +43,7 @@ export function createServices({ database, files, cache, config, log }: Parts) {
   const limiter = new RateLimiter(database, config.limits)
   const templates = new MailTemplates({ publicUrl, shopName: shop.name, settings: accountSettings })
   const mails = new MailService(database, config.mail, log)
+  const policies = new PolicyService(database, config.isOnline)
 
   const sessions = new SessionService(database, publicUrl, accountSettings)
   const users = new UserService(database, sessions)
@@ -50,11 +52,11 @@ export function createServices({ database, files, cache, config, log }: Parts) {
   const gateway = new StripeGateway(config.stripe, shop.name)
   const disputes = new DisputeService(store, gateway, log)
   const refunds = new RefundService({ database, store, gateway, disputes, mails, templates, log })
-  const payments = new PaymentService({ database, store, gateway, disputes, refunds, mails, templates, limiter, log })
+  const payments = new PaymentService({ database, store, gateway, disputes, refunds, policies, mails, templates, limiter, log })
   const adminPayments = new AdminPaymentService({ store, gateway, disputes, limiter, log })
-  const orders = new OrderService({ database, shop, store, payments, users, mails, templates, limiter, log })
+  const orders = new OrderService({ database, shop, store, payments, policies, users, mails, templates, limiter, log })
   const oldOrders = new OldOrderService({ database, shop, store, log })
-  const overview = new OverviewService(database, shop)
+  const overview = new OverviewService(database, shop, policies)
 
   const emailLinks = new EmailLinkService({ database, mails, templates, limiter, settings: accountSettings })
   const accounts = new AccountService({ database, sessions, users, emailLinks, payments, mails, templates, limiter, settings: accountSettings })
@@ -67,6 +69,7 @@ export function createServices({ database, files, cache, config, log }: Parts) {
 
   return {
     accounts, adminPayments, catalog, emailLinks, gateway, images, mails, oldOrders, orders, overview, payments, products, refunds, reviews, sessions, store, users,
+    policies,
   }
 }
 

@@ -11,7 +11,8 @@ look.
 3. The customer pays in the form of Stripe. The bank may ask for an approval (3-D Secure).
 4. Something tells the server that there is news: the webhook, the browser that comes back, or the job.
 5. The server asks Stripe for the state of the payment.
-6. The order becomes paid, once, together with its email.
+6. The order becomes paid, once, together with its email. The email holds the terms that the order was placed under. When they cannot be read, it has links to them, and the
+   order becomes paid all the same.
 
 So it makes no difference when a webhook is lost, late, repeated or in the wrong order.
 

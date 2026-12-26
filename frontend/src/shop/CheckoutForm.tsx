@@ -3,8 +3,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { MapPin, ShoppingBag } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { call, hasCode } from '../api/client.ts'
-import { keepAnswer, orderKey, useConfig, useRefresh, useUser } from '../api/queries.ts'
+import { ApiError, call, hasCode } from '../api/client.ts'
+import { keepAnswer, orderKey, policiesQuery, useConfig, usePolicyVersions, useRefresh, useUser } from '../api/queries.ts'
 import { cart } from '../lib/cart.ts'
 import { countryName, useMoney } from '../lib/format.ts'
 import { liftFields, placeError, reword } from '../lib/serverErrors.ts'
@@ -18,10 +18,12 @@ import { Select } from '../ui/Select.tsx'
 import { Section } from '../ui/page.tsx'
 import { Totals } from '../ui/shopParts.tsx'
 import { whenOld } from '../ui/styles.ts'
+import { PolicyLine } from './PolicyLine.tsx'
 
 /** Where the words of the server do not say what to do next. */
 const MESSAGES = {
   'order.total_changed': 'A price has changed. The new total is in the summary. Please check it and continue.',
+  'order.policies_changed': 'Our terms have changed. Please read them and continue.',
   'product.insufficient_stock': 'There is not enough stock left for a product in your cart.',
   'product.not_available': 'A product in your cart is no longer sold.',
   'order.checkout_reused': 'Your order changed while it was being sent. Please check it and continue.',
@@ -37,6 +39,7 @@ export function CheckoutForm({ items, quote, isOld, lastAddress }: { items: Cart
   const navigate = useNavigate()
   const pageGone = usePageGone()
   const options = countries.map((code) => ({ value: code, label: countryName(code) })).sort((a, b) => a.label.localeCompare(b.label))
+  const versions = usePolicyVersions()
   const sent = useSentIds()
   const [wasSent, setSent] = useState(false)
 
@@ -49,7 +52,9 @@ export function CheckoutForm({ items, quote, isOld, lastAddress }: { items: Cart
     setSent(true)
     const content = { items, shippingAddress, expectedTotal: quote.totals.total }
     // The same content keeps its id: when only the answer got lost, sending it again finds the order instead of making a second one.
-    const send = () => call(api.orders.create, { body: { checkoutId: sent.idOf(content), ...content } })
+    // The versions of the terms are no part of the content: they can change between two tries, and the second one still has to find the order.
+    const policies = { terms: versions.terms ?? null, returns: versions.returns ?? null }
+    const send = () => call(api.orders.create, { body: { checkoutId: sent.idOf(content), ...content, policies } })
     const order = await send()
       .then((found) => {
         // It was placed by a try whose answer got lost, and is over since then. One that was paid is shown, never ordered again.
@@ -62,6 +67,10 @@ export function CheckoutForm({ items, quote, isOld, lastAddress }: { items: Cart
         if (hasCode(error, 'order.total_changed', 'product.insufficient_stock', 'product.not_available', 'order.checkout_reused')) {
           // The message speaks of the new prices, so it waits for them. If they do not come, the old ones stay and the server refuses again.
           await refresh(api.orders.quote)
+        }
+        if (hasCode(error, 'order.policies_changed')) {
+          // Also when the list was never there, because it could not be loaded with the shop.
+          await client.fetchQuery({ ...policiesQuery, staleTime: 0 }).catch(() => { throw new ApiError('offline', 'We could not load our terms. Please try again.') })
         }
         throw error
       })
@@ -106,6 +115,7 @@ export function CheckoutForm({ items, quote, isOld, lastAddress }: { items: Cart
               </>
             )}
           </p>
+          <PolicyLine versions={versions} />
           <Button type="submit" look="primary" className="w-full" isBusy={form.isBusy} disabled={!quote.canOrder || isOld}>Continue to payment</Button>
         </div>
       </Section>

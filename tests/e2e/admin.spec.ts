@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { PICTURE } from './support/app.ts'
 import { api, type AdminPaymentDTO, type ImageDTO } from '@webshop/shared'
 import { call, payOrder, placeOrder, placePaidOrder, unique, type Shop } from './support/shop.ts'
@@ -301,6 +301,9 @@ test('an admin sees what to do about a dispute and until when, and what the bank
   const { customer, email, order, paymentId } = await openPaidOrder({ page, openOther, shop })
   const refund = page.getByRole('button', { name: 'Refund' })
   const disputeId = `dp_${unique()}`
+  const ship = page.getByRole('button', { name: 'Mark as shipped' })
+  const colorOf = (button: Locator) => button.evaluate((element) => getComputedStyle(element).backgroundColor)
+  expect(await colorOf(ship), 'the main button').not.toBe(await colorOf(refund))
 
   // The bank only asks. A refund still works.
   await reportDispute(disputeId, paymentId, 'warning_needs_response')
@@ -308,6 +311,8 @@ test('an admin sees what to do about a dispute and until when, and what the bank
   await expect(page.getByText("The customer's bank asks about this payment")).toBeVisible()
   await expect(page.getByText(/Answer in the Stripe Dashboard by Jan 1[45], 2027/)).toBeVisible()
   await expect(page.getByText('A full refund can end it too.')).toBeVisible()
+  await expect(page.getByText('Do not ship the order until this is over.')).toBeVisible()
+  expect(await colorOf(ship), 'nothing invites to ship it').toBe(await colorOf(refund))
   await refund.click()
 
   // Now it wants the money back, while somebody fills in a refund. The page says why that does not work any more.

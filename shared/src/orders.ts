@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { amountSchema, dateSchema, flagQuery, idSchema, MAX_AMOUNT, optionalText, pageQuery, searchQuery, text } from './common.ts'
 import { CURRENCIES } from './money.ts'
+import { orderPoliciesDTO, POLICY_SLUGS } from './pages.ts'
 
 /**
  * pendingPayment → paid → shipped → delivered. An order that is not paid in time becomes cancelled, and one whose whole amount went
@@ -97,6 +98,8 @@ export const createOrderDTO = z.object({
   shippingAddress: addressDTO,
   /** The total that the customer saw. When a price has changed since, nothing is ordered. */
   expectedTotal: sum.max(MAX_AMOUNT, 'This is more than one order can cost. Please order less at once.'),
+  /** What the page linked above its button. When one of them is no longer the current one, nothing is ordered. Only a page of the version before leaves it out. */
+  policies: orderPoliciesDTO.optional(),
 }).meta({ id: 'CreateOrderDTO' })
 export type CreateOrderDTO = z.infer<typeof createOrderDTO>
 
@@ -132,6 +135,8 @@ export const orderDTO = orderSummaryDTO.omit({ total: true }).extend({
   totals: totalsDTO,
   taxPercent: z.number(),
   shippingAddress: addressDTO,
+  /** The versions of Terms and Returns that the order was placed under. Null when that was not recorded. */
+  policies: orderPoliciesDTO.nullable(),
   /** Until then the goods are held for this customer. Only while the payment is pending. */
   reservedUntil: dateSchema.nullable(),
   /** The bank is still working on it, as with a direct debit. */
@@ -326,6 +331,8 @@ export const overviewDTO = z.object({
   lowStock: z.array(z.object({ id: idSchema, name: z.string(), stock: z.int() })),
   /** One entry for each of the last 30 days, the oldest first. */
   days: z.array(z.object({ day: z.iso.date(), revenue: z.int(), orderCount: z.int() })),
+  /** The pages that customers cannot read, because they were never written or were taken away, or hold a demo text while the shop is online. */
+  emptyPages: z.array(z.enum(POLICY_SLUGS)),
 }).meta({ id: 'OverviewDTO' })
 export type OverviewDTO = z.infer<typeof overviewDTO>
 

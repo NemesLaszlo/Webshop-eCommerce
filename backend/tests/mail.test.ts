@@ -1,6 +1,5 @@
 import { spawn } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { createServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { GenericContainer, Wait, type StartedTestContainer } from 'testcontainers'
@@ -11,30 +10,11 @@ import { sendTestEmail } from '../src/mail/testEmail.ts'
 import { warnAboutTestMailbox } from '../src/mail/testMailbox.ts'
 import { openMailServer } from '../src/mail/transport.ts'
 import type { MailSettings } from '../src/settings/mail.ts'
+import { openFakeServer } from './support/mailServer.ts'
 
 const SETTINGS: MailSettings = { host: '127.0.0.1', port: 1, security: 'none', auth: null, timeout: 5_000, from: 'Webshop <shop@example.com>' }
 const TO = 'anna@example.com'
 
-/** A mail server that answers "250 ok" to everything but what `answers` holds, by the start of the command. It remembers the commands. */
-async function openFakeServer(answers: Record<string, string> = {}, greeting = '220 ready\r\n') {
-  const commands: string[] = []
-  const server = createServer((socket) => {
-    let isBody = false
-    socket.write(greeting)
-    socket.on('data', (data) => {
-      for (const command of String(data).split('\r\n').filter(Boolean)) {
-        if (isBody && command !== '.') continue
-        isBody = command === 'DATA'
-        commands.push(command)
-        const [, answer = '250 ok'] = Object.entries({ DATA: '354 go on', ...answers }).find(([start]) => command.startsWith(start)) ?? []
-        socket.write(`${answer}\r\n`)
-      }
-    })
-    socket.on('error', () => {})
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  return { port: (server.address() as AddressInfo).port, commands, [Symbol.dispose]: () => void server.close() }
-}
 const WITH_SIGN_IN = { EHLO: '250-hello\r\n250 AUTH PLAIN' }
 
 describe('the connection to the mail server', () => {
