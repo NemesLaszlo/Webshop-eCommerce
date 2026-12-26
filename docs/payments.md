@@ -159,12 +159,13 @@ order has a mark. After you changed from test keys to live ones, or back, the sh
 | A test order in a shop with live keys | has the mark "Test". It does not count on the overview, and cannot be refunded or recorded as paid back another way. Close a withdrawal from it. A refund on its way stays as it is. When nobody paid it, it is canceled |
 | An order with real money in a shop with test keys | cannot be refunded, recorded as paid back another way, canceled or paid until the live keys are back, and its goods stay reserved |
 
-The shop does not know the kind of orders from before the end of December 2026, until it hears of their payment again or the command below has asked Stripe.
+The shop does not know the kind of orders from before the end of December 2026. One that still waits for its payment learns it from the next news about it. One that was paid
+does not: it has no mark and counts on the overview. The command below asks Stripe. With `--yes`, it deletes the test orders and marks the real ones.
 
 ### Deleting test orders
 
-This command deletes the orders that were paid with test keys and those of the demo data. Without `--yes`, it only says what it would do. It names
-every order by its number, and says whether the keys are test or live ones:
+This command deletes the orders that were paid with test keys and those of the demo data. Without `--yes`, it only says what it would do, and
+remembers nothing. It names by its number every order that it deletes or keeps for a reason, counts those with real money, and says whether the keys are test or live ones:
 
 ```bash
 docker compose exec shop node backend/dist/cli.js delete-test-orders
@@ -273,7 +274,8 @@ npm run cli -- check-stripe
 docker compose exec shop node backend/dist/cli.js check-stripe
 ```
 
-It prints a line for each check, with `ok`, `PROBLEM` or `not checked`, and ends with the exit code 1 when there is a problem:
+It prints a line for each check, with `ok`, `PROBLEM` or `not checked`. Only `PROBLEM` ends with the exit code 1. A right that the key lacks is `not checked`, except Payment
+Intents, which is a `PROBLEM`. So read these lines too. The command only tries to read, so it does not show whether the key may pay money back:
 
 - Stripe takes the secret key, and the key may read what the shop needs. For each right that is missing, it says what the shop loses.
 - The clock of the server is at most 5 minutes off.
@@ -319,7 +321,7 @@ Any future date and any CVC work. Stripe has [many more](https://docs.stripe.com
    [Setting up Stripe](#setting-up-stripe) once more there, and set the [name on the bank statement](#the-name-on-the-bank-statement).
 6. **Put the three live values into `.env`**, with `PUBLIC_URL` as the real address with `https`, and run `docker compose up -d --wait`. With a live key, the server
    refuses a webhook secret that is too short to be a real one.
-7. **Run [`check-stripe`](#checking-the-setup)** until no line says `PROBLEM`.
+7. **Run [`check-stripe`](#checking-the-setup)** until no line says `PROBLEM`, and none says that the key lacks a right.
 8. **Buy something with a real card**, pay it back as an admin, and look for both in the Dashboard.
 9. **Decide who looks at the shop every day.** Set `SHOP_ALERT_EMAIL` to their address, and see that they get the emails of Stripe about disputes too.
 
@@ -368,7 +370,7 @@ does not name the customer.
 | A payment arrived for a canceled order. The shop pays it back by itself | once for each order |
 | Stripe does not know the payment of an order, so the order was canceled | once for each order |
 | A payment has another amount or currency than its order | once for each order |
-| Stripe reports a refund that is more than what is left, or that succeeded after it failed here | once for each refund |
+| Stripe reports a refund that is more than what is left, or one that failed here, but succeeded or is on its way at Stripe | once for each refund |
 | A customer [withdrew](#when-a-customer-withdraws) from an order or from a part of it, or added items | once for each statement. One that changes nothing sends none |
 | Stripe has events that the webhook did not bring, sends them as Thin, or was not asked for more than 30 days | once a day at most for each of the three |
 

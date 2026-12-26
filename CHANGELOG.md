@@ -18,7 +18,7 @@ Read [Updating](docs/deployment.md#updating) before the update, and make a [back
 - **Terms.** Write the pages Contact, Terms, Returns and Privacy. The shop has no texts of its own, and those of the demo are hidden while it is online.
 - **Old disputes and refunds.** A dispute that was lost before the update is not counted by itself. An order that missed a refund from the Dashboard, because it did not
   fit beside a refund that failed later, corrects itself when an admin tries "Paid back another way", or when a refund of it fails.
-- **Test orders** that exist already are known as such after `delete-test-orders` has asked Stripe with their test keys.
+- **Test orders** that exist already have no mark. Before you change to live keys, run `delete-test-orders --yes` with their test keys, which deletes them.
 - **Open pages and other clients.** Pages that are open during the update have to be loaded again. `POST /api/account/register` takes only the address and returns nothing.
 
 ### Ordering
@@ -39,7 +39,7 @@ Read [Updating](docs/deployment.md#updating) before the update, and make a [back
 - Notes below the payment form say what happens with the payment. With test keys, the test cards of Stripe are there too.
 - An order keeps how it was paid, such as the brand and the last four digits of a card. Admins can read the payment from Stripe: what was charged and paid back, the
   fee, the risk and the receipt.
-- When a customer wins a dispute, the money counts as gone: it is no revenue, cannot be refunded a second time, and an order that lost all of it is not shipped. The order
+- When the shop loses a dispute, the money counts as gone: it is no revenue, cannot be refunded a second time, and an order that lost all of it is not shipped. The order
   says until when a dispute has to be answered. See [Disputes](docs/payments.md#disputes).
 - When a refund fails, an admin can record that the money went back another way, and the customer gets an email.
 - After ten failed tries to pay, an order is canceled and its goods go back into the stock.
@@ -66,7 +66,7 @@ Read [Updating](docs/deployment.md#updating) before the update, and make a [back
 - Pictures are kept in a folder, in S3 or in Azure Blob Storage, as `STORAGE` says, and no longer in the database.
 - A cache for the catalog, in the memory of the server or, with `CACHE=redis`, in Redis for several servers. What an admin changes shows at once. Stock that an order takes
   can be 30 seconds old in the catalog, and 60 on a page that stays open. The checkout always uses the real price and stock. `CACHE_CATALOG_LIFETIME` changes the first 30,
-  `CACHE=none` turns the cache off, `CACHE_MAX_SIZE` limits its memory, and `REDIS_PASSWORD` and `REDIS_PREFIX` are for a Redis of your own. See
+  `CACHE=none` turns the cache off, `CACHE_MAX_SIZE` limits its memory, `REDIS_PASSWORD` sets the password of Redis, and `REDIS_PREFIX` is for one that several shops share. See
   [Cache](docs/deployment.md#cache).
 - Settings for how long sessions, links and reservations last, for the limits against guessing and for withdrawals (`LIMIT_WITHDRAWAL`, `LIMIT_WITHDRAWAL_MAILBOX`), for the size and number of pictures,
   and for when a product is running out. Without them, all stays as it was. When settings are wrong, the start names all of them at once. See

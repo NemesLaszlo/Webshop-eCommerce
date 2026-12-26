@@ -25,7 +25,7 @@ and the cart stays.
 Prices and stock are checked again when the order is sent. If something has changed, the page says what, and nothing is ordered before the
 customer agrees.
 
-When the shop has terms, the line above the button links them, together with the pages about returns and privacy. They open in a new tab, so the address
+The line above the button links the pages that the shop has: terms, returns and privacy. They open in a new tab, so the address
 stays. If the terms change while somebody is at the checkout, the first press orders nothing and the page links the new ones. The page of the order leads to the terms that it was placed under, and
 the email about the payment has their whole text.
 
@@ -72,7 +72,7 @@ The page of the order shows your latest statement, and when the shop closed the 
 1. Enter an email address. The page stays open, so a typo can be corrected and the link sent again. By default, one address gets at most three emails an hour.
 2. Open the link in the email. It works for 24 hours by default. Choose a name and a password, and you are signed in.
 
-Opened in the same browser, the link leads on to the cart, and the page where you began goes on to the checkout when you come back to it. On another
+Opened in the same browser, the link leads on to the cart, or to the products when the cart is empty, and the page where you began goes on to the checkout when you come back to it. On another
 device, or in the browser of a mail app, make the account there. Then sign in where you began. The cart is still there.
 
 The page says the same whether the address has an account or not. An address that has one gets an email that says so, with the ways to sign in and to

@@ -30,6 +30,9 @@ MAIL_FROM=My shop <shop@example.com>
 - Without `SMTP_HOST`, no email leaves the shop, and nobody can register: an account needs the link from an email. [Email](#email) explains the mail settings.
 - Leave out `PORT`, `MONGODB_URI`, `STORAGE_FOLDER` and `REDIS_URL`. The Compose file sets them.
 
+Before the first order, also set `SHOP_NAME`, `SHOP_CURRENCY`, `SHOP_COUNTRIES`, `SHOP_SHIPPING_FEE` and `SHOP_TAX_PERCENT`. The defaults are those of a demo: EUR, 27% tax,
+a fee of 9.90 and eleven countries. The currency has to stay after that. See [Shop](#shop).
+
 ```bash
 docker compose up -d --build --wait
 ```
@@ -95,7 +98,7 @@ server refuses the password.
 |---|---|---|
 | `SMTP_HOST` | `localhost`, in Compose `mailbox`: the test mailbox | the name of the mail server, without a port. In the test mailbox, nobody gets an email |
 | `SMTP_PORT` | `587`, with `tls` `465`, with `none` `25`, for the test mailbox `1025` | set it only when your provider names another one |
-| `SMTP_SECURITY` | `starttls`, for port 465 `tls`, for the test mailbox `none` | how the connection is encrypted. `starttls` begins without encryption and switches it on, and sends nothing when the server cannot. `tls` is encrypted from the start; providers also call it SSL. `none` is never encrypted, and is refused together with a password |
+| `SMTP_SECURITY` | `starttls`, for port 465 `tls`, for the test mailbox `none` | how the connection is encrypted. `starttls` begins without encryption and switches it on, and sends nothing when the server cannot. `tls` is encrypted from the start; providers also call it SSL. `none` is never encrypted, and is refused together with a password, except for `localhost`, `127.0.0.1`, `::1` and `mailbox` |
 | `SMTP_USER`, `SMTP_PASSWORD` | none | both or neither. Some providers want a password that is only for programs |
 | `SMTP_TIMEOUT` | `30s` | how long the server may take to answer, from `5s` to `5m`. An email that fails is tried again later. When emails arrive twice, the server needs more than a minute to take one: raise it, for example to `3m` |
 | `MAIL_FROM` | `Webshop <shop@example.com>` | the sender of all emails: an address, or a name and an address. Most providers refuse an address that is not yours |
@@ -118,7 +121,7 @@ server refuses the password.
 | `PORT` | `5000`, in Docker `8080` | where the server listens |
 | `TRUST_PROXY` | `0` | how many proxies stand in front, from 0 to 10 |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` or `silent` |
-| `MONGODB_URI` | the database of the Compose file | it must be a replica set, because of the transactions |
+| `MONGODB_URI` | `mongodb://localhost:27017/webshop?replicaSet=rs0&directConnection=true`, in Docker the database of the Compose file | it must be a replica set, because of the transactions |
 
 The image sets `NODE_ENV=production`. To run a real shop without Docker, set it yourself: only then does the shop insist on `https`, block the demo accounts and
 hide the demo texts.
@@ -226,7 +229,7 @@ personal data from them, for good. `SHOP_KEEP_ORDER_DATA_YEARS` counts full cale
 - **Left alone:** orders of accounts that exist, however old they are. Also orders that wait for their payment, that have to be shipped, or that have an open
   dispute, a refund that is on its way or owed, or a withdrawal that is still to be paid back or closed. They follow when that is over.
 
-A job looks for such orders every six hours. A new number of years holds from the next start of the shop. What is removed already does not come
+A job looks for such orders six hours after the shop starts, and then every six hours. A new number of years holds from the next start of the shop. What is removed already does not come
 back with a higher number.
 
 An old order can still be paid back, but nobody gets an email about it. The reason that an admin types for a refund after the removal stays for
@@ -310,6 +313,8 @@ Compose file, write this into `.env`, and then run `docker compose up -d --wait`
 CACHE=redis
 COMPOSE_PROFILES=redis
 ```
+
+A `--profile` in the command replaces `COMPOSE_PROFILES`. With the mailbox for trying things out, name both: `docker compose --profile mailbox --profile redis up -d --wait`.
 
 It has no volume and needs no backup. It holds at most 128 MB, and forgets what was not used for the longest time. It needs no password, because it has no open port. If you
 set `REDIS_PASSWORD`, it takes that one.
@@ -412,7 +417,7 @@ versions of the files in the bucket. Without one, a picture that is deleted by m
 
 - `/health/live` answers while the process runs. `/health/ready` also needs the database, and fails after 3 seconds without an answer; use it for a load balancer.
   Neither asks the storage: the shop can still sell without its pictures.
-- The log is JSON, one line for each request and event. Every error answer has a `requestId`, which is `req.id` in the log.
+- The log is JSON, one line for each request to the API and for each event. Pages, pictures and health checks are not in it. Every error answer has a `requestId`, which is `req.id` in the log.
 - When customers say that they cannot register, look for "An email could not be sent". New accounts need the link in it. [`test-email`](#on-one-server) tries the
   mail server out.
 - When the mail server was gone for more than eight hours, look for "An email could not be sent and is given up". Nothing sends these emails again. Then
