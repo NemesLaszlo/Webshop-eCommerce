@@ -1,5 +1,5 @@
 import {
-  LOW_STOCK, type AdjustStockDTO, type AdminProductDTO, type CreateProductDTO, type PageDTO, type QueryAdminProductsDTO, type SaveProductDTO, type UpdateProductDTO,
+  type AdjustStockDTO, type AdminProductDTO, type CreateProductDTO, type PageDTO, type QueryAdminProductsDTO, type SaveProductDTO, type UpdateProductDTO,
 } from '@webshop/shared'
 import { ObjectId, type Filter } from 'mongodb'
 import { isDuplicateKey, type Database } from '../database/database.ts'
@@ -7,6 +7,8 @@ import type { ProductDocument } from '../database/documents.ts'
 import { findPage } from '../database/findPage.ts'
 import { containsAllWords, normalizeText } from '../database/search.ts'
 import { Errors } from '../errors.ts'
+import type { PictureSettings } from '../settings/pictures.ts'
+import type { ShopSettings } from '../settings/shop.ts'
 import type { ImageService } from './image.service.ts'
 import { toAdminProductDTO } from './product.mapper.ts'
 
@@ -16,15 +18,19 @@ const KEPT_ADJUSTMENTS = 20
 export class ProductService {
   private readonly database: Database
   private readonly images: ImageService
+  private readonly shop: ShopSettings
+  private readonly pictures: PictureSettings
 
-  constructor(database: Database, images: ImageService) {
-    this.database = database
-    this.images = images
+  constructor(services: { database: Database; images: ImageService; shop: ShopSettings; pictures: PictureSettings }) {
+    this.database = services.database
+    this.images = services.images
+    this.shop = services.shop
+    this.pictures = services.pictures
   }
 
   query(input: QueryAdminProductsDTO): Promise<PageDTO<AdminProductDTO>> {
     const conditions: Filter<ProductDocument>[] = input.search ? containsAllWords(input.search).map((word) => ({ searchText: word })) : []
-    if (input.lowStock) conditions.push({ isActive: true, stock: { $lte: LOW_STOCK } })
+    if (input.lowStock) conditions.push({ isActive: true, stock: { $lte: this.shop.lowStock } })
     if (input.isActive !== undefined) conditions.push({ isActive: input.isActive })
     return findPage(this.database.products, conditions.length ? { $and: conditions } : {}, { createdAt: -1, _id: -1 }, input, toAdminProductDTO)
   }
@@ -36,6 +42,7 @@ export class ProductService {
   }
 
   async create({ stock, ...input }: CreateProductDTO): Promise<AdminProductDTO> {
+    this.refuseTooManyPictures(input, this.pictures.perProduct)
     const now = new Date()
     const product: ProductDocument = {
       _id: new ObjectId(), ...(await this.toFields(input)), stock, reviewCount: 0, ratingSum: 0, rating: null, version: 1, createdAt: now, updatedAt: now,
@@ -48,6 +55,8 @@ export class ProductService {
   async update(id: ObjectId, { version, ...input }: UpdateProductDTO): Promise<AdminProductDTO> {
     const before = await this.database.products.findOne({ _id: id }, { projection: { imageIds: 1 } })
     if (!before) throw Errors.productNotFound()
+    // A product can have more from before the setting was lowered. Its price has to be editable without removing pictures.
+    this.refuseTooManyPictures(input, Math.max(this.pictures.perProduct, before.imageIds.length))
     const fields = await this.toFields(input)
     // Before the product changes, so that the pictures it no longer shows still stay for a day if the server stops right after the change.
     // Those that it keeps are stamped too, which does no harm.
@@ -78,6 +87,10 @@ export class ProductService {
     if (!product) throw Errors.productNotFound()
     if (!product.lastAdjustmentIds.includes(adjustmentId)) throw Errors.insufficientStock(product.name)
     return toAdminProductDTO(product)
+  }
+
+  private refuseTooManyPictures({ imageIds }: SaveProductDTO, max: number): void {
+    if (imageIds.length > max) throw Errors.invalidInput({ imageIds: [`A product can have at most ${max} pictures.`] })
   }
 
   private async toFields(input: SaveProductDTO) {

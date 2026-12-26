@@ -1,4 +1,4 @@
-import { RESERVATION_MINUTES } from '@webshop/shared'
+import { toDurationText } from '@webshop/shared'
 import { CreditCard, Lock, Percent, Truck, Undo2 } from 'lucide-react'
 import { useConfig } from '../api/queries.ts'
 import { listCountries, useShippingCost } from '../lib/format.ts'
@@ -6,7 +6,7 @@ import { PageHeading, Section } from '../ui/page.tsx'
 
 /** What everybody can read before they buy. Shipping, countries and tax come from the settings of the shop. The rest describes what the server does: docs/payments.md */
 export function Component() {
-  const { countries, taxPercent } = useConfig()
+  const { countries, taxPercent, reservationMinutes } = useConfig()
   const shipping = useShippingCost()
   return (
     <div className="mx-auto max-w-3xl">
@@ -19,7 +19,7 @@ export function Component() {
             payment arrives.
           </p>
           <p>
-            We hold the products for {RESERVATION_MINUTES} minutes after you order. Until then, you can pay or cancel from &quot;Your orders&quot;. If you have not paid by then, we
+            We hold the products for {toDurationText(reservationMinutes)} after you order. Until then, you can pay or cancel from &quot;Your orders&quot;. If you have not paid by then, we
             cancel the order and email you, and you are not charged. Starting a new order also cancels an unpaid one.
           </p>
         </Section>

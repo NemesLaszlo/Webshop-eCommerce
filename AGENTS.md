@@ -63,7 +63,7 @@ How code is written in `backend/` and `frontend/`, with the patterns to follow, 
 | Path | What |
 |---|---|
 | `shared/` | Every endpoint with who may call it, what it takes and what it returns; the error codes; how money is counted. The server and the web client both use it |
-| `backend/src/` | The server: `accounts/`, `catalog/`, `orders/` (with payments and refunds), `mail/`, `jobs/`, `database/`, `storage/` (files in a folder, S3 or Azure), `http/`. `services.ts` puts them together |
+| `backend/src/` | The server: `accounts/`, `catalog/`, `orders/` (with payments and refunds), `mail/`, `jobs/`, `database/`, `storage/` (files in a folder, S3 or Azure), `settings/`, `http/`. `services.ts` puts them together |
 | `backend/tests/` | Tests against a real MongoDB, with a stand-in for Stripe; `stripe-contract.test.ts` sends the requests of the shop to `stripe-mock`, or to a test account when a key is set |
 | `frontend/src/` | The pages: `shop/`, `orders/`, `account/`, `admin/`, with `ui/` (own controls), `api/` (typed calls), `layout/` and `lib/` |
 | `frontend/tests/` | Tests of what the pages decide without a browser |
@@ -90,7 +90,7 @@ code of one side, because the browser gets all of it.
 ```bash
 npm run typecheck
 npm run lint
-npm test                                      # needs Docker, or TEST_MONGODB_URI (scripts/test-database.sh)
+npm test                                      # needs Docker. With TEST_MONGODB_URI, it does not start MongoDB (scripts/test-database.sh)
 npm run build
 npm run test:e2e                              # needs Docker too, and once: npx playwright install
 ```

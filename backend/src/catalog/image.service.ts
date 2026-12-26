@@ -3,10 +3,9 @@ import { ObjectId } from 'mongodb'
 import sharp from 'sharp'
 import type { Database } from '../database/database.ts'
 import { Errors } from '../errors.ts'
+import type { PictureSettings } from '../settings/pictures.ts'
 import type { FileStore } from '../storage/fileStore.ts'
 
-/** Refuses small files that unpack to enormous pictures. */
-const MAX_PIXELS = 50_000_000
 /** The message of `image.not_readable` names them. */
 const FORMATS = ['jpeg', 'png', 'webp']
 /** A picture that no product uses may belong to a form that is still open. */
@@ -21,10 +20,12 @@ const toFileName = (id: ObjectId, size: ImageSize): string => `images/${id.toHex
 export class ImageService {
   private readonly database: Database
   private readonly files: FileStore
+  private readonly settings: PictureSettings
 
-  constructor(database: Database, files: FileStore) {
+  constructor(database: Database, files: FileStore, settings: PictureSettings) {
     this.database = database
     this.files = files
+    this.settings = settings
   }
 
   /**
@@ -32,8 +33,9 @@ export class ImageService {
    * hides something in one, does not get through. The place where a photo was taken is removed as well.
    */
   async add(upload: Buffer): Promise<ImageDTO> {
-    const small = await convert(upload, IMAGE_SIZES.small)
-    const large = await convert(upload, IMAGE_SIZES.large)
+    const maxPixels = this.settings.maxMegapixels * 1_000_000
+    const small = await convert(upload, IMAGE_SIZES.small, maxPixels)
+    const large = await convert(upload, IMAGE_SIZES.large, maxPixels)
     const _id = new ObjectId()
     await this.database.images.insertOne({ _id, usedAt: new Date(), isDeleting: false })
     await this.files.save(toFileName(_id, 'small'), small)
@@ -86,9 +88,9 @@ export class ImageService {
   }
 }
 
-async function convert(upload: Buffer, width: number): Promise<Buffer> {
+async function convert(upload: Buffer, width: number, maxPixels: number): Promise<Buffer> {
   try {
-    const image = sharp(upload, { limitInputPixels: MAX_PIXELS, failOn: 'error' })
+    const image = sharp(upload, { limitInputPixels: maxPixels, failOn: 'error' })
     const { format } = await image.metadata()
     if (!format || !FORMATS.includes(format)) throw new Error(`The format ${format} is not allowed`)
     return await image.rotate().resize({ width, height: width, fit: 'inside', withoutEnlargement: true }).webp({ quality: 82 }).toBuffer()

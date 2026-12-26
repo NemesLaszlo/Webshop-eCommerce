@@ -1,21 +1,25 @@
-import { MAX_IMAGE_BYTES, MAX_IMAGES_PER_PRODUCT } from '@webshop/shared'
 import { ArrowLeft, ArrowRight, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { useConfig } from '../api/queries.ts'
+import { count } from '../lib/format.ts'
+import type { FieldProps } from '../lib/useForm.ts'
 import { Button, IconButton } from '../ui/controls.tsx'
 import { ProductImage } from '../ui/shopParts.tsx'
 import { BUTTON_STYLES } from '../ui/styles.ts'
+import { tooManyText } from './pictureTexts.ts'
 import { IMAGE_TYPES, type useUploads } from './useUploads.ts'
 
-interface Props {
-  value: string[]
-  onChange: (value: string[]) => void
+interface Props extends FieldProps<string[]> {
   uploads: ReturnType<typeof useUploads>
 }
 
 const UPLOAD_STATES = { waiting: 'Waiting', uploading: 'Uploading…', failed: '' }
 
 /** The pictures of a product in their order. The first one is the one in the lists. */
-export function PictureField({ value, onChange, uploads: { uploads, add, retry, dismiss } }: Props) {
+export function PictureField({ value, onChange, error, uploads: { uploads, add, retry, dismiss } }: Props) {
+  const { pictureMaxMb, pictureMaxMegapixels, picturesPerProduct } = useConfig()
+  // More than that when the setting was lowered after the product was saved.
+  const isFull = value.length >= picturesPerProduct
   const [isOver, setOver] = useState(false)
   const [message, setMessage] = useState('')
   const list = useRef<HTMLUListElement>(null)
@@ -100,10 +104,12 @@ export function PictureField({ value, onChange, uploads: { uploads, add, retry, 
           ))}
         </ul>
       )}
-      <label className={`${BUTTON_STYLES.plain} has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent`}>
+      <label className={`${BUTTON_STYLES.plain} ${isFull ? 'opacity-50' : ''} has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent`}>
         Add pictures
         <input
-          ref={input} type="file" multiple accept={IMAGE_TYPES.join(',')} aria-describedby="picture-hint" className="sr-only"
+          ref={input} type="file" multiple accept={IMAGE_TYPES.join(',')} aria-describedby="picture-hint" aria-invalid={Boolean(error)} className="sr-only"
+          // Not `disabled`: when the last picture that fits arrives, the focus can be here, and it would be lost.
+          aria-disabled={isFull} onClick={(event) => { if (isFull) event.preventDefault() }}
           onChange={(event) => {
             add([...event.target.files ?? []])
             // Or the same file could not be chosen again.
@@ -111,8 +117,15 @@ export function PictureField({ value, onChange, uploads: { uploads, add, retry, 
           }}
         />
       </label>
-      <p id="picture-hint" className="mt-1.5 text-sm text-muted">
-        JPEG, PNG or WebP, at most {MAX_IMAGE_BYTES / 1024 / 1024} MB each and {MAX_IMAGES_PER_PRODUCT} in total. You can also drop files here. The first picture is shown in the lists.
+      <p id="picture-hint" className={`mt-1.5 text-sm ${error ? 'text-danger' : 'text-muted'}`}>
+        {error ?? (
+          <>
+            {isFull
+              ? tooManyText(picturesPerProduct, value.length)
+              : `JPEG, PNG or WebP, each at most ${pictureMaxMb} MB and ${count(pictureMaxMegapixels, 'megapixel')}. A product can have ${count(picturesPerProduct, 'picture')}. You can also drop files here.`}
+            {' '}The first picture is shown in the lists.
+          </>
+        )}
       </p>
     </fieldset>
   )

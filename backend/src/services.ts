@@ -34,27 +34,28 @@ export type Services = ReturnType<typeof createServices>
 
 /** Builds every service once and hands each one what it needs. This is the only place that knows how they fit together. */
 export function createServices({ database, files, config, log }: Parts) {
-  const limiter = new RateLimiter(database)
-  const templates = new MailTemplates(config)
-  const mails = new MailService(database, config, log)
+  const { publicUrl, shop, pictures, accounts: accountSettings } = config
+  const limiter = new RateLimiter(database, config.limits)
+  const templates = new MailTemplates({ publicUrl, shopName: shop.name, settings: accountSettings })
+  const mails = new MailService(database, config.mail, log)
 
-  const sessions = new SessionService(database, config)
+  const sessions = new SessionService(database, publicUrl, accountSettings)
   const users = new UserService(database, sessions)
 
   const store = new OrderStore(database)
-  const gateway = new StripeGateway(config)
+  const gateway = new StripeGateway(config.stripe, shop.name)
   const refunds = new RefundService({ database, store, gateway, mails, templates, log })
   const payments = new PaymentService({ database, store, gateway, refunds, mails, templates, limiter, log })
   const adminPayments = new AdminPaymentService({ store, gateway, limiter, log })
-  const orders = new OrderService({ database, config, store, payments, users, mails, templates, limiter, log })
-  const oldOrders = new OldOrderService({ database, config, store, log })
-  const overview = new OverviewService(database)
+  const orders = new OrderService({ database, shop, store, payments, users, mails, templates, limiter, log })
+  const oldOrders = new OldOrderService({ database, shop, store, log })
+  const overview = new OverviewService(database, shop)
 
-  const emailLinks = new EmailLinkService({ database, mails, templates, limiter })
-  const accounts = new AccountService({ database, sessions, users, emailLinks, payments, mails, templates, limiter })
+  const emailLinks = new EmailLinkService({ database, mails, templates, limiter, settings: accountSettings })
+  const accounts = new AccountService({ database, sessions, users, emailLinks, payments, mails, templates, limiter, settings: accountSettings })
 
-  const images = new ImageService(database, files)
-  const products = new ProductService(database, images)
+  const images = new ImageService(database, files, pictures)
+  const products = new ProductService({ database, images, shop, pictures })
   const catalog = new CatalogService(database)
   const reviews = new ReviewService(database, users)
 

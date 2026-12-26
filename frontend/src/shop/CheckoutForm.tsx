@@ -25,7 +25,7 @@ const MESSAGES = {
   'product.insufficient_stock': 'There is not enough stock left for a product in your cart.',
   'product.not_available': 'A product in your cart is no longer sold.',
   'order.checkout_reused': 'Your order changed while it was being sent. Please check it and continue.',
-  'generic.too_many_requests': 'You started many orders in a short time. Please try again in an hour. Your cart stays as it is.',
+  'generic.too_many_requests': 'You started many orders in a short time. Please wait a while, then try again. Your cart stays as it is.',
 }
 
 export function CheckoutForm({ items, quote, isOld, lastAddress }: { items: CartItemDTO[]; quote: QuoteDTO; isOld: boolean; lastAddress: AddressDTO | null }) {

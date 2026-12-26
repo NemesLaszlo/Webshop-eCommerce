@@ -3,7 +3,6 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { call, hasCode } from '../api/client.ts'
 import { keepAnswer, orderKey, useRefresh } from '../api/queries.ts'
-import { reword, TOO_MANY_PAYMENT_CALLS } from '../lib/serverErrors.ts'
 import { ConfirmDialog } from '../ui/ConfirmDialog.tsx'
 import { Button } from '../ui/controls.tsx'
 
@@ -21,7 +20,6 @@ export function CancelOrder({ order }: { order: OrderDTO }) {
         }
         throw error
       })
-      .catch(reword({ 'generic.too_many_requests': TOO_MANY_PAYMENT_CALLS }))
     setOpen(false)
     await keepAnswer(client, orderKey(order.id), answer)
     void refresh(api.orders.list, api.catalog.product, api.catalog.products)

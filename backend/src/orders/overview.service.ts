@@ -1,5 +1,6 @@
-import { LOW_STOCK, MAX_LOW_STOCK_NAMED, type OverviewDTO } from '@webshop/shared'
+import { MAX_LOW_STOCK_NAMED, type OverviewDTO } from '@webshop/shared'
 import type { Database } from '../database/database.ts'
+import type { ShopSettings } from '../settings/shop.ts'
 import { HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_TO_BE_SHIPPED } from './order.store.ts'
 
 const DAYS = 30
@@ -8,9 +9,11 @@ const DAY = 24 * 60 * 60_000
 /** The first page of the admins. Days are in UTC. */
 export class OverviewService {
   private readonly database: Database
+  private readonly lowStock: number
 
-  constructor(database: Database) {
+  constructor(database: Database, { lowStock }: ShopSettings) {
     this.database = database
+    this.lowStock = lowStock
   }
 
   async get(): Promise<OverviewDTO> {
@@ -30,7 +33,7 @@ export class OverviewService {
       this.database.orders.countDocuments(HAS_TO_BE_SHIPPED),
       this.database.orders.countDocuments(HAS_OPEN_DISPUTE),
       this.database.orders.countDocuments(HAS_OWED_REFUND),
-      this.database.products.find({ isActive: true, stock: { $lte: LOW_STOCK } }).sort({ stock: 1, _id: 1 }).limit(MAX_LOW_STOCK_NAMED).toArray(),
+      this.database.products.find({ isActive: true, stock: { $lte: this.lowStock } }).sort({ stock: 1, _id: 1 }).limit(MAX_LOW_STOCK_NAMED).toArray(),
     ])
     const byDay = new Map(paid.map((day) => [day._id, day]))
     const days = Array.from({ length: DAYS }, (_, index) => {

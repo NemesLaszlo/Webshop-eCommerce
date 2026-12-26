@@ -1,8 +1,7 @@
-import type { Page } from '@playwright/test'
-import { api, RESERVATION_MINUTES, type ShopConfigDTO } from '@webshop/shared'
+import { api } from '@webshop/shared'
 import { ADDRESS, call, PASSWORD, payOrder, placeOrder, placePaidOrder, unique } from './support/shop.ts'
 import { CARDS, readPayment, setPayment, setRefunds, tellShop } from './support/stripe.ts'
-import { checkOut, comeBack, expect, fillAddress, fillCart, holdBack, linkTo, loseNextOrder, menu, pay, signIn, signUp, test } from './support/test.ts'
+import { changeSettings, checkOut, comeBack, expect, fillAddress, fillCart, holdBack, linkTo, loseNextOrder, menu, pay, signIn, signUp, test } from './support/test.ts'
 
 test('from the search to a paid order, with a new account on the way', { tag: '@everywhere' }, async ({ page, shop }) => {
   const [word, category] = [unique(), `Category ${unique()}`]
@@ -590,12 +589,6 @@ test('of many categories, the first ones are shown and the others on request', a
   await expect(all).toBeInViewport({ ratio: 1 })
 })
 
-/** The shop as it is with other settings, from the next page on. */
-const changeSettings = (page: Page, settings: Partial<ShopConfigDTO>) => page.route('**/api/config', async (route) => {
-  const response = await route.fetch()
-  await route.fulfill({ response, json: { ...await response.json() as ShopConfigDTO, ...settings } })
-})
-
 test('the footer says what the settings of the shop say', async ({ page }) => {
   const footer = page.getByRole('contentinfo')
   await page.goto('/')
@@ -612,12 +605,13 @@ test('the page about payment and shipping says what the settings of the shop say
   await page.getByRole('contentinfo').getByRole('link', { name: 'Payment and shipping' }).click()
   await expect(page).toHaveURL('/payment-and-shipping')
   const main = page.getByRole('main')
-  await expect(main.getByText(`We hold the products for ${RESERVATION_MINUTES} minutes after you order.`)).toBeVisible()
+  await expect(main.getByText('We hold the products for 30 minutes after you order.')).toBeVisible()
   await expect(main.getByText(/^Shipping costs €9.90 for each order/)).toBeVisible()
   await expect(main.getByText(/^We ship to Austria, .*Hungary.*\.$/)).toBeVisible()
   await expect(main.getByText('All prices and the shipping cost include 27% tax.')).toBeVisible()
-  await changeSettings(page, { countries: ['HU'], shippingFee: 1_250, freeShippingFrom: null, taxPercent: 0 })
+  await changeSettings(page, { countries: ['HU'], shippingFee: 1_250, freeShippingFrom: null, taxPercent: 0, reservationMinutes: 60 })
   await page.reload()
+  await expect(main.getByText('We hold the products for one hour after you order.')).toBeVisible()
   await expect(main.getByText('Shipping costs €12.50 for each order. You see the total before you order.')).toBeVisible()
   await expect(main.getByText('We ship to Hungary.')).toBeVisible()
   await expect(main.getByText('tax', { exact: false })).toHaveCount(0)

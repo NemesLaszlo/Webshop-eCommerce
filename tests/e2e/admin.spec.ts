@@ -1,9 +1,10 @@
+import { readFile } from 'node:fs/promises'
 import type { Page } from '@playwright/test'
 import { PICTURE } from './support/app.ts'
-import { api, type AdminPaymentDTO } from '@webshop/shared'
+import { api, type AdminPaymentDTO, type ImageDTO } from '@webshop/shared'
 import { call, payOrder, placeOrder, placePaidOrder, unique } from './support/shop.ts'
 import { readPayment, setDispute, setPayment, setRefunds, tellShop } from './support/stripe.ts'
-import { expect, signIn, signUp, signUpAdmin, test } from './support/test.ts'
+import { changeSettings, expect, signIn, signUp, signUpAdmin, test } from './support/test.ts'
 
 test('an admin adds a product with a picture, and customers see it', async ({ page, openOther, shop }) => {
   await signUpAdmin(page, shop)
@@ -339,12 +340,64 @@ test('a picture that needs a second try keeps its place, and there are never mor
   await add('7.png')
   await expect(pictures).toHaveCount(8)
   await page.getByRole('button', { name: 'Try again: 9.png' }).click()
-  await expect(page.getByRole('alert')).toHaveText('A product can have 8 pictures. Remove one first.')
+  await expect(page.getByRole('alert')).toHaveText('A product can have 8 pictures. To add another, remove one first.')
   expect(count).toBe(8)
   await page.getByRole('button', { name: 'Remove picture 1' }).click()
   await page.getByRole('button', { name: 'Try again: 9.png' }).click()
   await expect(pictures).toHaveCount(8)
   expect(await order()).toBe('12934567')
+})
+
+test('a product keeps the pictures that it had before the limit was lowered, but gets no more', async ({ page, shop }) => {
+  await signUpAdmin(page, shop)
+  const imageIds: string[] = []
+  for (let i = 0; i < 3; i++) {
+    const response = await page.request.post('/api/admin/images', { data: await readFile(PICTURE), headers: { 'content-type': 'image/jpeg' } })
+    imageIds.push((await response.json() as ImageDTO).id)
+  }
+  const { id } = await shop.product({ imageIds })
+  const add = page.getByLabel('Add pictures')
+  const pictures = page.locator('[data-picture]')
+  const save = page.getByRole('button', { name: 'Save', exact: true })
+  await changeSettings(page, { picturesPerProduct: 1, pictureMaxMb: 1, pictureMaxMegapixels: 1 })
+  await page.goto(`/admin/products/${id}`)
+  await expect(page.getByText('A product can have 1 picture. This one has 3 and can keep them. To add another, remove 3 first.')).toBeVisible()
+  await expect(add).toBeDisabled()
+
+  // The page still has the old setting: the server allows fewer than it thinks.
+  await page.route(`**/api/admin/products/${id}`, (route) => (route.request().method() === 'PUT'
+    ? route.fulfill({ status: 400, json: { code: 'generic.invalid_input', message: 'Some of the input is not valid.', fields: { imageIds: ['A product can have at most 2 pictures.'] } } })
+    : route.fallback()))
+  await page.getByRole('button', { name: 'Move picture 3 earlier' }).click()
+  await save.click()
+  await expect(add).toBeFocused()
+  await expect(add).toHaveAccessibleDescription('A product can have at most 2 pictures.')
+  await page.unroute(`**/api/admin/products/${id}`)
+
+  await page.getByRole('button', { name: 'Remove picture 1' }).click()
+  await expect(page.getByText('This one has 2 and can keep them.')).toBeVisible()
+  await save.click()
+  await expect(page.getByText('Saved.')).toBeVisible()
+  await page.reload()
+  await expect(pictures).toHaveCount(2)
+  for (let i = 0; i < 2; i++) await page.getByRole('button', { name: 'Remove picture 1' }).click()
+  await expect(add).toBeEnabled()
+  await expect(add).toHaveAccessibleDescription(/each at most 1 MB and 1 megapixel\. A product can have 1 picture\./)
+  await add.setInputFiles({ name: 'notes.png', mimeType: 'image/png', buffer: Buffer.from('not a picture') })
+  await expect(page.getByRole('alert')).toHaveText('This file cannot be used. Choose a JPEG, PNG or WebP picture with at most 1 megapixel.')
+})
+
+test('with a limit of 0, the pages for admins speak of sold-out products', async ({ page, shop }) => {
+  await signUpAdmin(page, shop)
+  const { name } = await shop.product({ stock: 0 })
+  await page.goto('/admin')
+  await expect(page.getByRole('region', { name: 'Running out', exact: true })).toContainText('5 or fewer left.')
+  await changeSettings(page, { lowStock: 0 })
+  await page.reload()
+  await expect(page.getByRole('region', { name: 'Sold out', exact: true })).toContainText('None left of these products.')
+  await page.getByRole('region', { name: 'Sold-out products' }).getByRole('link', { name: 'All sold-out products' }).click()
+  await expect(page.getByRole('checkbox', { name: 'Only sold out' })).toBeChecked()
+  await expect(page.getByRole('link', { name })).toBeVisible()
 })
 
 test('the list of categories opens with the arrow keys, from both ends', async ({ page, shop }) => {

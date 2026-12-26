@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { api } from '@webshop/shared'
 import { ADDRESS, call, PASSWORD, placeOrder, unique } from './support/shop.ts'
-import { askForLink, comeBack, expect, fillCart, finishAccount, linkTo, menu, signIn, signUp, test } from './support/test.ts'
+import { askForLink, changeSettings, comeBack, expect, fillCart, finishAccount, linkTo, menu, signIn, signUp, test } from './support/test.ts'
 
 const email = (page: Page) => page.getByRole('textbox', { name: 'Email' })
 const dead = (page: Page) => page.getByRole('main').getByRole('alert').filter({ hasText: 'This link does not work any more.' })
@@ -29,13 +29,31 @@ test('registering says the same for every address, and a typo can be corrected',
   }
   expect(new Set(texts).size).toBe(1)
   expect(texts[0]).toContain('spam folder')
-  expect(texts[0]).toContain('24 hours')
+  expect(texts[0]).toContain('The link in it works for 24 hours.')
+  expect(texts[0]).toContain('One address gets at most 3 emails in one hour.')
   await expect(email(page)).toHaveValue(taken)
 
   // The link was opened where this tab does not notice it.
   await page.getByRole('link', { name: 'Sign in here to go on' }).click()
   await signIn(page, taken)
   await expect(page).toHaveURL('/checkout')
+})
+
+test('the pages that send a link say what the settings of the shop say', async ({ page }) => {
+  const status = page.getByRole('main').getByRole('status')
+  const send = async (path: string) => {
+    await page.goto(path)
+    await email(page).fill(`${unique()}@example.com`)
+    await page.getByRole('button', { name: 'Send link' }).click()
+  }
+  await send('/forgot-password')
+  await expect(status).toContainText('It works for one hour.')
+  await changeSettings(page, { resetLinkMinutes: 90, emailLinkMinutes: 7 * 24 * 60, mailboxLimit: { count: 1, minutes: 15 } })
+  await send('/forgot-password')
+  await expect(status).toContainText('It works for 90 minutes.')
+  await send('/register')
+  await expect(status).toContainText('The link in it works for 7 days.')
+  await expect(status).toContainText('One address gets at most 1 email in 15 minutes.')
 })
 
 test('a link that is opened on another device makes the account there', { tag: '@everywhere' }, async ({ page, openOther }) => {

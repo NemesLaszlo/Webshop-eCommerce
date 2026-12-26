@@ -2,7 +2,7 @@ import { readdir } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
-import { api, imageUrl, MAX_IMAGE_BYTES } from '@webshop/shared'
+import { api, imageUrl } from '@webshop/shared'
 import { ObjectId } from 'mongodb'
 import sharp from 'sharp'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -167,7 +167,7 @@ describe('pictures', () => {
   it('are too large above 8 MB, and only pictures are called so', async () => {
     const admin = await shop.admin()
     const codeOf = async (response: Response) => [response.status, ((await response.json()) as { code: string }).code]
-    expect(await codeOf(await upload(admin, new Uint8Array(MAX_IMAGE_BYTES + 1)))).toEqual([413, 'image.too_large'])
+    expect(await codeOf(await upload(admin, new Uint8Array(8 * 1024 * 1024 + 1)))).toEqual([413, 'image.too_large'])
     const body = JSON.stringify({ name: 'x'.repeat(200_000) })
     const response = await admin.fetch('/api/admin/products', { method: 'POST', headers: { 'content-type': 'application/json' }, body })
     expect(await codeOf(response)).toEqual([400, 'generic.invalid_input'])
@@ -221,7 +221,7 @@ describe('pictures', () => {
         if (count++ === savedFiles) throw new Error('The server stopped')
         await shop.files.save(name, content)
       },
-    }))
+    }), shop.config.pictures)
     const known = (await shop.database.images.distinct('_id')).map(String)
     await expect(images.add(await picture(10, 10).png().toBuffer())).rejects.toThrow('The server stopped')
     const id = (await shop.database.images.distinct('_id')).map(String).find((one) => !known.includes(one)) ?? ''
@@ -243,7 +243,7 @@ describe('pictures', () => {
         await maySave
         await shop.files.delete(name)
       },
-    }))
+    }), shop.config.pictures)
     const job = images.deleteUnused()
     await isDeleting
     // An admin whose form was open for a day saves it in this moment.
@@ -256,7 +256,7 @@ describe('pictures', () => {
   it('are deleted by the next run when the storage did not answer', async () => {
     const id = await add()
     await makeOld()
-    const broken = new ImageService(shop.database, shop.filesWith({ delete: () => Promise.reject(new Error('Out of order')) }))
+    const broken = new ImageService(shop.database, shop.filesWith({ delete: () => Promise.reject(new Error('Out of order')) }), shop.config.pictures)
     await expect(broken.deleteUnused()).rejects.toMatchObject({ cause: { message: 'Out of order' } })
     expect((await shop.database.images.findOne({ _id: new ObjectId(id) }))?.isDeleting).toBe(true)
     await shop.services.images.deleteUnused()
@@ -269,7 +269,7 @@ describe('pictures', () => {
     await makeOld()
     const images = new ImageService(shop.database, shop.filesWith({
       delete: (name) => (name === `images/${locked}-large.webp` ? Promise.reject(new Error('It is locked')) : shop.files.delete(name)),
-    }))
+    }), shop.config.pictures)
     await expect(images.deleteUnused()).rejects.toMatchObject({
       message: `Pictures that could not be deleted: 1. The first one: ${locked}`, cause: { message: 'It is locked' },
     })
@@ -299,7 +299,7 @@ describe('pictures', () => {
     const id = await add()
     const lines: string[] = []
     const log = createLog({ logLevel: 'info', isProduction: true }, { write: (line) => void lines.push(line) })
-    const images = new ImageService(shop.database, shop.filesWith({ read: () => Promise.reject(new Error('Out of order')) }))
+    const images = new ImageService(shop.database, shop.filesWith({ read: () => Promise.reject(new Error('Out of order')) }), shop.config.pictures)
     const server = createServer(createApp({ ...shop, services: { ...shop.services, images }, log }))
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     try {

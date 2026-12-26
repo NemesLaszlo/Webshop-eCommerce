@@ -1,9 +1,10 @@
-import { api, registerDTO } from '@webshop/shared'
+import { api, registerDTO, toDurationText } from '@webshop/shared'
 import { Mail } from 'lucide-react'
 import { useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router'
 import { call } from '../api/client.ts'
-import { useUser } from '../api/queries.ts'
+import { useConfig, useUser } from '../api/queries.ts'
+import { count } from '../lib/format.ts'
 import { readNextPage, withNext } from '../lib/nextPage.ts'
 import { useForm } from '../lib/useForm.ts'
 import { Button, ErrorNote, Notice, TextLink } from '../ui/controls.tsx'
@@ -11,6 +12,7 @@ import { TextField } from '../ui/fields.tsx'
 import { AuthPage } from './AuthPage.tsx'
 
 export function Component() {
+  const { emailLinkMinutes, mailboxLimit } = useConfig()
   const [params] = useSearchParams()
   const [sentTo, setSentTo] = useState('')
   const form = useForm(registerDTO, { email: '' }, async (body) => {
@@ -37,8 +39,11 @@ export function Component() {
       <div role="status">
         {sentTo && !form.isBusy && !form.error && (
           <Notice look={{ tone: 'green', icon: Mail }} className="mt-4">
-            <p>Look for our email in the mailbox of <strong>{sentTo}</strong>. The link in it works for 24 hours.</p>
-            <p className="mt-2">Not there? Look in the spam folder, or correct the address and send it again. One address gets at most three emails an hour.</p>
+            <p>Look for our email in the mailbox of <strong>{sentTo}</strong>. The link in it works for {toDurationText(emailLinkMinutes)}.</p>
+            <p className="mt-2">
+              Not there? Look in the spam folder, or correct the address and send it again. One address gets at most {count(mailboxLimit.count, 'email')} in{' '}
+              {toDurationText(mailboxLimit.minutes)}.
+            </p>
           </Notice>
         )}
       </div>

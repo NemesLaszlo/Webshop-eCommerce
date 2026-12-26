@@ -32,8 +32,8 @@ the shop ships to and how much tax is in the prices. Shipping costs, countries a
 
 ![The order with the payment form of Stripe](images/payment.webp)
 
-The goods are held for 30 minutes. The form offers what is switched on in the Stripe Dashboard. When a card is declined, the customer can try
-another one. An order that waits for its payment can also be paid later from "Orders".
+The goods are held for 30 minutes, unless the [settings](deployment.md#shop) say something else. The form offers what is switched on in the Stripe
+Dashboard. When a card is declined, the customer can try another one. An order that waits for its payment can also be paid later from "Orders".
 
 Notes below the form say three things. Stripe handles the payment, and the shop never sees the card number. The customer is charged when they pay, and the bank
 may ask for an approval. An order that is not paid in time is canceled and costs nothing. With test keys, the test cards of Stripe are listed there too.
@@ -45,8 +45,8 @@ The page of the order shows its state, the address and what happened when. When 
 
 ### Making an account
 
-1. Enter an email address. The page stays open, so a typo can be corrected and the link sent again. One address gets at most three emails an hour.
-2. Open the link in the email. It works for 24 hours. Choose a name and a password, and you are signed in.
+1. Enter an email address. The page stays open, so a typo can be corrected and the link sent again. By default, one address gets at most three emails an hour.
+2. Open the link in the email. It works for 24 hours by default. Choose a name and a password, and you are signed in.
 
 Opened in the same browser, the link leads on to the cart, and the page where you began goes on to the checkout when you come back to it. On another
 device, or in the browser of a mail app, make the account there. Then sign in where you began. The cart is still there.
@@ -57,7 +57,8 @@ set a new password.
 ### The account
 
 Change the name, email address and password, sign out, or delete the account. A forgotten password is replaced with a link that is sent by email,
-works once and is valid for an hour. A new password signs out everywhere else.
+works once and is valid for an hour by default. A new password signs out everywhere
+else.
 
 A new email address needs the password and gets a link too. Until somebody opens it and enters the password once more, the account keeps the old address.
 The old address gets an email about the change. If it was not you, set a new password, and the link stops working.
@@ -99,7 +100,7 @@ way it was paid. Refunds that are made in the Stripe Dashboard appear here too.
 
 ![A product with its pictures and its stock](images/admin-product.webp)
 
-- Up to eight pictures, which can be moved and removed. The first one is shown in the lists.
+- Up to eight pictures by default, which can be moved and removed. The first one is shown in the lists.
 - The stock is changed by adding and taking away, so that an order that arrives in the same moment is not lost.
 - A product cannot be deleted, because orders refer to it. Set it to inactive, and customers do not see it any more.
 - When two admins edit the same product, the second one is told and nothing is overwritten.

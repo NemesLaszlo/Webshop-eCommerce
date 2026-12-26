@@ -9,6 +9,7 @@ import { Errors } from '../errors.ts'
 import type { MailService } from '../mail/mail.service.ts'
 import type { MailTemplates } from '../mail/templates.ts'
 import type { PaymentService } from '../orders/payment.service.ts'
+import type { AccountSettings } from '../settings/accounts.ts'
 import type { RateLimiter } from '../shop/rateLimiter.ts'
 import type { EmailLinkService } from './emailLink.service.ts'
 import { hashPassword, verifyForUnknownUser, verifyPassword } from './password.ts'
@@ -16,8 +17,6 @@ import type { SessionService, SignedInUser } from './session.service.ts'
 import { createToken, hashToken } from './token.ts'
 import { toProfileDTO } from './user.mapper.ts'
 import type { UserService } from './user.service.ts'
-
-const RESET_LINK_LIFETIME = 60 * 60_000
 
 /** What people do with their own account. */
 export class AccountService {
@@ -29,6 +28,7 @@ export class AccountService {
   private readonly mails: MailService
   private readonly templates: MailTemplates
   private readonly limiter: RateLimiter
+  private readonly settings: AccountSettings
 
   constructor(services: {
     database: Database
@@ -39,6 +39,7 @@ export class AccountService {
     mails: MailService
     templates: MailTemplates
     limiter: RateLimiter
+    settings: AccountSettings
   }) {
     this.database = services.database
     this.sessions = services.sessions
@@ -48,6 +49,7 @@ export class AccountService {
     this.mails = services.mails
     this.templates = services.templates
     this.limiter = services.limiter
+    this.settings = services.settings
   }
 
   /** Sends an email to the address. Never tells whether it has an account. */
@@ -157,7 +159,7 @@ export class AccountService {
       // Only the newest link works.
       await this.database.passwordResets.deleteMany({ userId: user._id }, { session })
       await this.database.passwordResets.insertOne(
-        { _id: hashToken(token), userId: user._id, expiresAt: new Date(Date.now() + RESET_LINK_LIFETIME) }, { session },
+        { _id: hashToken(token), userId: user._id, expiresAt: new Date(Date.now() + this.settings.resetLinkLifetime) }, { session },
       )
       await this.mails.queue(user.email, this.templates.passwordReset(token), session)
     })

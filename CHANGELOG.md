@@ -28,6 +28,11 @@ The shop is new. It shares its name and its idea with the version of 2021, but n
   that are there. If you already run the shop: make a backup of the database, and follow
   [Updating](docs/deployment.md#updating), because the first start copies every picture. From then on, the files need a
   [backup](docs/deployment.md#backup) too.
+- Settings for the mail server that can be read: `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER` and `SMTP_PASSWORD`. `npm run cli -- test-email <address>`
+  tries them out and says what is wrong. If you already run the shop: they replace `SMTP_URL`, and the shop does not start until you change `.env`. See
+  [Updating](docs/deployment.md#updating).
+- Settings for how long sessions, links and reservations last, for the limits against guessing, for the size and number of pictures, and for when a product is
+  running out. Without them, all stays as it was. When settings are wrong, the start names all of them at once. See [Settings](docs/deployment.md#settings).
 - Emails about orders, payments, parcels and refunds.
 - Docker image and Compose file, health checks, migrations, tests with a real database.
 

@@ -9,7 +9,6 @@ import { followSession, keepAnswer, orderKey, read, useConfig, useRefresh, useUs
 import { cart } from '../lib/cart.ts'
 import { useMoney } from '../lib/format.ts'
 import type { PaymentState, UncheckedPayment } from '../lib/nextPage.ts'
-import { reword, TOO_MANY_PAYMENT_CALLS } from '../lib/serverErrors.ts'
 import { Button, ButtonLink, ErrorNote } from '../ui/controls.tsx'
 import { Loading } from '../ui/page.tsx'
 import { PaymentNotes } from './PaymentNotes.tsx'
@@ -35,7 +34,7 @@ export function PaymentForm({ order, onTooSmall }: {
     // Not stopped when the customer leaves the page: the answer can mean that the cart gets its products back.
     queryFn: async () => {
       try {
-        return await call(api.orders.startPayment, { params: { id: order.id } }).catch(reword({ 'generic.too_many_requests': TOO_MANY_PAYMENT_CALLS }))
+        return await call(api.orders.startPayment, { params: { id: order.id } })
       } catch (error) {
         if (hasCode(error, 'payment.amount_too_small')) {
           cart.putBack(order.lines)

@@ -48,7 +48,8 @@ export function EditProductForm({ edited, current, onLoad }: {
     void refresh(api.admin.products, api.admin.overview, api.catalog.products, api.catalog.product, api.catalog.categories)
     setMessage('Saved.')
   })
-  const pictures = useUploads(form.values.imageIds, (imageIds) => form.set({ imageIds }))
+  const imageIds = form.field('imageIds')
+  const pictures = useUploads(imageIds.value, imageIds.onChange)
   const isDirty = !isSame(form.values, savedValues) || pictures.isUploading
   const isOutdated = current.version > saved.version
 
@@ -63,7 +64,7 @@ export function EditProductForm({ edited, current, onLoad }: {
     >
       <ProductFields field={form.field} savedSlug={saved.slug}>
         <div className="sm:col-span-2">
-          <PictureField value={form.values.imageIds} onChange={(imageIds) => form.set({ imageIds })} uploads={pictures} />
+          <PictureField {...imageIds} uploads={pictures} />
         </div>
       </ProductFields>
       <div className="mt-5 space-y-4">

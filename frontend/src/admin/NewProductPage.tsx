@@ -31,7 +31,8 @@ export function Component() {
     isSaved.current = true
     await navigate(`/admin/products/${product.id}`, { replace: true, state: { isNew: true } })
   })
-  const pictures = useUploads(form.values.imageIds, (imageIds) => form.set({ imageIds }))
+  const imageIds = form.field('imageIds')
+  const pictures = useUploads(imageIds.value, imageIds.onChange)
   const isDirty = !isSame(form.values, EMPTY_PRODUCT) || form.values.stock !== '0' || pictures.isUploading
 
   return (
@@ -47,7 +48,7 @@ export function Component() {
         <ProductFields field={form.field}>
           <TextField {...form.field('stock')} label="In stock" inputMode="numeric" autoComplete="off" />
           <div className="sm:col-span-2">
-            <PictureField value={form.values.imageIds} onChange={(imageIds) => form.set({ imageIds })} uploads={pictures} />
+            <PictureField {...imageIds} uploads={pictures} />
           </div>
         </ProductFields>
         <div className="mt-5 space-y-4">

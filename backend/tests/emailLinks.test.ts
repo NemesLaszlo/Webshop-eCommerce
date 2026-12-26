@@ -224,7 +224,7 @@ describe('a new customer', () => {
     const makeAdmin = async () => {
       const cli = spawn(process.execPath, [join(import.meta.dirname, '../src/cli.ts'), 'admin', email], {
         env: {
-          PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, MONGODB_URI: shop.config.mongoUri, SMTP_URL: 'smtp://127.0.0.1:1', STORAGE_FOLDER: shop.folder,
+          PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, MONGODB_URI: shop.config.mongoUri, SMTP_HOST: '127.0.0.1', SMTP_PORT: '1', STORAGE_FOLDER: shop.folder,
           STRIPE_SECRET_KEY: 'sk_test_1', STRIPE_PUBLISHABLE_KEY: 'pk_test_1', STRIPE_WEBHOOK_SECRET: 'whsec_1',
         },
       })
@@ -389,7 +389,7 @@ describe('an account that changes its address', () => {
       password = DEMO_PASSWORD
       await shop.database.users.updateOne({ email }, { $set: { passwordHash: await hashPassword(password), role: 'admin' } })
       const { database, config, services: { sessions } } = shop
-      await blockDemoAccounts({ database, config: { ...config, isOnline: true }, sessions, log: createLog(config) })
+      await blockDemoAccounts({ database, isOnline: true, sessions, log: createLog(config) })
       await shop.database.users.updateOne({ email }, { $set: { isBlocked: false, role: 'customer' } })
     }
     for (const answer of [await read(token), await confirm(token, password)]) expect(answer.error?.code).toBe('account.email_link_invalid')

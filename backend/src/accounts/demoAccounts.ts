@@ -1,4 +1,3 @@
-import type { Config } from '../config.ts'
 import type { Database } from '../database/database.ts'
 import type { Logger } from '../log.ts'
 import { verifyPassword } from './password.ts'
@@ -16,13 +15,13 @@ export const DEMO_PEOPLE = [
  * could sign in as its admin. The password decides, and not the address: whoever has set one of their own keeps the account. All
  * admins are checked, because the demo admin may have another address by now. There are few of them, so this does not take long.
  */
-export async function blockDemoAccounts({ database, config, sessions, log }: {
+export async function blockDemoAccounts({ database, isOnline, sessions, log }: {
   database: Database
-  config: Config
+  isOnline: boolean
   sessions: SessionService
   log: Logger
 }): Promise<void> {
-  if (!config.isOnline) return
+  if (!isOnline) return
   const users = await database.users.find({ isBlocked: false, $or: [{ role: 'admin' }, { email: { $in: DEMO_PEOPLE.map(({ email }) => email) } }] }).toArray()
   let count = 0
   for (const { _id, passwordHash } of users) {

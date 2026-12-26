@@ -20,7 +20,7 @@ const order = (): OrderDocument => ({
 
 const createGateway = (secretKey: string, apiUrl = '') => new StripeGateway(readConfig({
   STRIPE_SECRET_KEY: secretKey, STRIPE_PUBLISHABLE_KEY: 'pk_test_1', STRIPE_WEBHOOK_SECRET: 'whsec_1', STRIPE_API_URL: apiUrl,
-}))
+}).stripe, 'Webshop')
 
 describe.skipIf(!mockUrl)('stripe-mock', () => {
   it('accepts every request that the shop sends', async () => {

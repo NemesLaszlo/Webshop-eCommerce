@@ -1,6 +1,7 @@
-import { LOW_STOCK, MAX_LOW_STOCK_NAMED, type OverviewDTO } from '@webshop/shared'
+import { MAX_LOW_STOCK_NAMED, type OverviewDTO } from '@webshop/shared'
 import { Banknote, ChartColumn, CircleAlert, Package, PackageMinus, ShoppingBag } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
+import { useConfig } from '../api/queries.ts'
 import { count, formatNumber, useMoney } from '../lib/format.ts'
 import { TextLink } from '../ui/controls.tsx'
 import { Section } from '../ui/page.tsx'
@@ -8,11 +9,13 @@ import { StockCount } from '../ui/Stock.tsx'
 import { CARD, HEADING } from '../ui/styles.ts'
 import { Disc } from '../ui/toned.tsx'
 import { TONES, type Look } from '../ui/tones.ts'
+import { lowStockWords } from './lowStockWords.ts'
 import { RevenueChart } from './RevenueChart.tsx'
 
 /** What needs somebody first, then the money. */
 export function Overview({ overview: { openDisputeCount, owedRefundCount, toShipCount, lowStock, revenue, orderCount, days } }: { overview: OverviewDTO }) {
   const money = useMoney()
+  const words = lowStockWords(useConfig().lowStock)
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       {(openDisputeCount > 0 || owedRefundCount > 0) && (
@@ -33,8 +36,8 @@ export function Overview({ overview: { openDisputeCount, owedRefundCount, toShip
         <Tile look={{ tone: 'blue', icon: Package }} name="To ship" value={formatNumber(toShipCount)}>
           {toShipCount > 0 ? <TextLink to="/admin/orders?toShip=true">Orders to ship</TextLink> : 'No order waits to be shipped.'}
         </Tile>
-        <Tile look={{ tone: 'amber', icon: PackageMinus }} name="Running out" value={lowStock.length < MAX_LOW_STOCK_NAMED ? formatNumber(lowStock.length) : `${MAX_LOW_STOCK_NAMED}+`}>
-          {lowStock.length > 0 ? `${LOW_STOCK} or fewer left.` : 'There is enough of every product.'}
+        <Tile look={{ tone: 'amber', icon: PackageMinus }} name={words.name} value={lowStock.length < MAX_LOW_STOCK_NAMED ? formatNumber(lowStock.length) : `${MAX_LOW_STOCK_NAMED}+`}>
+          {lowStock.length > 0 ? words.some : words.none}
         </Tile>
         <Tile look={{ tone: 'teal', icon: ShoppingBag }} name="Orders" value={formatNumber(orderCount)}>Paid in the last 30 days.</Tile>
         <Tile look={{ tone: 'green', icon: Banknote }} name="Revenue" value={money(revenue)}>In the last 30 days, after refunds.</Tile>
@@ -46,7 +49,7 @@ export function Overview({ overview: { openDisputeCount, owedRefundCount, toShip
           : <p className="text-sm text-muted">{orderCount === 0 ? 'No order was paid in the last 30 days.' : 'Everything that was paid went back to the customers.'}</p>}
       </Section>
       {lowStock.length > 0 && (
-        <Section title="Products running out" icon={PackageMinus} className="self-start">
+        <Section title={words.list} icon={PackageMinus} className="self-start">
           <ul className="divide-y divide-line text-sm">
             {lowStock.map((product) => (
               <li key={product.id} className="flex items-center justify-between gap-4 py-2.5 first:pt-1 last:pb-0">
@@ -55,7 +58,7 @@ export function Overview({ overview: { openDisputeCount, owedRefundCount, toShip
               </li>
             ))}
           </ul>
-          <p className="mt-3 border-t border-line pt-3 text-sm"><TextLink to="/admin/products?lowStock=true">All products with low stock</TextLink></p>
+          <p className="mt-3 border-t border-line pt-3 text-sm"><TextLink to="/admin/products?lowStock=true">{words.all}</TextLink></p>
         </Section>
       )}
     </div>

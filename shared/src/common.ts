@@ -24,6 +24,13 @@ export const optionalText = (max: number) => line(max).default('')
 /** A text with as many lines as its author likes. It may stay empty. */
 export const longText = (max: number) => z.string().trim().max(max, atMost(max)).default('')
 
+/** "one hour", "90 minutes", "24 hours" or "7 days", for a text that says how long something lasts. */
+export function toDurationText(minutes: number): string {
+  const [hours, days] = [minutes / 60, minutes / 60 / 24]
+  const [count, unit] = days > 1 && Number.isInteger(days) ? [days, 'day'] : Number.isInteger(hours) ? [hours, 'hour'] : [minutes, 'minute']
+  return count === 1 ? `one ${unit}` : `${count} ${unit}s`
+}
+
 /** The last page that can be asked for. */
 export const MAX_PAGE = 10_000
 /** Query parameters are text, so numbers and yes or no are converted. */

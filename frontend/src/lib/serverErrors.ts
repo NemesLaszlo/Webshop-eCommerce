@@ -6,9 +6,6 @@ import { ApiError, hasCode } from '../api/client.ts'
  * `call(…).catch(reword({ … })).catch(placeError({ 'account.wrong_password': 'password' }))`.
  */
 
-/** The server counts everything that asks Stripe, for one minute at a time. */
-export const TOO_MANY_PAYMENT_CALLS = 'Too many attempts. Please wait a minute, then try again.'
-
 /** Says what an error means on this page, where its own words are too general. */
 export const reword = (messages: Partial<Record<ErrorCode | 'offline', string>>) => (error: unknown): never => {
   const message = error instanceof ApiError && messages[error.code]

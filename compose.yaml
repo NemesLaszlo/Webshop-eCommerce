@@ -14,7 +14,7 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
       PORT: "8080"
       MONGODB_URI: ${MONGODB_URI:-mongodb://mongo:27017/webshop?replicaSet=rs0}
-      SMTP_URL: ${SMTP_URL:-smtp://mailbox:1025}
+      SMTP_HOST: ${SMTP_HOST:-mailbox}
       # Inside the container. To keep the files somewhere else, change the volume.
       STORAGE_FOLDER: /data/files
     volumes: ["files:/data/files"]
