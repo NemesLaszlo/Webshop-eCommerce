@@ -41,7 +41,7 @@ export function AddToCart({ product }: { product: ProductDTO }) {
             {result === 'full' ? `A cart holds ${MAX_CART_LINES} different products. Remove one first.`
               : left === 0 && product.stock > 0 ? `All ${inCart} that you can buy are in your cart.`
                 : result === 'added' ? `Added. You have ${inCart} in your cart.` : `You have ${inCart} in your cart.`}
-            {' '}<TextLink to="/cart">Go to the cart</TextLink>
+            {' '}<TextLink to="/cart">Go to cart</TextLink>
           </p>
         )}
       </div>

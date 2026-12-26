@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { api, ORDER_STATUSES, type OrderStatus } from '@webshop/shared'
+import { api, MAX_SEARCH_LENGTH, ORDER_STATUSES, type OrderStatus } from '@webshop/shared'
 import { readPage } from '../api/queries.ts'
 import { STATUS_NAMES } from '../lib/format.ts'
 import { useFilters } from '../lib/useFilters.ts'
@@ -16,8 +16,7 @@ const COLUMNS = [{ title: 'Order' }, { title: 'Customer' }, { title: 'Date' }, {
 
 export function Component() {
   const { get, page, set } = useFilters()
-  // The longest search that the server takes.
-  const search = get('search').slice(0, 100)
+  const search = get('search').slice(0, MAX_SEARCH_LENGTH)
   // Somebody can write anything into the address.
   const status = ORDER_STATUSES.find((name) => name === get('status'))
   const isAttentionOnly = get('needsAttention') === 'true'

@@ -1,14 +1,14 @@
-import { api, resetPasswordDTO } from '@webshop/shared'
+import { api, MIN_PASSWORD_LENGTH, resetPasswordDTO } from '@webshop/shared'
 import { useState } from 'react'
 import { call, hasCode } from '../api/client.ts'
-import { useSession } from '../api/queries.ts'
+import { useSessionActions } from '../api/queries.ts'
 import { useForm } from '../lib/useForm.ts'
 import { Button, ButtonLink, ErrorNote } from '../ui/controls.tsx'
 import { PasswordField } from '../ui/fields.tsx'
 import { NewLink } from './NewLink.tsx'
 
 export function NewPassword({ token }: { token: string }) {
-  const { setUser } = useSession()
+  const { setUser } = useSessionActions()
   const [state, setState] = useState<'open' | 'done' | 'invalid'>('open')
   const form = useForm(resetPasswordDTO, { token, newPassword: '' }, async (body) => {
     try {
@@ -18,7 +18,7 @@ export function NewPassword({ token }: { token: string }) {
       return setState('invalid')
     }
     // The server signed out every device, also this one.
-    setUser(null)
+    await setUser(null)
     setState('done')
   })
   if (state === 'invalid') return <div role="alert"><NewLink text="This link was used already or is too old." /></div>
@@ -32,7 +32,7 @@ export function NewPassword({ token }: { token: string }) {
   }
   return (
     <form noValidate onSubmit={form.submit} className="space-y-4">
-      <PasswordField {...form.field('newPassword')} label="New password" hint="At least 10 characters." autoComplete="new-password" maxLength={200} />
+      <PasswordField {...form.field('newPassword')} label="New password" hint={`At least ${MIN_PASSWORD_LENGTH} characters.`} autoComplete="new-password" />
       <ErrorNote>{form.error}</ErrorNote>
       <Button type="submit" look="primary" className="w-full" isBusy={form.isBusy}>Set password</Button>
     </form>

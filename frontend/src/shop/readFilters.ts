@@ -1,4 +1,4 @@
-import { PRODUCT_ORDERS, type ProductOrder } from '@webshop/shared'
+import { MAX_AMOUNT, MAX_CATEGORY_LENGTH, MAX_SEARCH_LENGTH, PRODUCT_ORDERS, type ProductOrder } from '@webshop/shared'
 
 export interface Filters {
   search: string
@@ -14,8 +14,8 @@ export const NO_FILTERS = { search: '', category: '', order: '', inStock: '', mi
 
 /** Anybody can write anything into the address. What the server would refuse is left out. */
 export const readFilters = (get: (name: string) => string): Filters => ({
-  search: get('search').slice(0, 100),
-  category: get('category').slice(0, 60),
+  search: get('search').slice(0, MAX_SEARCH_LENGTH),
+  category: get('category').slice(0, MAX_CATEGORY_LENGTH),
   order: PRODUCT_ORDERS.find((order) => order === get('order')) ?? 'newest',
   inStock: get('inStock') === 'true' ? 'true' : undefined,
   minPrice: readAmount(get('minPrice')),
@@ -23,4 +23,4 @@ export const readFilters = (get: (name: string) => string): Filters => ({
 })
 
 /** Prices are in the smallest unit of the currency, as in the API. */
-const readAmount = (text: string) => (/^\d{1,8}$/.test(text) ? Number(text) : undefined)
+const readAmount = (text: string) => (/^\d+$/.test(text) && Number(text) <= MAX_AMOUNT ? Number(text) : undefined)

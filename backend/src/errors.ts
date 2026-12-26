@@ -22,7 +22,7 @@ export const Errors = {
   unhandled: () => new AppError('generic.unhandled', 'Something went wrong. Please try again.'),
   invalidInput: (fields: Record<string, string[]>) => new AppError('generic.invalid_input', 'Some of the input is not valid.', { fields }),
   notFound: () => new AppError('generic.not_found', 'There is nothing at this address.'),
-  tooManyRequests: () => new AppError('generic.too_many_requests', 'Too many tries. Please wait a while.'),
+  tooManyRequests: () => new AppError('generic.too_many_requests', 'Too many attempts. Please wait a while, then try again.'),
   foreignOrigin: () => new AppError('generic.foreign_origin', 'This request came from another website.'),
 
   notSignedIn: () => new AppError('account.not_signed_in', 'Please sign in.'),

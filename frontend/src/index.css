@@ -78,6 +78,10 @@
   ::-webkit-search-cancel-button {
     display: none;
   }
+  /* Edge has a button of its own to show a password. */
+  ::-ms-reveal {
+    display: none;
+  }
   ::placeholder {
     color: var(--muted);
     opacity: 1;

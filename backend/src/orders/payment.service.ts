@@ -18,10 +18,10 @@ const PAYMENT_MISSING = { note: 'Stripe does not know the payment.' }
 
 /** For the history of the order, which only admins see. */
 const CANCEL_NOTES: Record<CancelReason, string> = {
-  customer: 'Cancelled by the customer.',
+  customer: 'Canceled by the customer.',
   expired: 'It was not paid in time.',
   newCheckout: 'The customer started a new checkout.',
-  shop: 'The payment was cancelled at Stripe.',
+  shop: 'The payment was canceled at Stripe.',
 }
 interface CancelDetails {
   by?: string

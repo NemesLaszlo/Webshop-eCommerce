@@ -1,6 +1,6 @@
 import { api } from '@webshop/shared'
-import { call, PASSWORD, placeOrder } from './support/shop.ts'
-import { expect, signUp, signUpAdmin, test } from './support/test.ts'
+import { ADDRESS, call, PASSWORD, placeOrder, unique } from './support/shop.ts'
+import { expect, fillCart, signIn, signUp, signUpAdmin, test } from './support/test.ts'
 
 test('a forgotten password is replaced with the link from the email, and old sessions end', { tag: '@everywhere' }, async ({ page, openOther, shop }) => {
   const email = await signUp(page)
@@ -27,12 +27,9 @@ test('a forgotten password is replaced with the link from the email, and old ses
   await page.reload()
   await expect(page).toHaveURL('/login?next=%2Faccount')
 
-  await page.getByRole('textbox', { name: 'Email' }).fill(email)
-  await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
-  await page.getByRole('button', { name: 'Sign in' }).click()
+  await signIn(page, email)
   await expect(page.getByRole('alert')).toHaveText('The email address or the password is wrong.')
-  await page.getByLabel('Password', { exact: true }).fill('another long password')
-  await page.getByRole('button', { name: 'Sign in' }).click()
+  await signIn(page, email, 'another long password')
   await expect(page).toHaveURL('/account')
 
   await other.goto('/')
@@ -86,6 +83,84 @@ test('the admin pages are only for admins', async ({ page, openOther, shop }) =>
   for (const path of apis) expect((await admin.request.get(path)).status(), path).toBe(200)
 })
 
+test('after signing out, the next person starts with nothing of the last one', async ({ page, shop }) => {
+  const { id } = await shop.product()
+  await signUp(page)
+  const order = await placeOrder(page.request, [{ productId: id, quantity: 1 }])
+  await fillCart(page, [{ productId: id, quantity: 2 }])
+  await page.getByRole('link', { name: 'Orders' }).click()
+  await expect(page.getByRole('link', { name: order.number })).toBeVisible()
+
+  await page.getByRole('link', { name: 'Account' }).click()
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page).toHaveURL('/')
+  await expect(page.getByRole('link', { name: 'Cart', exact: true })).toBeVisible()
+
+  await page.getByRole('link', { name: 'Sign in' }).click()
+  await page.getByRole('link', { name: 'Create an account' }).click()
+  await page.getByRole('textbox', { name: 'Name' }).fill('Somebody Else')
+  await page.getByRole('textbox', { name: 'Email' }).fill(`${unique()}@example.com`)
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
+  // A slow answer, so that an old one would be seen.
+  await page.route('**/api/orders?*', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    await route.continue()
+  })
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await page.getByRole('link', { name: 'Orders' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Orders' })).toBeVisible()
+  await expect(page.getByRole('link', { name: order.number })).toHaveCount(0)
+  await expect(page.getByText('No orders yet')).toBeVisible()
+})
+
+test('a page follows when another person signs in somewhere else in the browser', async ({ page, shop }) => {
+  const { id } = await shop.product()
+  await signUp(page)
+  const order = await placeOrder(page.request, [{ productId: id, quantity: 1 }])
+  await page.goto(`/orders/${order.id}`)
+  await expect(page.getByRole('heading', { name: `Order ${order.number}` })).toBeVisible()
+
+  // The same cookies as the page.
+  await signUp(page, 'Somebody Else')
+  const comeBack = () => page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await comeBack()
+  await expect(page.getByRole('heading', { name: 'There is nothing here' })).toBeVisible()
+  await expect(page.getByText(order.number)).toHaveCount(0)
+
+  await page.goto('/account')
+  await page.getByRole('textbox', { name: 'Name' }).fill('Not saved yet')
+  await signUp(page, 'A Third Person')
+  await comeBack()
+  await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('A Third Person')
+})
+
+test('an admin who loses the rights sees it at the next click', async ({ page, shop }) => {
+  const email = await signUpAdmin(page, shop)
+  await page.goto('/admin')
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible()
+  await shop.setRole(email, 'customer')
+  await page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Users' }).click()
+  await expect(page.getByRole('heading', { name: 'There is nothing here' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Admin' })).toHaveCount(0)
+})
+
+test('a session that ends in the middle is explained, and signing in leads back', async ({ page }) => {
+  // Nobody who was never signed in has to read about a session.
+  await page.goto('/orders')
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  await expect(page.getByText('Your session ended')).toHaveCount(0)
+
+  const email = await signUp(page)
+  await page.goto('/')
+  await expect(page.getByRole('link', { name: 'Orders' })).toBeVisible()
+  await call(page.request, api.account.logout, {})
+  await page.getByRole('link', { name: 'Orders' }).click()
+  await expect(page.getByText('Your session ended. Please sign in again.')).toBeVisible()
+  await signIn(page, email)
+  await expect(page).toHaveURL('/orders')
+  await expect(page.getByText('No orders yet')).toBeVisible()
+})
+
 test('a new email address needs the password, and the form says so at the field', async ({ page, shop }) => {
   const email = await signUp(page)
   await page.goto('/account')
@@ -110,7 +185,7 @@ test('a new email address needs the password, and the form says so at the field'
 
   // Changed again somewhere else. This page still has the old address, so for the server it is a change.
   await call(page.request, api.account.updateProfile, { body: { name: 'Anna', email: `newer-${email}`, password: PASSWORD } })
-  await name.fill('Anna Kiss')
+  await name.fill(ADDRESS.name)
   await save.click()
   await expect(password).toHaveAccessibleDescription('Enter your password to change the email.')
 })

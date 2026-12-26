@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { z } from 'zod'
 import { ApiError } from '../api/client.ts'
-import { forgetEndedSession } from '../api/queries.ts'
+import { followSession } from '../api/queries.ts'
 
 type Values = Record<string, unknown>
 
@@ -12,7 +12,7 @@ export interface FieldProps<V> {
   error: string | undefined
 }
 
-export interface Form<V extends Values> {
+interface Form<V extends Values> {
   values: V
   /** What a control needs: its value, how to change it, and what is wrong with it. */
   field: <K extends keyof V & string>(name: K) => FieldProps<V[K]>
@@ -65,7 +65,7 @@ export function useForm<S extends z.ZodType<unknown, Values>>(
     try {
       await onSubmit(result.data, set)
     } catch (problem) {
-      forgetEndedSession(problem)
+      followSession(problem)
       if (!(problem instanceof ApiError)) {
         setError('Something went wrong. Please try again.')
         throw problem

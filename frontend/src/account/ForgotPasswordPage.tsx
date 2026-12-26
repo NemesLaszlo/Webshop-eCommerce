@@ -16,7 +16,7 @@ export function Component() {
     <AuthPage title="Forgot your password?" below={<TextLink to="/login">Back to sign in</TextLink>}>
       <form noValidate onSubmit={form.submit} className="space-y-4">
         <p className="text-sm">We send you a link to set a new one.</p>
-        <TextField {...form.field('email')} label="Email" type="email" autoComplete="username" maxLength={254} />
+        <TextField {...form.field('email')} label="Email" type="email" autoComplete="username" />
         <ErrorNote>{form.error}</ErrorNote>
         <Button type="submit" look="primary" className="w-full" isBusy={form.isBusy}>Send link</Button>
         {/* The same words whether there is an account or not, or anybody could find out who shops here. */}

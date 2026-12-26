@@ -2,9 +2,9 @@ import type { AdminOrderDTO, RefundDTO } from '@webshop/shared'
 import { CircleAlert, ExternalLink } from 'lucide-react'
 import { useConfig } from '../api/queries.ts'
 import { formatDateTime, REFUND_NAMES, useMoney } from '../lib/format.ts'
+import { Section } from '../ui/page.tsx'
 import { LINK } from '../ui/styles.ts'
 import { canRefund } from './refundable.ts'
-import { Section } from './Section.tsx'
 
 /** The payment at Stripe and every refund of it. */
 export function OrderPayment({ order }: { order: AdminOrderDTO }) {
@@ -13,7 +13,7 @@ export function OrderPayment({ order }: { order: AdminOrderDTO }) {
       <div className="space-y-2 text-sm">
         {order.paymentIntentId ? <StripeLink paymentIntentId={order.paymentIntentId} /> : <p className="text-muted">There is no payment at Stripe for this order.</p>}
         {order.isPaymentProcessing && <p>The bank is still working on this payment.</p>}
-        {order.paymentError && order.status === 'pendingPayment' && <p>The last try to pay did not work: {order.paymentError}</p>}
+        {order.paymentError && order.status === 'pendingPayment' && <p>The last payment attempt failed: {order.paymentError}</p>}
       </div>
       {order.refunds.length > 0 && (
         <>

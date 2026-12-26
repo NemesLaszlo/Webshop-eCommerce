@@ -215,7 +215,7 @@ describe('an order that is not paid', () => {
     expect(Date.parse(data.cancelledAt ?? '')).toBeGreaterThan(Date.now() - 10_000)
     expect(await shop.stockOf(product.id)).toBe(3)
     expect(shop.stripe.intents.get(intentId)?.status).toBe('canceled')
-    expect(await shop.mailsTo(customer.email)).toEqual([`Your order ${order.number} was cancelled – Webshop`])
+    expect(await shop.mailsTo(customer.email)).toEqual([`Your order ${order.number} was canceled – Webshop`])
   })
 
   it('becomes paid instead when the customer was faster and the webhook was lost', async () => {
@@ -292,7 +292,7 @@ describe('an order that is not paid', () => {
     await expire(order.id)
     await shop.stripe.sendEvent(shop.url, 'payment_intent.canceled', shop.stripe.setIntent(intentId, 'canceled'))
     expect(await statusOf(order.id)).toBe('cancelled')
-    expect(await shop.mailsTo(customer.email)).toEqual([`Your order ${order.number} was cancelled – Webshop`])
+    expect(await shop.mailsTo(customer.email)).toEqual([`Your order ${order.number} was canceled – Webshop`])
   })
 
   it.each(['customer', 'newCheckout'] as const)('knows that the reason was %s when the report of Stripe is faster', async (reason) => {

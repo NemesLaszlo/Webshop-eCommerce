@@ -3,6 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import { call, hasCode } from '../api/client.ts'
 import { read } from '../api/queries.ts'
 
+/** Whether the customer can pay it now. */
+export const isPayable = (order: OrderDTO) => order.status === 'pendingPayment' && !order.isPaymentProcessing
 const isProcessing = (order: OrderDTO | undefined) => order?.status === 'pendingPayment' && order.isPaymentProcessing
 
 /**

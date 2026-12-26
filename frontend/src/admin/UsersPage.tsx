@@ -1,23 +1,22 @@
 import { useQuery } from '@tanstack/react-query'
-import { api } from '@webshop/shared'
+import { api, MAX_SEARCH_LENGTH } from '@webshop/shared'
 import { useState } from 'react'
 import { ApiError, call, hasCode } from '../api/client.ts'
-import { readPage } from '../api/queries.ts'
+import { readPage, useRefresh } from '../api/queries.ts'
 import { useFilters } from '../lib/useFilters.ts'
+import { ConfirmDialog } from '../ui/ConfirmDialog.tsx'
 import { PageHeading } from '../ui/page.tsx'
 import { SearchForm } from '../ui/shopParts.tsx'
-import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { Listing } from './Listing.tsx'
 import { Table } from './Table.tsx'
 import { UserRow } from './UserRow.tsx'
 import type { Change } from './userChanges.ts'
-import { useRefresh } from './useRefresh.ts'
 
-const COLUMNS = [{ title: 'Name' }, { title: 'Role' }, { title: 'State' }, { title: 'Since' }, { title: 'Actions', isNumber: true }]
+const COLUMNS = [{ title: 'Name' }, { title: 'Role' }, { title: 'Status' }, { title: 'Since' }, { title: 'Actions', isNumber: true }]
 
 export function Component() {
   const { get, page, set } = useFilters()
-  const search = get('search').slice(0, 100)
+  const search = get('search').slice(0, MAX_SEARCH_LENGTH)
   const users = useQuery(readPage(api.admin.users, { query: { page, pageSize: 20, search } }))
   const refresh = useRefresh()
   const [change, setChange] = useState<Change>()

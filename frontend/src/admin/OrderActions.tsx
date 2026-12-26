@@ -2,14 +2,13 @@ import { useQueryClient } from '@tanstack/react-query'
 import { api, type AdminOrderDTO, type RefundOrderDTO, type ShipOrderDTO } from '@webshop/shared'
 import { useRef, useState } from 'react'
 import { call, hasCode } from '../api/client.ts'
-import { read } from '../api/queries.ts'
+import { keepAnswer, read, useRefresh } from '../api/queries.ts'
+import { useSentIds } from '../lib/useSentIds.ts'
+import { ConfirmDialog } from '../ui/ConfirmDialog.tsx'
 import { Button, ErrorNote, Note } from '../ui/controls.tsx'
-import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { canRefund, remainingOf } from './refundable.ts'
 import { RefundDialog } from './RefundDialog.tsx'
 import { ShipDialog } from './ShipDialog.tsx'
-import { useRefresh } from './useRefresh.ts'
-import { useSentIds } from './useSentIds.ts'
 
 type Result = { text: string; isError?: boolean }
 
@@ -23,8 +22,8 @@ export function OrderActions({ order }: { order: AdminOrderDTO }) {
   const sentRefunds = useSentIds()
 
   const params = { id: order.id }
-  const show = (changed: AdminOrderDTO, next: Result) => {
-    client.setQueryData(read(api.admin.order, { params }).queryKey, changed)
+  const show = async (changed: AdminOrderDTO, next: Result) => {
+    await keepAnswer(client, read(api.admin.order, { params }).queryKey, changed)
     void refresh(api.admin.orders, api.admin.overview, api.admin.products, api.admin.product, api.catalog.products, api.catalog.product)
     setOpen(undefined)
     setResult(next)
@@ -50,7 +49,7 @@ export function OrderActions({ order }: { order: AdminOrderDTO }) {
       if (latest?.refunds.some(({ id }) => id === refundId)) return latest
       throw error
     })
-    show(changed, {
+    return show(changed, {
       pending: { text: 'The refund is on its way. The customer gets an email when it is paid back.' },
       succeeded: { text: 'The money is paid back, and the customer gets an email.' },
       failed: { text: 'The refund failed. The reason is in the history below.', isError: true },

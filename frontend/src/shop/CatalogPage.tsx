@@ -5,7 +5,8 @@ import { useListStart } from '../lib/focus.ts'
 import { count } from '../lib/format.ts'
 import { useFilters } from '../lib/useFilters.ts'
 import { Button } from '../ui/controls.tsx'
-import { Empty, Loaded, PageHeading, Pagination } from '../ui/page.tsx'
+import { Empty, Loaded, PageHeading, Pagination, PastTheEnd } from '../ui/page.tsx'
+import { whenOld } from '../ui/styles.ts'
 import { CatalogFilters } from './CatalogFilters.tsx'
 import { NO_FILTERS, readFilters } from './readFilters.ts'
 import { ProductCard } from './ProductCard.tsx'
@@ -39,13 +40,13 @@ export function Component() {
               {result.items.length > 0 && (
                 <ul
                   aria-busy={products.isPlaceholderData}
-                  className={`grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4 ${products.isPlaceholderData ? 'opacity-60 transition-opacity delay-200' : ''}`}
+                  className={`grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4 ${whenOld(products.isPlaceholderData)}`}
                 >
                   {result.items.map((product, i) => <li key={product.id} className="flex"><ProductCard product={product} isFirst={i < 4} /></li>)}
                 </ul>
               )}
               {result.items.length === 0 && (result.totalCount > 0
-                ? <Empty title="There are not that many pages"><Button onClick={() => set({})}>To the first page</Button></Empty>
+                ? <PastTheEnd onFirst={() => set({})} />
                 : isNothingFound
                   ? <Empty title="Nothing found" text="Try another word or fewer filters."><Button onClick={clear}>Clear filters</Button></Empty>
                   : <Empty title="No products yet" text="Please come back later." />)}

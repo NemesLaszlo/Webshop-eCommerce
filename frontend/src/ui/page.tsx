@@ -1,11 +1,11 @@
 import type { UseQueryResult } from '@tanstack/react-query'
 import type { PageDTO } from '@webshop/shared'
-import type { ReactNode } from 'react'
+import { useId, type ReactNode, type Ref } from 'react'
 import { useSearchParams } from 'react-router'
 import { hasCode } from '../api/client.ts'
 import { useConfig } from '../api/queries.ts'
 import { Button, ButtonLink } from './controls.tsx'
-import { TITLE } from './styles.ts'
+import { CARD, TITLE } from './styles.ts'
 
 /** The title of the browser tab. */
 export function PageTitle({ children }: { children: string }) {
@@ -23,6 +23,25 @@ export function PageHeading({ title, children }: { title: string; children?: Rea
   )
 }
 
+/** A card with a heading. */
+export function Section({ title, isTitleHidden = false, headingRef, className = '', children }: {
+  title: ReactNode
+  /** Only for screen readers, where the content explains itself. */
+  isTitleHidden?: boolean
+  /** For a heading that takes the focus when the content below it changes. */
+  headingRef?: Ref<HTMLHeadingElement>
+  className?: string
+  children: ReactNode
+}) {
+  const id = useId()
+  return (
+    <section aria-labelledby={id} className={`${CARD} min-w-0 p-4 sm:p-5 ${className}`}>
+      <h2 id={id} ref={headingRef} tabIndex={headingRef ? -1 : undefined} className={isTitleHidden ? 'sr-only' : 'mb-3 scroll-mt-4 font-semibold outline-none'}>{title}</h2>
+      {children}
+    </section>
+  )
+}
+
 /** Shows what was loaded, or that it is loading, or why it could not be loaded. */
 export function Loaded<T>({ query, children }: { query: UseQueryResult<T>; children: (data: T) => ReactNode }) {
   if (query.data !== undefined) return <>{children(query.data)}</>
@@ -35,7 +54,7 @@ export function Loading() {
   return <p role="status" className="animate-[fade_0.2s_0.4s_both] py-16 text-center text-sm text-muted">Loading…</p>
 }
 
-export function LoadError({ error, onRetry }: { error: Error; onRetry: () => void }) {
+function LoadError({ error, onRetry }: { error: Error; onRetry: () => void }) {
   const isMissing = hasCode(error, 'product.not_found', 'order.not_found', 'generic.not_found', 'generic.invalid_input')
   if (isMissing) return <NotFound />
   return (
@@ -61,12 +80,15 @@ export function Empty({ title, text, heading: Heading = 'h2', children }: {
   )
 }
 
+/** For a page number behind the last page, as in an old link. */
+export const PastTheEnd = ({ onFirst }: { onFirst: () => void }) => <Empty title="This page is empty"><Button onClick={onFirst}>To the first page</Button></Empty>
+
 export function NotFound() {
   return (
     <>
       <PageTitle>Not found</PageTitle>
       <Empty heading="h1" title="There is nothing here" text="The address may be wrong, or the page is gone.">
-        <ButtonLink to="/">To the products</ButtonLink>
+        <ButtonLink to="/">Browse products</ButtonLink>
       </Empty>
     </>
   )

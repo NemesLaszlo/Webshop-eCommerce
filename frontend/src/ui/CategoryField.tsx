@@ -1,8 +1,8 @@
 import { useId, useState, type KeyboardEvent } from 'react'
 import { useCategories } from '../api/queries.ts'
 import type { FieldProps } from '../lib/useForm.ts'
-import { FieldFrame } from '../ui/fields.tsx'
-import { FIELD } from '../ui/styles.ts'
+import { FieldFrame } from './fields.tsx'
+import { FIELD, optionStyle, PANEL } from './styles.ts'
 
 /** Any text, with the categories that exist as suggestions, so that one does not end up written in two ways. */
 export function CategoryField({ name, value, onChange, error }: FieldProps<string>) {
@@ -57,13 +57,13 @@ export function CategoryField({ name, value, onChange, error }: FieldProps<strin
             id={listId} role="listbox" aria-label="Categories" hidden={!isShown}
             // The focus stays in the field.
             onMouseDown={(event) => event.preventDefault()}
-            className="absolute inset-x-0 top-full z-10 mt-1 max-h-60 overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-lg"
+            className={`${PANEL} absolute inset-x-0 top-full z-10 mt-1 max-h-60`}
           >
             {isShown && options.map((option, i) => (
               <div
                 key={option} id={`${listId}-${i}`} role="option" aria-selected={i === active} onClick={() => choose(option)} onPointerMove={() => setActive(i)}
                 ref={i === active ? (element) => element?.scrollIntoView({ block: 'nearest' }) : undefined}
-                className={`flex min-h-9 cursor-pointer items-center rounded-md px-2.5 text-sm [overflow-wrap:anywhere] pointer-coarse:min-h-11 ${i === active ? 'bg-accent/12' : ''}`}
+                className={`${optionStyle(i === active)} [overflow-wrap:anywhere]`}
               >
                 {option}
               </div>

@@ -16,6 +16,10 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number]
 export const CANCEL_REASONS = ['customer', 'expired', 'newCheckout', 'shop'] as const
 export type CancelReason = (typeof CANCEL_REASONS)[number]
 
+/** Whether anything may be paid back. A cancelled order has a refund when its money came too late, and when that one failed, an admin can try it again. */
+export const isRefundable = ({ status, refunds }: { status: OrderStatus; refunds: readonly unknown[] }): boolean =>
+  ['paid', 'shipped', 'delivered'].includes(status) || (status === 'cancelled' && refunds.length > 0)
+
 export const REFUND_STATUSES = ['pending', 'succeeded', 'failed'] as const
 export type RefundStatus = (typeof REFUND_STATUSES)[number]
 

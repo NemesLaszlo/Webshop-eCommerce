@@ -1,16 +1,15 @@
 import type { AdminOrderDTO, CancelReason } from '@webshop/shared'
-import { countryName, formatDateTime, formatTime } from '../lib/format.ts'
+import { formatDateTime, formatTime } from '../lib/format.ts'
 import { TextLink } from '../ui/controls.tsx'
-import { PageHeading } from '../ui/page.tsx'
-import { StatusBadge } from '../ui/shopParts.tsx'
+import { PageHeading, Section } from '../ui/page.tsx'
+import { Address, StatusBadge } from '../ui/shopParts.tsx'
+import { AdminOrderLines } from './AdminOrderLines.tsx'
 import { OrderActions } from './OrderActions.tsx'
 import { OrderHistory } from './OrderHistory.tsx'
-import { OrderLines } from './OrderLines.tsx'
 import { OrderPayment } from './OrderPayment.tsx'
-import { Section } from './Section.tsx'
 
 const CANCEL_REASON_NAMES: Record<CancelReason, string> = {
-  customer: 'The customer cancelled it', expired: 'It was not paid in time', newCheckout: 'The customer started another checkout', shop: 'The shop or Stripe cancelled it',
+  customer: 'The customer canceled it', expired: 'It was not paid in time', newCheckout: 'The customer started another checkout', shop: 'The shop or Stripe canceled it',
 }
 
 export function Order({ order }: { order: AdminOrderDTO }) {
@@ -26,7 +25,7 @@ export function Order({ order }: { order: AdminOrderDTO }) {
       <OrderActions order={order} />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[auto_1fr]">
         <div className="grid min-w-0 gap-4">
-          <Section title="Items"><OrderLines order={order} /></Section>
+          <Section title="Items"><AdminOrderLines order={order} /></Section>
           <OrderPayment order={order} />
         </div>
         <div className="grid min-w-0 gap-4 lg:row-span-2">
@@ -45,11 +44,6 @@ export function Order({ order }: { order: AdminOrderDTO }) {
   )
 }
 
-function Address({ address }: { address: AdminOrderDTO['shippingAddress'] }) {
-  const lines = [address.name, address.line1, address.line2, `${address.postalCode} ${address.city}`, address.state, countryName(address.country)]
-  return <address className="text-sm not-italic [overflow-wrap:anywhere]">{lines.filter(Boolean).map((line, i) => <span key={i} className="block">{line}</span>)}</address>
-}
-
 function Dates({ order }: { order: AdminOrderDTO }) {
   const { shipment } = order
   const dates = [
@@ -60,7 +54,7 @@ function Dates({ order }: { order: AdminOrderDTO }) {
     ['Carrier', shipment?.carrier],
     ['Tracking number', shipment?.trackingNumber],
     ['Delivered', order.deliveredAt && formatDateTime(order.deliveredAt)],
-    ['Cancelled', order.cancelledAt && formatDateTime(order.cancelledAt)],
+    ['Canceled', order.cancelledAt && formatDateTime(order.cancelledAt)],
     ['Reason', order.cancelReason && CANCEL_REASON_NAMES[order.cancelReason]],
   ] as const
   return (

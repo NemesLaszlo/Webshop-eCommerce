@@ -1,25 +1,22 @@
-import { MAX_CART_LINES, MAX_QUANTITY, type CartItemDTO } from '@webshop/shared'
+import type { CartItemDTO } from '@webshop/shared'
 import { useSyncExternalStore } from 'react'
+import { parseCart, withAdded, withPutBack, withQuantity } from './cartItems.ts'
 
 /**
  * The cart is kept in this browser and holds only which products and how many. Names, prices and what is available always come
  * from the server.
  */
 const KEY = 'webshop.cart'
-const EMPTY: CartItemDTO[] = []
 
 let items = load()
 const listeners = new Set<() => void>()
 
 function load(): CartItemDTO[] {
   try {
-    const stored: unknown = JSON.parse(localStorage.getItem(KEY) ?? '[]')
-    if (!Array.isArray(stored)) return EMPTY
-    return stored.filter((item: Partial<CartItemDTO> | null): item is CartItemDTO =>
-      typeof item?.productId === 'string' && Number.isInteger(item.quantity) && Number(item.quantity) > 0 && Number(item.quantity) <= MAX_QUANTITY)
+    return parseCart(localStorage.getItem(KEY))
   } catch {
-    // Damaged, or the browser does not allow it.
-    return EMPTY
+    // The browser does not allow it.
+    return []
   }
 }
 
@@ -50,21 +47,14 @@ export const useCart = (): CartItemDTO[] => useSyncExternalStore(subscribe, () =
 export const cart = {
   /** Returns false when the cart is full. */
   add(productId: string, quantity: number): boolean {
-    const existing = items.find((item) => item.productId === productId)
-    if (!existing && items.length >= MAX_CART_LINES) return false
-    if (existing) cart.setQuantity(productId, existing.quantity + quantity)
-    else save([...items, { productId, quantity }])
-    return true
+    const next = withAdded(items, { productId, quantity })
+    const isAdded = next !== items
+    if (isAdded) save(next)
+    return isAdded
   },
-  setQuantity(productId: string, quantity: number): void {
-    const allowed = Math.min(MAX_QUANTITY, Math.max(1, quantity))
-    save(items.map((item) => (item.productId === productId ? { productId, quantity: allowed } : item)))
-  },
-  /** For an order that came to nothing. What is in the cart by now stays as it is. */
-  putBack(lines: CartItemDTO[]): void {
-    for (const { productId, quantity } of lines) if (!items.some((item) => item.productId === productId)) cart.add(productId, quantity)
-  },
-  remove(...productIds: string[]): void {
-    save(items.filter((item) => !productIds.includes(item.productId)))
-  },
+  setQuantity: (productId: string, quantity: number): void => save(withQuantity(items, productId, quantity)),
+  /** For an order that came to nothing. */
+  putBack: (lines: CartItemDTO[]): void => save(withPutBack(items, lines)),
+  remove: (...productIds: string[]): void => save(items.filter((item) => !productIds.includes(item.productId))),
+  clear: (): void => save([]),
 }

@@ -177,7 +177,7 @@ export const api = {
       params: idParams, response: adminOrderDTO, errors: ['order.not_found', 'order.wrong_status'],
     }),
     refundOrder: defineEndpoint({
-      method: 'post', path: '/api/admin/orders/:id/refunds', access: 'admin', summary: 'Pays back a part of an order or all of it. Also of a cancelled order that has a refund, when that one failed',
+      method: 'post', path: '/api/admin/orders/:id/refunds', access: 'admin', summary: 'Pays back a part of an order or all of it. Also of a canceled order that has a refund, when that one failed',
       params: idParams, body: refundOrderDTO, response: adminOrderDTO, errors: ['order.not_found', 'order.wrong_status', 'refund.too_high'],
     }),
     users: defineEndpoint({

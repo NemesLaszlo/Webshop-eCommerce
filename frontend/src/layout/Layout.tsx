@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { Link, NavLink, Outlet, ScrollRestoration, useLocation, useNavigation } from 'react-router'
 import { useConfig, useUser } from '../api/queries.ts'
 import { useCart } from '../lib/cart.ts'
+import { whenOld } from '../ui/styles.ts'
 
 const NAV = 'inline-flex min-h-10 items-center gap-2 rounded-md px-2.5 text-sm hover:bg-ink/8 aria-[current=page]:font-semibold pointer-coarse:min-h-11'
 
@@ -46,7 +47,7 @@ export function Layout() {
           </nav>
         </div>
       </header>
-      <main id="main" ref={main} tabIndex={-1} aria-busy={isLoading} className={`mx-auto w-full max-w-6xl flex-1 px-4 py-8 outline-none ${isLoading ? 'opacity-60 transition-opacity delay-200' : ''}`}>
+      <main id="main" ref={main} tabIndex={-1} aria-busy={isLoading} className={`mx-auto w-full max-w-6xl flex-1 px-4 py-8 outline-none ${whenOld(isLoading)}`}>
         <Outlet />
       </main>
       <footer className="border-t border-line">

@@ -4,21 +4,18 @@ import { useEffect, useRef, useState } from 'react'
 import { Button, IconButton } from '../ui/controls.tsx'
 import { ProductImage } from '../ui/shopParts.tsx'
 import { BUTTON_STYLES } from '../ui/styles.ts'
-import { IMAGE_TYPES, type Upload } from './useUploads.ts'
+import { IMAGE_TYPES, type useUploads } from './useUploads.ts'
 
 interface Props {
   value: string[]
   onChange: (value: string[]) => void
-  uploads: Upload[]
-  onAdd: (files: File[]) => void
-  onRetry: (upload: Upload) => void
-  onDismiss: (upload: Upload) => void
+  uploads: ReturnType<typeof useUploads>
 }
 
 const UPLOAD_STATES = { waiting: 'Waiting', uploading: 'Uploading…', failed: '' }
 
 /** The pictures of a product in their order. The first one is the one in the lists. */
-export function PictureField({ value, onChange, uploads, onAdd, onRetry, onDismiss }: Props) {
+export function PictureField({ value, onChange, uploads: { uploads, add, retry, dismiss } }: Props) {
   const [isOver, setOver] = useState(false)
   const [message, setMessage] = useState('')
   const list = useRef<HTMLUListElement>(null)
@@ -64,7 +61,7 @@ export function PictureField({ value, onChange, uploads, onAdd, onRetry, onDismi
       onDrop={(event) => {
         event.preventDefault()
         setOver(false)
-        onAdd([...event.dataTransfer.files])
+        add([...event.dataTransfer.files])
       }}
     >
       <legend className="mb-1.5 text-sm font-medium">Pictures</legend>
@@ -93,8 +90,8 @@ export function PictureField({ value, onChange, uploads, onAdd, onRetry, onDismi
                   <>
                     <span role="alert" className="flex-[1_1_12rem] text-danger">{upload.error}</span>
                     <span className="flex gap-1">
-                      {upload.canRetry && <Button look="quiet" aria-label={`Try again: ${upload.file.name}`} onClick={() => onRetry(upload)}>Try again</Button>}
-                      <Button look="quiet" aria-label={`Dismiss: ${upload.file.name}`} onClick={() => { onDismiss(upload); input.current?.focus() }}>Dismiss</Button>
+                      {upload.canRetry && <Button look="quiet" aria-label={`Try again: ${upload.file.name}`} onClick={() => retry(upload)}>Try again</Button>}
+                      <Button look="quiet" aria-label={`Dismiss: ${upload.file.name}`} onClick={() => { dismiss(upload); input.current?.focus() }}>Dismiss</Button>
                     </span>
                   </>
                 )
@@ -108,7 +105,7 @@ export function PictureField({ value, onChange, uploads, onAdd, onRetry, onDismi
         <input
           ref={input} type="file" multiple accept={IMAGE_TYPES.join(',')} aria-describedby="picture-hint" className="sr-only"
           onChange={(event) => {
-            onAdd([...event.target.files ?? []])
+            add([...event.target.files ?? []])
             // Or the same file could not be chosen again.
             event.target.value = ''
           }}

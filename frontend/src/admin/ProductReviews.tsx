@@ -2,15 +2,13 @@ import { useQuery } from '@tanstack/react-query'
 import { api, type ReviewDTO } from '@webshop/shared'
 import { useState } from 'react'
 import { call, hasCode } from '../api/client.ts'
-import { readPage } from '../api/queries.ts'
+import { readPage, useRefresh } from '../api/queries.ts'
 import { useListStart } from '../lib/focus.ts'
 import { formatDate } from '../lib/format.ts'
 import { useFilters } from '../lib/useFilters.ts'
+import { ConfirmDialog } from '../ui/ConfirmDialog.tsx'
 import { Button } from '../ui/controls.tsx'
-import { Loaded, Pagination } from '../ui/page.tsx'
-import { CARD } from '../ui/styles.ts'
-import { ConfirmDialog } from './ConfirmDialog.tsx'
-import { useRefresh } from './useRefresh.ts'
+import { Loaded, Pagination, Section } from '../ui/page.tsx'
 
 /** The reviews that customers see, for an admin who has to remove one. */
 export function ProductReviews({ productId }: { productId: string }) {
@@ -33,8 +31,7 @@ export function ProductReviews({ productId }: { productId: string }) {
     requestAnimationFrame(() => start.current?.focus())
   }
   return (
-    <section aria-labelledby="reviews" className={`${CARD} min-w-0 p-4 sm:p-5`}>
-      <h2 id="reviews" ref={start} tabIndex={-1} className="mb-3 scroll-mt-4 font-semibold outline-none">Reviews</h2>
+    <Section title="Reviews" headingRef={start}>
       <Loaded query={reviews}>
         {(result) => (
           <>
@@ -59,6 +56,6 @@ export function ProductReviews({ productId }: { productId: string }) {
           <p>The review of {removing.author} is deleted, and the rating of the product changes. This cannot be undone.</p>
         </ConfirmDialog>
       )}
-    </section>
+    </Section>
   )
 }

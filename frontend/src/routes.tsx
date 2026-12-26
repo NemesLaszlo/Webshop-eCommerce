@@ -35,8 +35,8 @@ export const router = createBrowserRouter([
             Component: RequireUser,
             children: [
               { path: 'checkout', lazy: () => import('./shop/CheckoutPage.tsx') },
-              { path: 'orders', lazy: () => import('./account/OrdersPage.tsx') },
-              { path: 'orders/:id', lazy: () => import('./account/OrderPage.tsx') },
+              { path: 'orders', lazy: () => import('./orders/OrdersPage.tsx') },
+              { path: 'orders/:id', lazy: () => import('./orders/OrderPage.tsx') },
               { path: 'account', lazy: () => import('./account/AccountPage.tsx') },
             ],
           },

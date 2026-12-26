@@ -1,7 +1,7 @@
-import { imageUrl, IMAGE_SIZES, type Currency, type ImageSize, type OrderStatus, type TotalsDTO } from '@webshop/shared'
+import { imageUrl, IMAGE_SIZES, type AddressDTO, type Currency, type ImageSize, type OrderStatus, type TotalsDTO } from '@webshop/shared'
 import { ImageOff, Search, Star } from 'lucide-react'
 import { useState } from 'react'
-import { STATUS_NAMES, useMoney } from '../lib/format.ts'
+import { countryName, STATUS_NAMES, useMoney } from '../lib/format.ts'
 import { FIELD } from './styles.ts'
 
 /** A picture of a product, in a square. Its name stands next to it, so it needs no description of its own. */
@@ -58,6 +58,11 @@ export function Totals({ totals, taxPercent, refunded = 0, currency }: {
       {refunded > 0 && <div className={row}><dt>Refunded</dt><dd>−{money(refunded)}</dd></div>}
     </dl>
   )
+}
+
+export function Address({ address }: { address: AddressDTO }) {
+  const lines = [address.name, address.line1, address.line2, `${address.postalCode} ${address.city}`, address.state, countryName(address.country)]
+  return <address className="text-sm not-italic [overflow-wrap:anywhere]">{lines.filter(Boolean).map((line, i) => <span key={i} className="block">{line}</span>)}</address>
 }
 
 /** Searches when somebody presses Enter, not with every letter. */

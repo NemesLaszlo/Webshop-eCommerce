@@ -2,8 +2,8 @@ import { toSlug } from '@webshop/shared'
 import { useState, type ReactNode } from 'react'
 import { useConfig } from '../api/queries.ts'
 import type { FieldProps } from '../lib/useForm.ts'
+import { CategoryField } from '../ui/CategoryField.tsx'
 import { Checkbox, TextArea, TextField } from '../ui/fields.tsx'
-import { CategoryField } from './CategoryField.tsx'
 import type { ProductValues } from './productForm.ts'
 
 /** The fields that a new product and an old one share. */

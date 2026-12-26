@@ -7,7 +7,7 @@ import { focusMain } from '../lib/focus.ts'
 import { useMoney } from '../lib/format.ts'
 import { Button, ButtonLink } from '../ui/controls.tsx'
 import { Totals } from '../ui/shopParts.tsx'
-import { CARD } from '../ui/styles.ts'
+import { CARD, whenOld } from '../ui/styles.ts'
 import { CartLine } from './CartLine.tsx'
 
 export function CartContent({ items, quote, isOld, onRemoved }: { items: CartItemDTO[]; quote: QuoteDTO; isOld: boolean; onRemoved: (text: string) => void }) {
@@ -55,7 +55,7 @@ export function CartContent({ items, quote, isOld, onRemoved }: { items: CartIte
         )}
       </div>
       <section aria-label="Total" className={`${CARD} space-y-4 p-4`}>
-        <div aria-busy={isOld} className={isOld ? 'opacity-60 transition-opacity delay-200' : ''}><Totals totals={quote.totals} taxPercent={taxPercent} /></div>
+        <div aria-busy={isOld} className={whenOld(isOld)}><Totals totals={quote.totals} taxPercent={taxPercent} /></div>
         {quote.totals.shipping > 0 && freeShippingFrom !== null && <p className="text-sm text-muted">Shipping is free from {money(freeShippingFrom)}.</p>}
         {quote.canOrder
           ? <ButtonLink to="/checkout" look="primary" className="w-full">Checkout</ButtonLink>

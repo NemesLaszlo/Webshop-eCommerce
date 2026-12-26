@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { expect, type APIRequestContext } from '@playwright/test'
-import { api, toSlug, type AddressDTO, type AdminProductDTO, type CartItemDTO, type CreateProductDTO, type Endpoint, type OrderDTO, type RequestOf, type ResponseOf } from '@webshop/shared'
+import { api, toSlug, type AddressDTO, type AdminProductDTO, type CartItemDTO, type CreateProductDTO, type Endpoint, type OrderDTO, type RequestOf, type ResponseOf, type UserRole } from '@webshop/shared'
 import { ObjectId } from 'mongodb'
 import { createLog, createServices, Database, readConfig, type OrderDocument, type Services } from './app.ts'
 import { CONTROL_URL, shopSettings } from './settings.ts'
-import { setPayment } from './stripe.ts'
+import { setPayment, type PaymentStatus } from './stripe.ts'
 
 export const PASSWORD = 'a long enough password'
 export const ADDRESS: AddressDTO = { name: 'Anna Kiss', line1: 'Fő utca 1.', line2: '', postalCode: '1011', city: 'Budapest', state: '', country: 'HU' }
@@ -23,9 +23,8 @@ export class Shop {
   }
 
   static async open(): Promise<Shop> {
-    const { uri } = (await (await fetch(`${CONTROL_URL}/database`)).json()) as { uri: string }
-    // Payments go through the pages and their server, so this one needs no Stripe.
-    const config = readConfig(shopSettings(uri, 'http://127.0.0.1:1', 'whsec_unused'))
+    const { mongoUri, stripeUrl } = (await (await fetch(`${CONTROL_URL}/addresses`)).json()) as { mongoUri: string; stripeUrl: string }
+    const config = readConfig(shopSettings(mongoUri, stripeUrl, 'whsec_unused'))
     const database = await Database.connect(config.mongoUri)
     return new Shop(database, createServices(database, config, createLog(config)))
   }
@@ -59,8 +58,14 @@ export class Shop {
     await this.database.orders.updateOne({ _id: new ObjectId(orderId) }, { $set: { 'totals.total': total } })
   }
 
-  async makeAdmin(email: string): Promise<void> {
-    await this.database.users.updateOne({ email }, { $set: { role: 'admin' } })
+  /** The job of the server that closes orders runs once in a minute. This does not wait for it. */
+  async endTimeToPay(orderId: string): Promise<void> {
+    await this.database.orders.updateOne({ _id: new ObjectId(orderId) }, { $set: { reservedUntil: new Date(0) } })
+    await this.services.payments.closeExpired()
+  }
+
+  async setRole(email: string, role: UserRole): Promise<void> {
+    await this.database.users.updateOne({ email }, { $set: { role } })
   }
 
   /** The last order of a customer. */
@@ -95,9 +100,13 @@ export async function placeOrder(request: APIRequestContext, items: CartItemDTO[
   return call(request, api.orders.create, { body: { checkoutId: randomUUID(), items, shippingAddress: ADDRESS, expectedTotal: totals.total } })
 }
 
-export async function placePaidOrder(request: APIRequestContext, items: CartItemDTO[]): Promise<OrderDTO> {
-  const { id } = await placeOrder(request, items)
+/** Opens the payment of an order, and Stripe says what became of it. */
+export async function payOrder(request: APIRequestContext, id: string, status: PaymentStatus = 'succeeded'): Promise<OrderDTO> {
   const { clientSecret } = await call(request, api.orders.startPayment, { params: { id } })
-  await setPayment(clientSecret.split('_secret_')[0] ?? '', 'succeeded')
+  await setPayment(clientSecret.split('_secret_')[0] ?? '', status)
   return call(request, api.orders.refreshPayment, { params: { id } })
+}
+
+export async function placePaidOrder(request: APIRequestContext, items: CartItemDTO[]): Promise<OrderDTO> {
+  return payOrder(request, (await placeOrder(request, items)).id)
 }

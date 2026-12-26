@@ -60,7 +60,8 @@ not available, name opus for the run and record that the second opinion was lost
 | `shared/` | Every endpoint with who may call it, what it takes and what it returns; the error codes; how money is counted. The server and the web client both use it |
 | `backend/src/` | The server: `accounts/`, `catalog/`, `orders/` (with payments and refunds), `mail/`, `jobs/`, `database/`, `http/`. `services.ts` puts them together |
 | `backend/tests/` | Tests against a real MongoDB, with a stand-in for Stripe; `stripe-contract.test.ts` checks the stand-in's side against Stripe |
-| `frontend/src/` | The pages: `shop/`, `account/`, `admin/`, with `ui/` (own controls), `api/` (typed calls) and `lib/` |
+| `frontend/src/` | The pages: `shop/`, `orders/`, `account/`, `admin/`, with `ui/` (own controls), `api/` (typed calls), `layout/` and `lib/` |
+| `frontend/tests/` | Tests of what the pages decide without a browser |
 | `tests/e2e/` | The shop in real browsers, as a production build. `support/` has the stand-in for the browser part of Stripe |
 | `docs/` | The documentation. `diagrams/*.drawio` are the sources, `scripts/diagrams.sh` makes the pictures |
 | `scripts/` | Helpers for development, tests and documentation |

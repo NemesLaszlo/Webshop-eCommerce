@@ -1,9 +1,9 @@
 import { parseMoney, refundOrderDTO, toDecimalText, type AdminOrderDTO, type RefundOrderDTO } from '@webshop/shared'
 import { useMoney } from '../lib/format.ts'
-import { placeError } from '../lib/placeError.ts'
+import { placeError } from '../lib/serverErrors.ts'
 import { useForm } from '../lib/useForm.ts'
 import { Button, ErrorNote } from '../ui/controls.tsx'
-import { Dialog, DialogActions } from '../ui/Dialog.tsx'
+import { CloseButton, Dialog, DialogActions } from '../ui/Dialog.tsx'
 import { Checkbox, TextField } from '../ui/fields.tsx'
 import { remainingOf } from './refundable.ts'
 import { moneyText } from './textSchemas.ts'
@@ -22,10 +22,9 @@ export function RefundDialog({ order, onRefund, onClose }: {
   })
   const form = useForm(schema, { amount: toDecimalText(remaining, currency), reason: '', restock: false },
     (input) => onRefund(input).catch(placeError({ 'refund.too_high': 'amount' })))
-  const close = () => { if (!form.isBusy) onClose() }
   const typed = parseMoney(form.values.amount, currency)
   return (
-    <Dialog title="Refund" onClose={close}>
+    <Dialog title="Refund" isBusy={form.isBusy} onClose={onClose}>
       <form noValidate onSubmit={form.submit} className="space-y-4">
         <p className="text-sm">The money goes back the way it was paid. This cannot be undone.</p>
         <TextField {...form.field('amount')} label={`Amount in ${currency.toUpperCase()}`} inputMode="decimal" autoComplete="off" hint={`At most ${money(remaining)}.`} />
@@ -35,7 +34,7 @@ export function RefundDialog({ order, onRefund, onClose }: {
           : <Checkbox {...form.field('restock')} label={`Put all items of this order back into stock${order.status === 'paid' ? '. It cannot be shipped then' : ''}`} />}
         <ErrorNote>{form.error}</ErrorNote>
         <DialogActions>
-          <Button onClick={close}>Cancel</Button>
+          <CloseButton />
           <Button type="submit" look="primary" isBusy={form.isBusy}>{typed ? `Refund ${money(typed)}` : 'Refund'}</Button>
         </DialogActions>
       </form>

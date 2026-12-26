@@ -3,8 +3,8 @@ import { api, type AdminProductDTO } from '@webshop/shared'
 import { useRef, useState } from 'react'
 import { useLocation } from 'react-router'
 import { call, hasCode } from '../api/client.ts'
-import { read, useConfig } from '../api/queries.ts'
-import { placeError } from '../lib/placeError.ts'
+import { keepAnswer, read, useConfig, useRefresh } from '../api/queries.ts'
+import { placeError } from '../lib/serverErrors.ts'
 import { useForm } from '../lib/useForm.ts'
 import { Button, ErrorNote, TextLink } from '../ui/controls.tsx'
 import { CARD } from '../ui/styles.ts'
@@ -12,7 +12,6 @@ import { LeaveGuard } from './LeaveGuard.tsx'
 import { PictureField } from './PictureField.tsx'
 import { ProductFields } from './ProductFields.tsx'
 import { isSame, productSchema, toProductValues } from './productForm.ts'
-import { useRefresh } from './useRefresh.ts'
 import { useUploads } from './useUploads.ts'
 
 export function EditProductForm({ edited, current, onLoad }: {
@@ -41,10 +40,11 @@ export function EditProductForm({ edited, current, onLoad }: {
       if (hasCode(error, 'product.changed_meanwhile')) void refresh(api.admin.product)
       return placeError({ 'product.slug_taken': 'slug' })(error)
     })
-    client.setQueryData(read(api.admin.product, { params }).queryKey, product)
-    void refresh(api.admin.products, api.admin.overview, api.catalog.products, api.catalog.product, api.catalog.categories)
+    // First, or the new version would look like one of somebody else.
     setSaved(product)
     setSavedValues(sentValues.current)
+    await keepAnswer(client, read(api.admin.product, { params }).queryKey, product)
+    void refresh(api.admin.products, api.admin.overview, api.catalog.products, api.catalog.product, api.catalog.categories)
     setMessage('Saved.')
   })
   const pictures = useUploads(form.values.imageIds, (imageIds) => form.set({ imageIds }))
@@ -62,10 +62,7 @@ export function EditProductForm({ edited, current, onLoad }: {
     >
       <ProductFields field={form.field} savedSlug={saved.slug}>
         <div className="sm:col-span-2">
-          <PictureField
-            value={form.values.imageIds} onChange={(imageIds) => form.set({ imageIds })}
-            uploads={pictures.uploads} onAdd={pictures.add} onRetry={pictures.retry} onDismiss={pictures.dismiss}
-          />
+          <PictureField value={form.values.imageIds} onChange={(imageIds) => form.set({ imageIds })} uploads={pictures} />
         </div>
       </ProductFields>
       <div className="mt-5 space-y-4">

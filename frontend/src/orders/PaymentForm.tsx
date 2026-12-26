@@ -2,16 +2,17 @@ import { api, type OrderDTO } from '@webshop/shared'
 import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router'
 import { call, hasCode } from '../api/client.ts'
-import { forgetEndedSession, read, useConfig, useUser } from '../api/queries.ts'
+import { followSession, keepAnswer, orderKey, read, useConfig, useRefresh, useUser } from '../api/queries.ts'
 import { cart } from '../lib/cart.ts'
 import { useMoney } from '../lib/format.ts'
-import { reword, TOO_MANY_PAYMENT_CALLS } from '../lib/reword.ts'
+import type { PaymentState } from '../lib/nextPage.ts'
+import { reword, TOO_MANY_PAYMENT_CALLS } from '../lib/serverErrors.ts'
 import { Button, ButtonLink, ErrorNote } from '../ui/controls.tsx'
 import { Loading } from '../ui/page.tsx'
 import { stripeQuery, useStripeAppearance } from './stripe.ts'
-
-const orderKey = (id: string) => read(api.orders.get, { params: { id } }).queryKey
+import { isPayable } from './useOrder.ts'
 
 /**
  * Stripe's form to pay an order. What Stripe answers in the browser is never shown as "paid": the server asks Stripe itself, and the
@@ -24,6 +25,7 @@ export function PaymentForm({ order, onTooSmall }: {
 }) {
   const { stripePublishableKey } = useConfig()
   const client = useQueryClient()
+  const refresh = useRefresh()
   const appearance = useStripeAppearance()
   const stripe = useQuery(stripeQuery(stripePublishableKey))
   const payment = useQuery({
@@ -36,7 +38,7 @@ export function PaymentForm({ order, onTooSmall }: {
         if (hasCode(error, 'payment.amount_too_small')) {
           cart.putBack(order.lines)
           onTooSmall()
-          for (const { path } of [api.orders.list, api.catalog.product]) void client.invalidateQueries({ queryKey: [path] })
+          void refresh(api.orders.list, api.catalog.product)
         }
         // The order is not what this page thinks: paid in another tab, cancelled, or its time is over. When it is loaded again, this form
         // is gone in most cases, so its message waits for that.
@@ -52,8 +54,8 @@ export function PaymentForm({ order, onTooSmall }: {
   if (hasCode(payment.error, 'order.wrong_status')) {
     return (
       <div role="alert" className="space-y-3 text-sm">
-        <p>The time to pay is over, so this order will be cancelled.</p>
-        <ButtonLink to="/">To the products</ButtonLink>
+        <p>The time to pay is over, so this order will be canceled.</p>
+        <ButtonLink to="/">Browse products</ButtonLink>
       </div>
     )
   }
@@ -87,22 +89,31 @@ function Fields({ order }: { order: OrderDTO }) {
   const stripe = useStripe()
   const elements = useElements()
   const client = useQueryClient()
+  const refresh = useRefresh()
+  const navigate = useNavigate()
   const money = useMoney(order.currency)
   const email = useUser()?.email
   const [state, setState] = useState<'loading' | 'ready' | 'busy' | 'sent' | 'broken'>('loading')
-  const [error, setError] = useState(order.paymentError ? `The last try did not work: ${order.paymentError}` : '')
+  const [error, setError] = useState(order.paymentError ? `The last payment attempt failed: ${order.paymentError}` : '')
 
-  /** Lets the server ask Stripe. The page then shows the new state of the order, without this form if it is paid. */
-  const check = async () => {
+  /**
+   * Lets the server ask Stripe. The page then shows the new state of the order, without this form if it is paid. Returns whether the
+   * customer has to try again.
+   */
+  const check = async (): Promise<boolean> => {
     setState('busy')
     try {
       const fresh = await call(api.orders.refreshPayment, { params: { id: order.id } })
-      client.setQueryData(orderKey(order.id), fresh)
-      void client.invalidateQueries({ queryKey: [api.orders.list.path] })
+      await keepAnswer(client, orderKey(order.id), fresh)
+      void refresh(api.orders.list)
       setState('ready')
+      return isPayable(fresh)
     } catch (problem) {
-      forgetEndedSession(problem)
+      // The page to sign in comes next, and has to say that there was a payment.
+      if (hasCode(problem, 'account.not_signed_in')) await navigate('.', { replace: true, state: { isPaymentSent: true } satisfies PaymentState })
+      followSession(problem)
       setState('sent')
+      return false
     }
   }
 
@@ -117,11 +128,11 @@ function Fields({ order }: { order: OrderDTO }) {
       confirmParams: { return_url: `${window.location.origin}/orders/${order.id}` },
       redirect: 'if_required',
     })
-    if (!problem) return check()
+    // Only the server knows whether the payment arrived: also when the answer of Stripe was lost, or the order was paid in another tab.
+    const isUnknown = !problem || problem.code === 'payment_intent_unexpected_state' || problem.type === 'api_connection_error' || problem.type === 'api_error'
+    if (isUnknown && !(await check())) return
     // Stripe shows what is wrong with a field at the field.
-    if (problem.type !== 'validation_error') setError(problem.message ?? 'The payment did not work. Please try again or use another way to pay.')
-    // It can also mean that this order was paid in another tab, and only the server knows.
-    if (problem.code === 'payment_intent_unexpected_state') return check()
+    if (problem && problem.type !== 'validation_error') setError(problem.message ?? 'The payment did not work. Please try again or use another way to pay.')
     setState('ready')
   }
 

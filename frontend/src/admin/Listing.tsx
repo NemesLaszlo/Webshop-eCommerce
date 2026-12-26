@@ -3,7 +3,8 @@ import type { PageDTO } from '@webshop/shared'
 import type { ReactNode } from 'react'
 import { count } from '../lib/format.ts'
 import { Button } from '../ui/controls.tsx'
-import { Empty, Loaded, Pagination } from '../ui/page.tsx'
+import { Empty, Loaded, Pagination, PastTheEnd } from '../ui/page.tsx'
+import { whenOld } from '../ui/styles.ts'
 
 /** A list with pages: how many there are, the list itself, and what to do when nothing is in it. */
 export function Listing<T>({ query, one, isFiltered, onReset, children }: {
@@ -18,14 +19,12 @@ export function Listing<T>({ query, one, isFiltered, onReset, children }: {
   return (
     <Loaded query={query}>
       {(page) => (
-        <div aria-busy={query.isPlaceholderData} className={query.isPlaceholderData ? 'opacity-60 transition-opacity delay-200' : ''}>
+        <div aria-busy={query.isPlaceholderData} className={whenOld(query.isPlaceholderData)}>
           <p role="status" className="mb-2 text-sm text-muted">{count(page.totalCount, one)}</p>
           {page.items.length > 0 && children(page.items)}
-          {page.items.length === 0 && page.totalCount > 0 && (
-            <Empty title="This page is empty"><Button onClick={onReset}>To the first page</Button></Empty>
-          )}
+          {page.items.length === 0 && page.totalCount > 0 && <PastTheEnd onFirst={onReset} />}
           {page.totalCount === 0 && (isFiltered
-            ? <Empty title={`No ${one} matches`} text="Try another search, or remove the filters."><Button onClick={onReset}>Remove the filters</Button></Empty>
+            ? <Empty title={`No ${one} matches`} text="Try another search, or clear the filters."><Button onClick={onReset}>Clear filters</Button></Empty>
             : <Empty title={`There is no ${one} yet`} />)}
           {page.items.length > 0 && <Pagination page={page} />}
         </div>

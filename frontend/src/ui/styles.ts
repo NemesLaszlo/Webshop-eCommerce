@@ -15,3 +15,11 @@ export const CARD = 'rounded-lg border border-line bg-surface'
 export const FIELD = `min-h-10 w-full rounded-md border border-field bg-surface px-3 py-2 text-sm text-ink not-aria-invalid:hover:border-ink aria-invalid:border-danger
   disabled:opacity-60 pointer-coarse:min-h-11`
 export const TITLE = 'text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]'
+
+/** A list that opens, and one line in it. `isActive` is where the arrow keys or the pointer are. */
+export const PANEL = 'overflow-y-auto rounded-lg border border-line bg-surface p-1 text-ink shadow-lg'
+export const optionStyle = (isActive: boolean) =>
+  `flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2.5 text-sm pointer-coarse:min-h-11 ${isActive ? 'bg-accent/12' : ''}`
+
+/** For what is still shown while something newer is on its way. A short wait is not worth a change. */
+export const whenOld = (isOld: boolean) => (isOld ? 'opacity-60 transition-opacity delay-200' : '')

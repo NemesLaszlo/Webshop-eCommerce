@@ -1,8 +1,8 @@
 import { Check, ChevronDown } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { FieldFrame } from './fields.tsx'
-import { FIELD } from './styles.ts'
-import { PANEL, usePopup } from './usePopup.ts'
+import { FIELD, optionStyle, PANEL } from './styles.ts'
+import { usePopup } from './usePopup.ts'
 
 export interface SelectOption<V extends string> {
   value: V
@@ -96,14 +96,13 @@ export function Select<V extends string>({ label, value, options, onChange, erro
             <span className="min-w-0 flex-1 truncate">{options[current]?.label ?? 'Choose'}</span>
             <ChevronDown size={16} aria-hidden className="shrink-0 text-muted" />
           </button>
-          <div ref={panel} id={`${listId}-panel`} {...panelProps} className={PANEL}>
+          <div ref={panel} id={`${listId}-panel`} {...panelProps} className={`${PANEL} fixed m-0 max-w-[calc(100vw-1rem)] transition-opacity duration-100 starting:open:opacity-0`}>
             {/* The focus must not leave the button. */}
             <div id={listId} role="listbox" aria-label={label} onMouseDown={(event) => event.preventDefault()}>
               {open && options.map((option, i) => (
                 <div
                   key={option.value} id={optionId(i)} role="option" aria-selected={i === current} onClick={() => choose(i)} onPointerMove={() => setActive(i)}
-                  className={`flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2.5 text-sm pointer-coarse:min-h-11
-                    ${i === active ? 'bg-accent/12' : ''} ${i === current ? 'font-medium' : ''}`}
+                  className={`${optionStyle(i === active)} ${i === current ? 'font-medium' : ''}`}
                 >
                   <span className="min-w-0 flex-1 truncate">{option.label}</span>
                   <Check size={16} aria-hidden className={`ml-2 shrink-0 text-accent ${i === current ? '' : 'invisible'}`} />

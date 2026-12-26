@@ -2,10 +2,10 @@ import { CURRENCY_DECIMALS, type OverviewDTO } from '@webshop/shared'
 import { ChevronDown } from 'lucide-react'
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { useConfig } from '../api/queries.ts'
-import { count, useMoney } from '../lib/format.ts'
+import { count, LOCALE, useMoney } from '../lib/format.ts'
 
 // The server counts the days in UTC. In the time zone of the reader, a day could get the name of the one before.
-const dayFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+const dayFormat = new Intl.DateTimeFormat(LOCALE, { month: 'short', day: 'numeric', timeZone: 'UTC' })
 const formatDay = (day: string) => dayFormat.format(new Date(day))
 
 /** The distance between the grid lines: 1, 2 or 5 with zeros, for up to three lines over the base. */
@@ -29,7 +29,7 @@ export function RevenueChart({ days }: { days: OverviewDTO['days'] }) {
   const step = findStep(highest, unit)
   const lineCount = Math.ceil(highest / step)
   const top = lineCount * step
-  const axisFormat = new Intl.NumberFormat('en-US', {
+  const axisFormat = new Intl.NumberFormat(LOCALE, {
     style: 'currency', currency, minimumFractionDigits: 0, maximumFractionDigits: top >= 10_000 * unit ? 1 : 0, notation: top >= 10_000 * unit ? 'compact' : 'standard',
   })
 

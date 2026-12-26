@@ -5,10 +5,10 @@ import { readPage } from '../api/queries.ts'
 import { useListStart } from '../lib/focus.ts'
 import { count, formatDate } from '../lib/format.ts'
 import { useFilters } from '../lib/useFilters.ts'
-import { Button, ButtonLink } from '../ui/controls.tsx'
-import { Empty, Loaded, PageHeading, Pagination } from '../ui/page.tsx'
+import { ButtonLink } from '../ui/controls.tsx'
+import { Empty, Loaded, PageHeading, Pagination, PastTheEnd } from '../ui/page.tsx'
 import { StatusBadge } from '../ui/shopParts.tsx'
-import { CARD } from '../ui/styles.ts'
+import { CARD, whenOld } from '../ui/styles.ts'
 
 export function Component() {
   const { page, set } = useFilters()
@@ -22,7 +22,7 @@ export function Component() {
           {(result) => result.items.length > 0
             ? (
               <>
-                <ul aria-busy={orders.isPlaceholderData} className={`${CARD} divide-y divide-line ${orders.isPlaceholderData ? 'opacity-60 transition-opacity delay-200' : ''}`}>
+                <ul aria-busy={orders.isPlaceholderData} className={`${CARD} divide-y divide-line ${whenOld(orders.isPlaceholderData)}`}>
                   {result.items.map((order) => (
                     <li
                       key={order.id}
@@ -39,8 +39,8 @@ export function Component() {
               </>
             )
             : result.totalCount > 0
-              ? <Empty title="There are not that many pages"><Button onClick={() => set({})}>To the first page</Button></Empty>
-              : <Empty title="No orders yet"><ButtonLink to="/" look="primary">To the products</ButtonLink></Empty>}
+              ? <PastTheEnd onFirst={() => set({})} />
+              : <Empty title="No orders yet"><ButtonLink to="/" look="primary">Browse products</ButtonLink></Empty>}
         </Loaded>
       </section>
     </>

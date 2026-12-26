@@ -2,7 +2,7 @@ import { randomInt } from 'node:crypto'
 import { test as base, expect, type BrowserContext, type Page } from '@playwright/test'
 import { api, type CartItemDTO } from '@webshop/shared'
 import { SHOP_URL } from './settings.ts'
-import { call, PASSWORD, Shop, unique } from './shop.ts'
+import { ADDRESS, call, PASSWORD, Shop, unique } from './shop.ts'
 import { routeStripe } from './stripe.ts'
 
 export { expect }
@@ -63,7 +63,7 @@ async function watch(context: BrowserContext): Promise<string[]> {
 }
 
 /** A new account that is signed in on this page. */
-export async function signUp(page: Page, name = 'Anna Kiss'): Promise<string> {
+export async function signUp(page: Page, name = ADDRESS.name): Promise<string> {
   const email = `${unique()}@example.com`
   await call(page.request, api.account.register, { body: { name, email, password: PASSWORD } })
   return email
@@ -71,9 +71,24 @@ export async function signUp(page: Page, name = 'Anna Kiss'): Promise<string> {
 
 export async function signUpAdmin(page: Page, shop: Shop): Promise<string> {
   const email = await signUp(page, 'Admin')
-  await shop.makeAdmin(email)
+  await shop.setRole(email, 'admin')
   return email
 }
+
+/** On the page to sign in, wherever it leads. */
+export async function signIn(page: Page, email: string, password = PASSWORD): Promise<void> {
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  await page.getByRole('textbox', { name: 'Email' }).fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+}
+
+/** The server gets the next order, but the browser never hears of it. */
+export const loseNextOrder = (page: Page) =>
+  page.route('**/api/orders', async (route) => {
+    await route.fetch()
+    await route.abort()
+  }, { times: 1 })
 
 export async function fillCart(page: Page, items: CartItemDTO[]): Promise<void> {
   await page.goto('/cart')
@@ -82,10 +97,10 @@ export async function fillCart(page: Page, items: CartItemDTO[]): Promise<void> 
 }
 
 export async function fillAddress(page: Page): Promise<void> {
-  await page.getByLabel('Full name').fill('Anna Kiss')
-  await page.getByLabel('Street and number').fill('Fő utca 1.')
-  await page.getByLabel('Postal code').fill('1011')
-  await page.getByLabel('City').fill('Budapest')
+  await page.getByLabel('Full name').fill(ADDRESS.name)
+  await page.getByLabel('Street and number').fill(ADDRESS.line1)
+  await page.getByLabel('Postal code').fill(ADDRESS.postalCode)
+  await page.getByLabel('City').fill(ADDRESS.city)
   await page.getByRole('combobox', { name: 'Country' }).click()
   await page.getByRole('option', { name: 'Hungary' }).click()
 }

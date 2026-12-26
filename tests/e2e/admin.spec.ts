@@ -1,9 +1,9 @@
-import { StripeStandIn } from '../../backend/tests/support/stripeStandIn.ts'
-import { PICTURE } from './support/app.ts'
+import { PICTURE, StripeStandIn } from './support/app.ts'
 import { SHOP_URL } from './support/settings.ts'
-import { placePaidOrder, unique } from './support/shop.ts'
+import { api } from '@webshop/shared'
+import { call, placePaidOrder, unique } from './support/shop.ts'
 import { readPayment } from './support/stripe.ts'
-import { expect, signUp, signUpAdmin, test } from './support/test.ts'
+import { expect, signIn, signUp, signUpAdmin, test } from './support/test.ts'
 
 test('an admin adds a product with a picture, and customers see it', async ({ page, openOther, shop }) => {
   await signUpAdmin(page, shop)
@@ -103,4 +103,92 @@ test('an admin sees on the overview that a payment is disputed, and finds the or
   await link.click()
   await expect(page).toHaveURL(new RegExp(`/admin/orders/${disputed.id}$`))
   await expect(page.getByText('Dispute opened')).toBeVisible()
+})
+
+test('an admin changes the stock, and an old answer does not bring the old number back', async ({ page, shop }) => {
+  const { id } = await shop.product({ stock: 3 })
+  await signUpAdmin(page, shop)
+  await page.goto(`/admin/products/${id}`)
+  const stock = page.getByRole('region', { name: 'Stock' })
+  await expect(stock.getByText('3 in stock now')).toBeVisible()
+  const change = async (direction: string, amount: string) => {
+    await stock.getByRole('combobox', { name: 'Change' }).click()
+    await page.getByRole('option', { name: direction }).click()
+    await stock.getByRole('textbox', { name: 'How many' }).fill(amount)
+    await stock.getByRole('button', { name: 'Change the stock' }).click()
+  }
+
+  // The page asks for the product again when it is refused. This answer is slow.
+  let release = () => {}
+  const isReleased = new Promise<void>((resolve) => { release = resolve })
+  let arrived = Promise.resolve()
+  await page.route(`**/api/admin/products/${id}`, (route) => {
+    arrived = (async () => {
+      const response = await route.fetch()
+      await isReleased
+      // The page may have stopped waiting for it.
+      await route.fulfill({ response }).catch(() => {})
+    })()
+    return arrived
+  }, { times: 1 })
+  await change('Take away', '5')
+  await expect(stock.getByRole('textbox', { name: 'How many' })).toHaveAccessibleDescription(/not enough/)
+  await change('Add', '4')
+  await expect(stock.getByText('Added 4.')).toBeVisible()
+  await expect(stock.getByText('7 in stock now')).toBeVisible()
+  release()
+  await arrived
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)))
+  await expect(stock.getByText('7 in stock now')).toBeVisible()
+  expect(await shop.stockOf(id)).toBe(7)
+})
+
+test('a product that somebody else changed is not overwritten, and nothing typed is lost without a question', async ({ page, shop }) => {
+  const { id, name, slug, brand, category, description, price, imageIds, isActive, version } = await shop.product()
+  await signUpAdmin(page, shop)
+  await page.goto(`/admin/products/${id}`)
+  const field = page.getByRole('textbox', { name: 'Brand' })
+  await expect(field).toHaveValue(brand)
+  await call(page.request, api.admin.updateProduct, { params: { id }, body: { name, slug, brand: 'Theirs', category, description, price, imageIds, isActive, version } })
+
+  await field.fill('Mine')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('alert')).toContainText('Somebody else changed this product')
+  await expect(field).toHaveValue('Mine')
+  await page.getByRole('button', { name: 'Drop my changes and load the new version' }).click()
+  await expect(field).toHaveValue('Theirs')
+  await field.fill('Ours')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Saved.')).toBeVisible()
+  expect(await call(page.request, api.admin.product, { params: { id } })).toMatchObject({ brand: 'Ours', version: version + 2 })
+
+  await field.fill('Not saved')
+  const orders = page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Orders' })
+  await orders.click()
+  await page.getByRole('dialog', { name: 'Leave without saving?' }).getByRole('button', { name: 'Stay' }).click()
+  await expect(field).toHaveValue('Not saved')
+  await orders.click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Leave' }).click()
+  await expect(page).toHaveURL('/admin/orders')
+})
+
+test('an admin makes somebody an admin, and blocks them', async ({ page, openOther, shop }) => {
+  const other = await openOther()
+  const email = await signUp(other, 'New Colleague')
+  await signUpAdmin(page, shop)
+  await page.goto(`/admin/users?search=${encodeURIComponent(email)}`)
+  const row = page.getByRole('row').filter({ hasText: email })
+  await expect(row.getByRole('cell', { name: 'Customer' })).toBeVisible()
+  await row.getByRole('button', { name: 'Make admin: New Colleague' }).click()
+  await page.getByRole('dialog', { name: 'Make this person an admin?' }).getByRole('button', { name: 'Make admin' }).click()
+  await expect(row.getByRole('cell', { name: 'Admin', exact: true })).toBeVisible()
+  await other.goto('/admin')
+  await expect(other.getByRole('heading', { name: 'Overview' })).toBeVisible()
+
+  await row.getByRole('button', { name: 'Block: New Colleague' }).click()
+  await page.getByRole('dialog', { name: 'Block this account?' }).getByRole('button', { name: 'Block' }).click()
+  await expect(row.getByRole('cell', { name: 'Blocked' })).toBeVisible()
+  await other.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Orders' }).click()
+  await signIn(other, email)
+  await expect(other.getByRole('alert')).toHaveText('This account is blocked.')
 })

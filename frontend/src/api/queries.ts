@@ -1,5 +1,5 @@
 import { api, type Endpoint, type ProfileDTO, type RequestOf, type ResponseOf, type ShopConfigDTO } from '@webshop/shared'
-import { keepPreviousData, QueryClient, queryOptions, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { keepPreviousData, QueryClient, queryOptions, useQuery, useQueryClient, useSuspenseQuery, type DataTag, type QueryKey } from '@tanstack/react-query'
 import { ApiError, call, hasCode } from './client.ts'
 
 export const queryClient = new QueryClient({
@@ -22,32 +22,74 @@ export const read = <E extends Endpoint>(endpoint: E, request: RequestOf<E>) =>
 /** The same for a list with pages: the old page stays visible until the new one is there. */
 export const readPage = <E extends Endpoint>(endpoint: E, request: RequestOf<E>) => ({ ...read(endpoint, request), placeholderData: keepPreviousData })
 
+/** One order of the customer. */
+export const orderKey = (id: string) => read(api.orders.get, { params: { id } }).queryKey
+
 export const configQuery = { ...read(api.shop.config, {}), staleTime: Infinity }
-export const sessionQuery = { ...read(api.account.session, {}), staleTime: 5 * 60_000 }
+
+/** What is the same for everybody. All the rest belongs to the person who is signed in. */
+const PUBLIC_PATHS = new Set<unknown>(Object.values(api).flatMap((group) => Object.values<Endpoint>(group)).filter(({ access }) => access === 'public').map(({ path }) => path))
+
+/** Nothing that one person has loaded may be shown to the next one. What is needed on the page now is loaded again. */
+const forgetPerson = (client: QueryClient) => void client.resetQueries({ predicate: ({ queryKey: [path] }) => !PUBLIC_PATHS.has(path) })
+
+const session = read(api.account.session, {})
+export const sessionQuery = queryOptions({
+  ...session,
+  staleTime: 5 * 60_000,
+  // Somebody may have signed in or out in another tab.
+  refetchOnWindowFocus: 'always',
+  queryFn: async ({ client, signal }) => {
+    const now = await call(api.account.session, {}, signal)
+    const before = client.getQueryData(session.queryKey)
+    if (before && before.user?.id !== now.user?.id) forgetPerson(client)
+    return now
+  },
+})
+
+/**
+ * Keeps what the server answered to a change, in the place of what was loaded before. A request that is still on its way could
+ * bring back the old state, so it is stopped first.
+ */
+export async function keepAnswer<T>(client: QueryClient, queryKey: DataTag<QueryKey, T, Error>, answer: NoInfer<T>): Promise<void> {
+  await client.cancelQueries({ queryKey, exact: true })
+  client.setQueryData<unknown>(queryKey, answer)
+}
 
 /** Both are loaded before the first page is shown. */
 export const useConfig = (): ShopConfigDTO => useSuspenseQuery(configQuery).data
 export const useUser = (): ProfileDTO | null => useSuspenseQuery(sessionQuery).data.user
 
-export function useSession() {
+/** Loads everything again that was read from these endpoints, whatever the filters were. */
+export function useRefresh(): (...endpoints: Endpoint[]) => Promise<void> {
   const client = useQueryClient()
-  return {
-    /** Nothing that one person has loaded may be shown to the next one. */
-    setUser: (user: ProfileDTO | null) => {
-      client.removeQueries({ predicate: (query) => query.queryKey[0] !== api.shop.config.path && query.queryKey[0] !== api.account.session.path })
-      client.setQueryData(sessionQuery.queryKey, { user })
-    },
-    /** For when the server knows more about the account than this page. */
-    reload: () => client.invalidateQueries({ queryKey: sessionQuery.queryKey }),
-    rename: (user: ProfileDTO) => client.setQueryData(sessionQuery.queryKey, { user }),
+  return async (...endpoints) => {
+    await Promise.all(endpoints.map(({ path }) => client.invalidateQueries({ queryKey: [path] })))
   }
 }
 
-/** When the session ended on the server, the pages have to know it too. */
-export function forgetEndedSession(error: unknown): void {
-  if (hasCode(error, 'account.not_signed_in')) queryClient.setQueryData(sessionQuery.queryKey, { user: null })
+export function useSessionActions() {
+  const client = useQueryClient()
+  return {
+    /** Somebody signed in or out here. */
+    setUser: async (user: ProfileDTO | null) => {
+      await keepAnswer(client, sessionQuery.queryKey, { user })
+      forgetPerson(client)
+    },
+    /** For when the server knows more about the account than this page. */
+    reload: () => client.invalidateQueries({ queryKey: sessionQuery.queryKey }),
+    /** After a change of the name or the email address. */
+    updateUser: (user: ProfileDTO) => keepAnswer(client, sessionQuery.queryKey, { user }),
+  }
 }
-queryClient.getQueryCache().config.onError = forgetEndedSession
-queryClient.getMutationCache().config.onError = forgetEndedSession
+
+/** When an error says that the session is not what the pages think, they have to know it too. */
+export function followSession(error: unknown): void {
+  if (hasCode(error, 'account.not_signed_in')) void keepAnswer(queryClient, sessionQuery.queryKey, { user: null })
+  // Another admin took the rights away.
+  if (hasCode(error, 'account.not_allowed')) void queryClient.invalidateQueries({ queryKey: sessionQuery.queryKey })
+}
+queryClient.getQueryCache().config.onError = followSession
+queryClient.getMutationCache().config.onError = followSession
 
 export const useCategories = () => useQuery(read(api.catalog.categories, {})).data ?? []

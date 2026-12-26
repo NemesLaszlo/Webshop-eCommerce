@@ -1,12 +1,12 @@
 import { MAX_IMAGE_BYTES, MAX_IMAGES_PER_PRODUCT } from '@webshop/shared'
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, hasCode, uploadImage } from '../api/client.ts'
-import { forgetEndedSession } from '../api/queries.ts'
+import { followSession } from '../api/queries.ts'
 
 export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 
 /** A file that is not a picture of the product yet. */
-export interface Upload {
+interface Upload {
   key: string
   file: File
   state: 'waiting' | 'uploading' | 'failed'
@@ -41,7 +41,7 @@ export function useUploads(value: string[], onChange: (value: string[]) => void)
         save(latest.current.value)
         dismiss(upload)
       } catch (error) {
-        forgetEndedSession(error)
+        followSession(error)
         change(upload.key, {
           state: 'failed', error: error instanceof ApiError ? error.message : 'This did not work.', canRetry: !hasCode(error, 'image.not_readable', 'image.too_large'),
         })

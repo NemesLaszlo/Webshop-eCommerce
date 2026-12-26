@@ -1,4 +1,4 @@
-import { parseMoney, toDecimalText } from '@webshop/shared'
+import { MAX_AMOUNT, parseMoney, toDecimalText } from '@webshop/shared'
 import { useId, useState, type FormEvent } from 'react'
 import { useConfig } from '../api/queries.ts'
 import { Button } from '../ui/controls.tsx'
@@ -16,14 +16,14 @@ export function PriceRange({ min, max, onChange }: { min: number | undefined; ma
   const submit = (event: FormEvent) => {
     event.preventDefault()
     const [low, high] = [from, to].map((text) => (text.trim() ? parseMoney(text, currency) : undefined))
-    if (low === null || high === null) return setError('Write a price like 25 or 25.50.')
+    if (low === null || high === null || Math.max(low ?? 0, high ?? 0) > MAX_AMOUNT) return setError('Write a price like 25 or 25.50.')
     if (low !== undefined && high !== undefined && low > high) return setError('The first price is higher than the second.')
     setError(undefined)
     onChange(low, high)
   }
   const field = (label: string, placeholder: string, value: string, set: (text: string) => void) => (
     <input
-      aria-label={label} placeholder={placeholder} inputMode="decimal" autoComplete="off" maxLength={10} value={value} aria-invalid={Boolean(error)}
+      aria-label={label} placeholder={placeholder} inputMode="decimal" autoComplete="off" value={value} aria-invalid={Boolean(error)}
       aria-describedby={error && errorId} onChange={(event) => set(event.target.value)} className={`${FIELD} max-w-24 min-w-0 tabular-nums`}
     />
   )

@@ -1,13 +1,15 @@
 import { z } from 'zod'
-import { dateSchema, idSchema, pageQuery, searchQuery, text } from './common.ts'
+import { atMost, dateSchema, idSchema, pageQuery, searchQuery, text } from './common.ts'
 
 export const USER_ROLES = ['customer', 'admin'] as const
 export type UserRole = (typeof USER_ROLES)[number]
 
-export const emailSchema = z.string().trim().toLowerCase().max(254).pipe(z.email('This is not a valid email address.'))
+export const emailSchema = z.string().trim().toLowerCase().max(254, atMost(254)).pipe(z.email('This is not a valid email address.'))
 /** Length is what counts (NIST SP 800-63B), so there are no rules about digits or symbols. */
-export const newPasswordSchema = z.string().min(10, 'At least 10 characters.').max(200, 'At most 200 characters.')
-const currentPassword = z.string().min(1, 'This field is needed.').max(200)
+export const MIN_PASSWORD_LENGTH = 10
+const password = z.string().max(200, atMost(200))
+export const newPasswordSchema = password.min(MIN_PASSWORD_LENGTH, `At least ${MIN_PASSWORD_LENGTH} characters.`)
+const currentPassword = password.min(1, 'This field is needed.')
 
 export const profileDTO = z.object({
   id: idSchema,
@@ -33,7 +35,7 @@ export const updateProfileDTO = z.object({
   name: text(100),
   email: emailSchema,
   /** Needed when the email address changes, because it is the way back into the account. */
-  password: z.string().max(200).optional(),
+  password: password.optional(),
 }).meta({ id: 'UpdateProfileDTO' })
 export type UpdateProfileDTO = z.infer<typeof updateProfileDTO>
 

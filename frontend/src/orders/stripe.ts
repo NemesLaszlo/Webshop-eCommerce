@@ -25,7 +25,7 @@ const subscribe = (listener: () => void) => {
   return () => darkMode.removeEventListener('change', listener)
 }
 
-/** The colors of the shop for the form of Stripe. It is in a frame, where the CSS of the shop does not reach. */
+/** The colors and the font of the shop for the form of Stripe. It is in a frame, where the CSS of the shop does not reach. */
 export function useStripeAppearance(): Appearance {
   const isDark = useSyncExternalStore(subscribe, () => darkMode.matches)
   return useMemo(() => {
@@ -38,7 +38,7 @@ export function useStripeAppearance(): Appearance {
       variables: {
         colorPrimary: color('accent'), colorBackground: color('surface'), colorText: color('ink'), colorTextSecondary: color('muted'),
         colorTextPlaceholder: color('muted'), colorDanger: color('danger'), colorWarning: color('warning'), iconColor: color('muted'),
-        fontFamily: "system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif", fontSizeBase: '16px', borderRadius: '6px',
+        fontFamily: styles.fontFamily, fontSizeBase: '16px', borderRadius: '6px',
       },
       rules: {
         '.Input': border,

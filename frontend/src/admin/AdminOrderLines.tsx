@@ -3,7 +3,7 @@ import { useMoney } from '../lib/format.ts'
 import { TextLink } from '../ui/controls.tsx'
 import { ProductImage, Totals } from '../ui/shopParts.tsx'
 
-export function OrderLines({ order }: { order: AdminOrderDTO }) {
+export function AdminOrderLines({ order }: { order: AdminOrderDTO }) {
   const money = useMoney(order.currency)
   return (
     <>

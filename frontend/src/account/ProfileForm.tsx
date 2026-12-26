@@ -1,14 +1,14 @@
 import { api, updateProfileDTO, type ProfileDTO } from '@webshop/shared'
 import { useState } from 'react'
 import { ApiError, call } from '../api/client.ts'
-import { useSession } from '../api/queries.ts'
-import { placeError } from '../lib/placeError.ts'
+import { useSessionActions } from '../api/queries.ts'
+import { placeError } from '../lib/serverErrors.ts'
 import { useForm } from '../lib/useForm.ts'
 import { Button, ErrorNote } from '../ui/controls.tsx'
 import { PasswordField, TextField } from '../ui/fields.tsx'
 
 export function ProfileForm({ user }: { user: ProfileDTO }) {
-  const { rename, reload } = useSession()
+  const { updateUser, reload } = useSessionActions()
   const [isSaved, setSaved] = useState(false)
   const form = useForm(updateProfileDTO, { name: user.name, email: user.email, password: '' }, async ({ password, ...profile }, set) => {
     setSaved(false)
@@ -21,7 +21,7 @@ export function ProfileForm({ user }: { user: ProfileDTO }) {
         // What is wrong stands at the field.
         throw new ApiError(error.code, '', error.fields)
       })
-    rename(saved)
+    await updateUser(saved)
     set({ name: saved.name, email: saved.email, password: '' })
     setSaved(true)
   })
@@ -29,11 +29,11 @@ export function ProfileForm({ user }: { user: ProfileDTO }) {
   const needsPassword = form.values.email.trim().toLowerCase() !== user.email
   return (
     <form noValidate onSubmit={form.submit} className="space-y-4">
-      <TextField {...form.field('name')} label="Name" autoComplete="name" maxLength={100} />
-      <TextField {...form.field('email')} label="Email" type="email" autoComplete="email" maxLength={254} />
+      <TextField {...form.field('name')} label="Name" autoComplete="name" />
+      <TextField {...form.field('email')} label="Email" type="email" autoComplete="email" />
       {needsPassword && (
         <PasswordField
-          {...form.field('password')} value={form.values.password} label="Your password" hint="Needed to change the email address." autoComplete="current-password" maxLength={200}
+          {...form.field('password')} value={form.values.password} label="Your password" hint="Needed to change the email address." autoComplete="current-password"
         />
       )}
       <ErrorNote>{form.error}</ErrorNote>

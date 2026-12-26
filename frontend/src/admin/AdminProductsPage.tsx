@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { api } from '@webshop/shared'
+import { api, MAX_SEARCH_LENGTH } from '@webshop/shared'
 import { readPage } from '../api/queries.ts'
 import { useFilters } from '../lib/useFilters.ts'
 import { ButtonLink } from '../ui/controls.tsx'
@@ -12,11 +12,11 @@ import { ProductRow } from './ProductRow.tsx'
 import { Table } from './Table.tsx'
 
 const STATES: SelectOption<'' | 'true' | 'false'>[] = [{ value: '', label: 'Active and inactive' }, { value: 'true', label: 'Active' }, { value: 'false', label: 'Inactive' }]
-const COLUMNS = [{ title: 'Product' }, { title: 'State' }, { title: 'In stock', isNumber: true }, { title: 'Price', isNumber: true }]
+const COLUMNS = [{ title: 'Product' }, { title: 'Status' }, { title: 'In stock', isNumber: true }, { title: 'Price', isNumber: true }]
 
 export function Component() {
   const { get, page, set } = useFilters()
-  const search = get('search').slice(0, 100)
+  const search = get('search').slice(0, MAX_SEARCH_LENGTH)
   const isLowStock = get('lowStock') === 'true'
   const isActive = STATES.find(({ value }) => value === get('isActive'))?.value || undefined
   const products = useQuery(readPage(api.admin.products, { query: { page, pageSize: 20, search, isActive, ...(isLowStock && { lowStock: 'true' }) } }))
@@ -25,7 +25,7 @@ export function Component() {
       <PageHeading title="Products"><ButtonLink look="primary" to="/admin/products/new">Add product</ButtonLink></PageHeading>
       <div className="mb-5 flex flex-wrap items-center gap-x-5 gap-y-3">
         <SearchForm label="Name, brand or category" value={search} onSearch={(text) => set({ search: text })} className="min-w-0 flex-[1_1_16rem]" />
-        <Select label="State" isLabelHidden value={isActive ?? ''} options={STATES} onChange={(value) => set({ isActive: value })} className="flex-[1_1_12rem] sm:max-w-56" />
+        <Select label="Status" isLabelHidden value={isActive ?? ''} options={STATES} onChange={(value) => set({ isActive: value })} className="flex-[1_1_12rem] sm:max-w-56" />
         <Checkbox label="Only low stock" value={isLowStock} onChange={(isOn) => set({ lowStock: isOn ? 'true' : '' })} />
       </div>
       <Listing

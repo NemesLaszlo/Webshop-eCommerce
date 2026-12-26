@@ -1,7 +1,7 @@
-import { api, changePasswordDTO } from '@webshop/shared'
+import { api, changePasswordDTO, MIN_PASSWORD_LENGTH } from '@webshop/shared'
 import { useState } from 'react'
 import { call } from '../api/client.ts'
-import { placeError } from '../lib/placeError.ts'
+import { placeError } from '../lib/serverErrors.ts'
 import { useForm } from '../lib/useForm.ts'
 import { Button, ErrorNote } from '../ui/controls.tsx'
 import { PasswordField } from '../ui/fields.tsx'
@@ -16,8 +16,8 @@ export function PasswordForm() {
   })
   return (
     <form noValidate onSubmit={form.submit} className="space-y-4">
-      <PasswordField {...form.field('currentPassword')} label="Current password" autoComplete="current-password" maxLength={200} />
-      <PasswordField {...form.field('newPassword')} label="New password" hint="At least 10 characters. All other devices are signed out." autoComplete="new-password" maxLength={200} />
+      <PasswordField {...form.field('currentPassword')} label="Current password" autoComplete="current-password" />
+      <PasswordField {...form.field('newPassword')} label="New password" hint={`At least ${MIN_PASSWORD_LENGTH} characters. All other devices are signed out.`} autoComplete="new-password" />
       <ErrorNote>{form.error}</ErrorNote>
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" isBusy={form.isBusy}>Change password</Button>

@@ -1,5 +1,5 @@
 /** Ports that nothing else of this repository uses. */
-export const SHOP_PORT = 5280
+const SHOP_PORT = 5280
 export const CONTROL_PORT = 5281
 export const SHOP_URL = `http://localhost:${SHOP_PORT}`
 export const CONTROL_URL = `http://127.0.0.1:${CONTROL_PORT}`

@@ -3,37 +3,37 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { focusMain } from '../lib/focus.ts'
 import { formatDate, formatTime } from '../lib/format.ts'
 import { ButtonLink } from '../ui/controls.tsx'
-import { CARD } from '../ui/styles.ts'
-import { PaymentForm } from '../shop/PaymentForm.tsx'
-import { CANCEL_REASONS } from './cancelReasons.ts'
+import { Section } from '../ui/page.tsx'
+import { CANCEL_TEXTS } from './cancelReasons.ts'
 import { CancelOrder } from './CancelOrder.tsx'
+import { PaymentForm } from './PaymentForm.tsx'
+import { isPayable } from './useOrder.ts'
 
 /** Where the order is now, and what the customer can do about it. */
 export function OrderState({ order }: { order: OrderDTO }) {
   // The order itself only says that the shop cancelled it. Why is known here, right after the try to pay.
   const [isTooSmall, setTooSmall] = useState(false)
-  const isPayable = order.status === 'pendingPayment' && !order.isPaymentProcessing && !isTooSmall
-  const wasPayable = useRef(isPayable)
+  const isOpen = isPayable(order) && !isTooSmall
+  const wasOpen = useRef(isOpen)
   useEffect(() => {
     // The form is gone and the focus with it. Somebody who reads another part of the page stays there.
-    if (wasPayable.current && !isPayable && document.activeElement === document.body) focusMain()
-    wasPayable.current = isPayable
-  }, [isPayable])
+    if (wasOpen.current && !isOpen && document.activeElement === document.body) focusMain()
+    wasOpen.current = isOpen
+  }, [isOpen])
 
   return (
-    <section aria-labelledby="state" className={`${CARD} min-w-0 space-y-4 p-4 sm:p-5`}>
-      <h2 id="state" className="sr-only">Status</h2>
+    <Section title="Status" isTitleHidden className="space-y-4">
       <div role="status" className="space-y-2 text-sm">{isTooSmall ? TOO_SMALL : describe(order)}</div>
-      {isPayable && (
+      {isOpen && (
         <>
           <PaymentForm order={order} onTooSmall={() => setTooSmall(true)} />
           <div className="border-t border-line pt-4"><CancelOrder order={order} /></div>
         </>
       )}
       {isTooSmall
-        ? <ButtonLink to="/cart" look="primary">To the cart</ButtonLink>
-        : (order.status === 'cancelled' || order.status === 'refunded') && <ButtonLink to="/">To the products</ButtonLink>}
-    </section>
+        ? <ButtonLink to="/cart" look="primary">Go to cart</ButtonLink>
+        : (order.status === 'cancelled' || order.status === 'refunded') && <ButtonLink to="/">Browse products</ButtonLink>}
+    </Section>
   )
 }
 
@@ -41,7 +41,7 @@ const lead = (text: string) => <p className="text-base font-medium">{text}</p>
 
 const TOO_SMALL = (
   <>
-    {lead('This order is too small to be paid online, so we cancelled it.')}
+    {lead('This order is too small to be paid online, so we canceled it.')}
     <p>You were not charged. The products are in your cart again. Add something to them and order once more.</p>
   </>
 )
@@ -72,8 +72,8 @@ function describe(order: OrderDTO): ReactNode {
     case 'cancelled':
       return (
         <>
-          {lead('This order was cancelled.')}
-          {order.cancelReason && <p>{CANCEL_REASONS[order.cancelReason].text}</p>}
+          {lead('This order was canceled.')}
+          {order.cancelReason && <p>{CANCEL_TEXTS[order.cancelReason].text}</p>}
           {/* Money goes back only when a payment arrived after the end. */}
           <p>{order.refundedAmount > 0 ? `Your payment came after that. We paid back ${formatMoney(order.refundedAmount, order.currency)}.` : 'We did not receive any money for it.'}</p>
         </>

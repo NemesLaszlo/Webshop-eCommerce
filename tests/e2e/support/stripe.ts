@@ -13,6 +13,9 @@ export const CARDS = {
   declined: '4000 0000 0000 0002',
   /** Leads to a page of the bank and back. */
   redirect: '4000 0025 0000 3155',
+  /** The connection breaks: before Stripe hears of it, or when the answer is on its way. */
+  unheard: '4000 0000 0000 1111',
+  unanswered: '4000 0000 0000 2222',
   /** The browser is told that it worked, but Stripe knows nothing of it. A manipulated page could do the same. */
   lying: '4000 0000 0000 9999',
 }
@@ -27,7 +30,9 @@ export interface Payment {
 /** The payment as the stand-in for Stripe has it. */
 export const readPayment = async (id: string): Promise<Payment> => (await (await fetch(`${CONTROL_URL}/payments/${id}`)).json()) as Payment
 
-export async function setPayment(id: string, status: 'succeeded' | 'processing' | 'requires_payment_method', error?: string): Promise<void> {
+export type PaymentStatus = 'succeeded' | 'processing' | 'requires_payment_method'
+
+export async function setPayment(id: string, status: PaymentStatus, error?: string): Promise<void> {
   const response = await fetch(`${CONTROL_URL}/payments/${id}`, { method: 'POST', body: JSON.stringify({ status, error }) })
   if (!response.ok) throw new Error(await response.text())
 }
@@ -44,6 +49,11 @@ export async function routeStripe(context: BrowserContext): Promise<void> {
       case CARDS.good.replaceAll(' ', ''):
         await setPayment(id, 'succeeded')
         return answer(200, { id, status: 'succeeded' })
+      case CARDS.unheard.replaceAll(' ', ''):
+        return route.abort()
+      case CARDS.unanswered.replaceAll(' ', ''):
+        await setPayment(id, 'succeeded')
+        return route.abort()
       case CARDS.lying.replaceAll(' ', ''):
         return answer(200, { id, status: 'succeeded' })
       case CARDS.redirect.replaceAll(' ', ''): {
@@ -120,7 +130,8 @@ function stripeInBrowser(): void {
     const id = elements.clientSecret.split('_secret_')[0]
     const response = await fetch(`https://api.stripe.com/v1/payment_intents/${id}/confirm`, {
       method: 'POST', body: new URLSearchParams({ card: elements.getElement()?.number() ?? '', return_url: confirmParams.return_url }),
-    })
+    }).catch(() => null)
+    if (!response) return { error: { type: 'api_connection_error', message: 'Stripe cannot be reached.' } }
     const answer = (await response.json()) as { error?: object; next_action?: { redirect_to_url: { url: string } } }
     if (!answer.next_action) return answer.error ? { error: answer.error } : { paymentIntent: answer }
     window.location.assign(answer.next_action.redirect_to_url.url)

@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import type { Locator, Page } from '@playwright/test'
 import { api } from '@webshop/shared'
-import { call, placeOrder, placePaidOrder, unique } from './support/shop.ts'
+import { ADDRESS, call, placeOrder, placePaidOrder, unique } from './support/shop.ts'
 import { CARDS } from './support/stripe.ts'
 import { expect, fillCart, signUp, signUpAdmin, test } from './support/test.ts'
 
@@ -113,6 +113,8 @@ test('the shop fits on a phone, with nothing to scroll sideways', { tag: '@every
     await expect(last).toBeVisible()
     expect.soft(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(360)
   }
+  const show = await page.getByRole('button', { name: 'Show Current password' }).boundingBox()
+  expect(show?.height, 'a finger has to hit it').toBeGreaterThanOrEqual(40)
 })
 
 test('somebody without a mouse can buy', async ({ page, shop }) => {
@@ -132,7 +134,7 @@ test('somebody without a mouse can buy', async ({ page, shop }) => {
   await page.goto(`/products/${product.slug}`)
   await tabTo(page.getByRole('button', { name: 'Add to cart' }))
   await keyboard.press('Enter')
-  await tabTo(page.getByRole('link', { name: 'Go to the cart' }))
+  await tabTo(page.getByRole('link', { name: 'Go to cart' }))
   await keyboard.press('Enter')
   await tabTo(page.getByRole('link', { name: 'Checkout' }))
   await keyboard.press('Enter')
@@ -141,11 +143,11 @@ test('somebody without a mouse can buy', async ({ page, shop }) => {
   await tabTo(page.getByRole('button', { name: 'Continue to payment' }))
   await keyboard.press('Enter')
   await expect(page.getByLabel('Street and number')).toBeFocused()
-  await keyboard.type('Fő utca 1.')
+  await keyboard.type(ADDRESS.line1)
   await tabTo(page.getByLabel('Postal code'))
-  await keyboard.type('1011')
+  await keyboard.type(ADDRESS.postalCode)
   await tabTo(page.getByLabel('City'))
-  await keyboard.type('Budapest')
+  await keyboard.type(ADDRESS.city)
   await tabTo(page.getByRole('combobox', { name: 'Country' }))
   await keyboard.press('Enter')
   await keyboard.type('hun')
