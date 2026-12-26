@@ -92,7 +92,7 @@ personal data from them, for good. `SHOP_KEEP_ORDER_DATA_YEARS` counts full cale
   and the reasons that admins typed for refunds.
 - **Kept:** the number of the order, the products, all amounts, the tax, the dates, the country, the id of the payment, and which admin did what. In the
   history also what the shop or Stripe wrote about a cancellation, a refund that failed and a dispute, such as `lost`.
-- **Left alone:** orders of accounts that exist, however old they are. Also orders that are not paid, that have to be shipped, or that have an open
+- **Left alone:** orders of accounts that exist, however old they are. Also orders that wait for their payment, that have to be shipped, or that have an open
   dispute, or a refund that is on its way or owed. They follow when that is over.
 
 A job looks for such orders every six hours. A new number of years holds from the next start of the shop. What is removed already does not come
@@ -197,7 +197,7 @@ docker compose start shop
 ```
 
 Pictures that are newer than the backup stay in the folder. They only take space. Personal data that was removed from [old orders](#old-orders) after the
-backup is back, until the job runs again.
+backup is back, until the job runs again. Accounts that were deleted after the backup are back too, and with them their orders keep the data: delete them again.
 
 Payments go on while the shop is stopped. After it starts again, it asks Stripe about every waiting order whose time is over, before it cancels
 one. Orders that were made after the backup are missing, but their payments are in the Stripe Dashboard, with the number of the order.

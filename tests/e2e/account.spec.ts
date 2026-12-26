@@ -125,7 +125,7 @@ test('years after the account was deleted, an order does not say any more who ma
   await customer.goto('/account')
   await customer.getByRole('button', { name: 'Delete account' }).click()
   const dialog = customer.getByRole('dialog')
-  await expect(dialog.getByText('This data is removed from an order 8 full calendar years after the year in which you ordered.')).toBeVisible()
+  await expect(dialog.getByText('Your name, email and shipping address are removed from an order 8 full calendar years after the year in which you ordered.')).toBeVisible()
   await dialog.getByLabel('Your password').fill(PASSWORD)
   await dialog.getByRole('button', { name: 'Delete account' }).click()
   await expect(menu(customer).getByRole('link', { name: 'Sign in' })).toBeVisible()

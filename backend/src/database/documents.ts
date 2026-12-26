@@ -136,7 +136,7 @@ export interface OrderDocument {
   /** By Stripe's id. One payment can have several, and the end of one can be reported before its start. */
   disputes: { id: string; isOpen: boolean }[]
   events: OrderEvent[]
-  /** Since then the name, the addresses and the notes are gone, for good. Null while they are there. See `OldOrderService`. */
+  /** Since then the name, the addresses and every text that could lead to the person are gone, for good. Null while they are there. See `OldOrderService`. */
   personalDataRemovedAt: Date | null
   createdAt: Date
   updatedAt: Date

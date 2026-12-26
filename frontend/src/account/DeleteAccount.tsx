@@ -25,8 +25,10 @@ export function DeleteAccount({ onClose, onDeleted }: { onClose: () => void; onD
         <div className="space-y-4 text-sm">
           <p>This cannot be undone.</p>
           <ul className="list-disc space-y-1 pl-5">
-            <li>Your orders stay, with your name, email and shipping address, because shops have to keep their books.</li>
-            <li>This data is removed from an order {count(keepOrderDataYears, 'full calendar year')} after the year in which you ordered.</li>
+            <li>
+              Your orders stay, because shops have to keep their books. Your name, email and shipping address are removed from an order{' '}
+              {count(keepOrderDataYears, 'full calendar year')} after the year in which you ordered.
+            </li>
             <li>Your reviews stay without your name.</li>
             <li>An order that is not paid is canceled.</li>
           </ul>
