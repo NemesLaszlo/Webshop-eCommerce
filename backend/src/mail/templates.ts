@@ -9,6 +9,40 @@ export interface MailContent {
   text: string
 }
 
+/** What a person has to look at, because the shop cannot settle it alone. */
+const ORDER_ALERTS = {
+  refundFailed: {
+    subject: 'A refund failed',
+    text: (order: string, amount: string) =>
+      `A refund of ${amount} for the order ${order} failed. The customer may still wait for this money. Read the history of the order, then start a new refund or pay it back another way.`,
+  },
+  latePayment: {
+    subject: 'A payment for a canceled order',
+    text: (order: string, amount: string) => `A payment arrived for the order ${order}, which was canceled before. The shop pays ${amount} back.`,
+  },
+  unknownPayment: {
+    subject: 'Stripe does not know a payment',
+    text: (order: string, amount: string) =>
+      `Stripe does not know the payment of the order ${order} about ${amount}, so the shop canceled the order. The keys may belong to another account than the payment.`,
+  },
+  wrongAmount: {
+    subject: 'A payment with a wrong amount',
+    text: (order: string, amount: string) =>
+      `Stripe has a payment for the order ${order} with another amount or currency than its total of ${amount}. The order does not become paid. Look at the payment in the Stripe Dashboard.`,
+  },
+  refundMismatch: {
+    subject: 'A refund that does not fit',
+    text: (order: string, amount: string) =>
+      `Stripe reports a refund of ${amount} for the order ${order} that does not fit what the shop has written down. Look at the payment in the Stripe Dashboard before you pay anything back.`,
+  },
+}
+export type OrderAlert = keyof typeof ORDER_ALERTS
+
+/** Why the events of Stripe do not do their work. */
+export type EventProblem = { kind: 'thin' } | { kind: 'missed'; at: Date } | { kind: 'away'; since: Date; until: Date }
+
+const toMinute = (date: Date): string => `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`
+
 /** With the letters UTC, because the server does not know the time zone of the customer. */
 const momentFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeStyle: 'long', timeZone: 'UTC' })
 
@@ -110,6 +144,28 @@ export class MailTemplates {
     return this.build(`Your order ${order.number} was canceled`, null, [
       'We did not receive a payment in time, so we canceled the order. You were not charged. You can order again whenever you like.',
       this.orderLink(order),
+    ])
+  }
+
+  /** To whoever looks after the shop. It says nothing about the customer: this mailbox can be a shared one, and the page of the order has it all. */
+  orderAlert(kind: OrderAlert, order: OrderDocument, amount: number): MailContent {
+    const { subject, text } = ORDER_ALERTS[kind]
+    return this.build(`${subject}: order ${order.number}`, null, [
+      text(order.number, formatMoney(amount, order.currency)),
+      `The order: ${new URL(`/admin/orders/${order._id.toHexString()}`, this.publicUrl).href}`,
+    ])
+  }
+
+  eventAlert(problem: EventProblem): MailContent {
+    return this.build('The events of Stripe need a look', null, [
+      problem.kind === 'thin'
+        ? 'Stripe sends its events with the payload style Thin, which the shop cannot read. Make the webhook endpoint again in the Stripe Dashboard, with the payload style Snapshot.'
+        : problem.kind === 'missed'
+          ? `Stripe has an event from ${toMinute(problem.at)} that the shop did not get from the webhook, or could not handle. Look at the webhook endpoint in the Stripe Dashboard, which `
+            + 'shows each try and its answer, and at STRIPE_WEBHOOK_SECRET.'
+          : `The shop has not asked Stripe for its events since ${toMinute(problem.since)}, and Stripe keeps them for only 30 days. Look in the Stripe Dashboard at the payments, `
+            + `refunds and disputes from then until ${toMinute(problem.until)}. The shop looks at everything after that by itself.`,
+      'There is at most one email a day about this problem.',
     ])
   }
 

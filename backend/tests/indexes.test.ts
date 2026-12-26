@@ -3,6 +3,7 @@ import type { Collection, Document, Filter } from 'mongodb'
 import { ObjectId } from 'mongodb'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import type { OrderDocument } from '../src/database/documents.ts'
+import { openPayments } from '../src/orders/eventCatchUp.service.ts'
 import { givenUpOrdersOf } from '../src/orders/order.service.ts'
 import { oldOrdersWithoutAccount } from '../src/orders/oldOrder.service.ts'
 import { HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_WITHDRAWAL_TO_PAY_BACK } from '../src/orders/order.store.ts'
@@ -24,6 +25,7 @@ it('finds the orders that wait for something without reading all of them', async
   const { orders } = shop.database
   expect(await indexesFor(orders, { reservedUntil: { $lt: new Date() } })).toEqual(['reservedUntil_1'])
   expect(await indexesFor(orders, { paymentIntentId: 'pi_1' })).toEqual(['paymentIntentId_1'])
+  expect(await indexesFor(orders, openPayments(['pi_1', 'pi_2']))).toEqual(['paymentIntentId_1'])
   expect(await indexesFor(orders, { 'refunds.status': 'pending' })).toEqual(['refunds.status_1'])
   expect(await indexesFor(orders, HAS_WITHDRAWAL_TO_PAY_BACK)).toEqual(['withdrawals.isOpen_1'])
   expect((await indexesFor(orders, { $and: [{ $or: [HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_WITHDRAWAL_TO_PAY_BACK] }] })).sort())

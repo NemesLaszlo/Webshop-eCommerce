@@ -134,6 +134,7 @@ docker compose exec shop node backend/dist/cli.js test-email you@example.com
 | `SHOP_TAX_PERCENT` | `27` | the tax that all prices include |
 | `SHOP_RESERVATION_MINUTES` | `30` | how long an order holds its goods while it waits for the payment, from 5 to 120 minutes. With more, one customer who never pays could keep goods out of the shop without end |
 | `SHOP_LOW_STOCK` | `5` | with this many pieces or fewer, a product is running out, from 0 to 1000. With 0, only products that are sold out count |
+| `SHOP_ALERT_EMAIL` | empty: no emails | one address that gets an email when money needs a person. See [Emails when something is wrong](payments.md#emails-when-something-is-wrong) |
 | `SHOP_KEEP_ORDER_DATA_YEARS` | `8` | how long orders of deleted accounts keep the name and the address, from 1 to 100. See [Old orders](#old-orders) |
 
 Orders keep the fee, the tax and the end of their reservation they were made with.
@@ -399,7 +400,9 @@ Pictures that are newer than the backup stay in the folder. They only take space
 backup is back, until the job runs again. Accounts that were deleted after the backup are back too, and with them their orders keep the data: delete them again.
 
 Payments go on while the shop is stopped. After it starts again, it asks Stripe about every waiting order whose time is over, before it cancels
-one. Orders that were made after the backup are missing, but their payments are in the Stripe Dashboard, with the number of the order.
+one. It also asks for the events of Stripe since the backup, up to 30 days, so refunds and
+disputes from that time come back. The shop does not know any more which of them the webhook brought, so one warning about events that did not arrive can be
+wrong. Orders that were made after the backup are missing, but their payments are in the Stripe Dashboard, with the number of the order.
 
 This is for the database and the folder of the Compose file. With a hosted database, S3 or Azure, use the backup of the provider, for example
 versions of the files in the bucket. Without one, a picture that is deleted by mistake is gone.
@@ -413,6 +416,9 @@ versions of the files in the bucket. Without one, a picture that is deleted by m
   server out.
 - When the mail server was gone for more than eight hours, look for "An email could not be sent and is given up". Nothing sends these emails again. Then
   look at the withdrawals of these hours: they are on the orders, with the time, the items and the address, but the customer has no confirmation. Send it yourself.
+- Set `SHOP_ALERT_EMAIL`, and the shop writes to you when a refund failed or the events of Stripe do not arrive. When the mail server fails, this email waits too,
+  so look at the log all the same.
+- [`check-stripe`](payments.md#checking-the-setup) says whether the keys, the webhook and the account at Stripe are right. Run it after each change of them.
 - "Redis is away", "Redis did not do what the cache asked for" and "The cache could not be cleared" are warnings. The shop works, only without its [cache](#cache).
 - Look for `"level":50`: a refund that Stripe refused, an email that was given up, or a picture that the storage did not return.
 

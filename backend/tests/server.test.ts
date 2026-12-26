@@ -125,6 +125,22 @@ describe('the server', () => {
     expect((await shop.visitor().fetch('/health/ready')).status).toBe(200)
   })
 
+  it('refuses a thousand forged calls to the webhook, and stores none of them', async () => {
+    const [snapshot, thin] = ['event', 'v2.core.event'].map((object) => JSON.stringify({ id: 'evt_1', object, type: 'payment_intent.succeeded', created: 1, data: { object: {} } }))
+    const forge = async (body = '') => {
+      const headers = { 'content-type': 'application/json', 'stripe-signature': `t=${Math.floor(Date.now() / 1_000)},v1=${'0'.repeat(64)}` }
+      const response = await fetch(new URL('/api/webhooks/stripe', shop.url), { method: 'POST', headers, body })
+      await response.arrayBuffer()
+      return response.status
+    }
+    const statuses = new Set<number>()
+    for (let round = 0; round < 50; round++) {
+      for (const status of await Promise.all(Array.from({ length: 20 }, (_, index) => forge(index % 2 ? thin : snapshot)))) statuses.add(status)
+    }
+    expect([...statuses]).toEqual([400])
+    expect(await shop.database.stripeStatus.countDocuments()).toBe(0)
+  })
+
   it('describes every endpoint in OpenAPI, without a reference that leads nowhere', async () => {
     const text = await (await shop.visitor().fetch('/api/openapi.json')).text()
     const document = JSON.parse(text) as { paths: Record<string, object>; components: { schemas: object } }

@@ -1,4 +1,4 @@
-import type { CancelReason, PaidWithDTO } from '@webshop/shared'
+import type { CancelReason, Currency, PaidWithDTO } from '@webshop/shared'
 import Stripe from 'stripe'
 import type { OrderDocument } from '../database/documents.ts'
 import { AppError, Errors } from '../errors.ts'
@@ -21,6 +21,50 @@ export const idOf = (reference: string | { id: string } | null | undefined): str
 
 /** Whether a call failed because the restricted key of the shop may not do this. Trying again does not help until somebody changes the key. */
 export const isMissingRight = (error: unknown): boolean => error instanceof AppError && error.cause instanceof Stripe.errors.StripePermissionError
+
+/** In the metadata of the payment that `StripeCheck` opens. It has no order, so the shop does nothing else with it. */
+export const CHECK_PURPOSE = 'check-stripe'
+
+/** What the shop reads from Stripe. A restricted key needs a right for each. */
+export type ListName = 'paymentIntents' | 'charges' | 'refunds' | 'disputes' | 'balanceTransactions' | 'events'
+
+export interface StripeProblem {
+  type: string
+  code: string | undefined
+  status: number | undefined
+  requestId: string | undefined
+}
+/** Stripe's own words for what went wrong with a request, without its message, which can hold a part of the key. Null when the error is not from Stripe. */
+export function stripeProblemOf(error: unknown): StripeProblem | null {
+  for (let cause = error; cause instanceof Error; cause = cause.cause) {
+    if (cause instanceof Stripe.errors.StripeError) return { type: cause.type, code: cause.code, status: cause.statusCode, requestId: cause.requestId }
+  }
+  return null
+}
+
+/** Stripe answered, but what it said did not stay the same for long enough to write it down. */
+export class UnsettledError extends Error {}
+
+const TEMPORARY = [
+  UnsettledError, Stripe.errors.StripeConnectionError, Stripe.errors.StripeRateLimitError, Stripe.errors.StripeAPIError, Stripe.errors.StripeAuthenticationError,
+]
+/**
+ * Whether the same call can work later: no connection, a limit, an error at Stripe, an object that kept changing, or a key that Stripe does not accept,
+ * until somebody writes the right one. Everything else is about the one object, or about a right that is missing.
+ */
+export const isTemporary = (error: unknown): boolean => error instanceof AppError && TEMPORARY.some((kind) => error.cause instanceof kind)
+
+/** The package refuses a signature of the webhook that is older than this, so a clock that is further ahead makes it refuse every one. */
+export const CLOCK_TOLERANCE = 5 * 60_000
+
+/** By how many milliseconds the clock of this server is ahead of Stripe's. NaN when the answer came without a time. */
+const clockLeadOf = ({ lastResponse: { headers } }: Pick<Stripe.Response<unknown>, 'lastResponse'>): number => Date.now() - Date.parse(headers.date ?? '')
+
+/** Null when the clock is right enough, or when that is not known. */
+export const clockProblemOf = (lead: number): string | null =>
+  Math.abs(lead) > CLOCK_TOLERANCE
+    ? `The clock of this server is ${Math.round(Math.abs(lead) / 60_000)} minutes ${lead > 0 ? 'ahead of' : 'behind'} that of Stripe. Set it right.`
+    : null
 
 /** For what is only shown, and decides nothing about money. After a payment, or for a page, nobody waits a minute for it. */
 const DETAIL_OPTIONS: Stripe.RequestOptions = { timeout: 5_000, maxNetworkRetries: 1 }
@@ -49,11 +93,13 @@ export class StripeRefusal extends Error {
  */
 export class StripeGateway {
   private readonly stripe: Stripe
+  private readonly publishableKey: string
   private readonly webhookSecret: string
   private readonly isLive: boolean
   private readonly shopName: string
 
-  constructor({ secretKey, webhookSecret, apiUrl }: StripeSettings, shopName: string) {
+  constructor({ secretKey, publishableKey, webhookSecret, apiUrl }: StripeSettings, shopName: string) {
+    this.publishableKey = publishableKey
     this.webhookSecret = webhookSecret
     this.isLive = isLive(secretKey)
     this.shopName = shopName
@@ -185,13 +231,65 @@ export class StripeGateway {
     return this.readNamed(id, () => this.stripe.balanceTransactions.retrieve(id, {}, DETAIL_OPTIONS))
   }
 
-  /** Reads an event of the webhook. Null when the signature is wrong or too old, so when it is not from Stripe. */
-  readEvent(body: Buffer, signature: string): Stripe.Event | null {
+  /**
+   * Reads one object, or finds that there is none, to see whether the key may do it. Returns what `clockProblemOf` takes. The methods from here to
+   * `getAccount` are for `StripeCheck` alone.
+   */
+  readOne(list: ListName): Promise<number> {
+    return this.call(async () => clockLeadOf(await this.stripe[list].list({ limit: 1 })))
+  }
+
+  /** A payment that nobody can pay: it has no payment method, and nobody confirms it. Cancel it afterwards. */
+  createCheckIntent(amount: number, currency: Currency): Promise<Stripe.PaymentIntent> {
+    const params: Stripe.PaymentIntentCreateParams = {
+      amount, currency, automatic_payment_methods: { enabled: true }, description: `${this.shopName}, a check of the settings`, metadata: { purpose: CHECK_PURPOSE },
+    }
+    return this.call(() => this.stripe.paymentIntents.create(params, { idempotencyKey: `check-${crypto.randomUUID()}` }))
+  }
+
+  /** Reads a payment as the browser of the customer does. Only the publishable key of the same account can. */
+  getIntentAsCustomer(id: string, clientSecret: string): Promise<Stripe.PaymentIntent> {
+    return this.call(() => this.stripe.paymentIntents.retrieve(id, { client_secret: clientSecret }, { apiKey: this.publishableKey }))
+  }
+
+  listWebhookEndpoints(): Promise<Stripe.WebhookEndpoint[]> {
+    return this.call(() => readAll(this.stripe.webhookEndpoints.list({ limit: 100 })))
+  }
+
+  listPaymentMethodDomains(host: string): Promise<Stripe.PaymentMethodDomain[]> {
+    return this.call(() => readAll(this.stripe.paymentMethodDomains.list({ domain_name: host, limit: 100 })))
+  }
+
+  /** The account of the key. */
+  getAccount(): Promise<Stripe.Account> {
+    return this.call(() => this.stripe.accounts.retrieveCurrent())
+  }
+
+  /**
+   * Shows `use` every event of these types since then, in no certain order. Stripe keeps them for 30 days. It needs the right to read events, and
+   * fails like `getCharge`. Returns what `clockProblemOf` takes.
+   */
+  forEachEvent(types: readonly string[], since: Date, use: (event: Stripe.Event) => void): Promise<number> {
+    return this.call(async () => {
+      const created = { gte: Math.floor(since.getTime() / 1_000) }
+      const list = this.stripe.events.list({ types: [...types], created, limit: 100 })
+      const clockLead = clockLeadOf(await list)
+      for await (const event of list) use(event)
+      return clockLead
+    })
+  }
+
+  /**
+   * Reads an event of the webhook. Null when the signature is wrong or too old, so when it is not from Stripe. An endpoint with the payload style
+   * Thin sends notifications instead, with `v2.core.event` as `object`. They say only that something happened, and the shop does not handle them.
+   */
+  readEvent(body: Buffer, signature: string): Stripe.Event | Stripe.V2.Core.EventNotification | null {
     try {
       return this.stripe.webhooks.constructEvent(body, signature, this.webhookSecret)
     } catch (error) {
       if (error instanceof Stripe.errors.StripeSignatureVerificationError) return null
-      throw error
+      // The signature was right. This throws again for everything that is not a thin event.
+      return this.stripe.parseEventNotification(body, signature, this.webhookSecret)
     }
   }
 

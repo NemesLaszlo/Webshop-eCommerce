@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { onceRight, optional, wholeNumber } from './values.ts'
 
-const isLocal = (url: URL): boolean => ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+/** Only this computer reaches it, so Stripe does not. */
+export const isLocal = (url: URL): boolean => ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
 
 /** Where the shop runs and how it is reached. */
 export const serverSettings = z.object({

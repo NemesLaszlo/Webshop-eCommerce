@@ -1,4 +1,4 @@
-import { CURRENCIES, CURRENCY_DECIMALS, MAX_AMOUNT, parseMoney, toDecimalText } from '@webshop/shared'
+import { CURRENCIES, CURRENCY_DECIMALS, emailSchema, MAX_AMOUNT, parseMoney, toDecimalText } from '@webshop/shared'
 import { z } from 'zod'
 import { optional, wholeNumber } from './values.ts'
 
@@ -49,6 +49,10 @@ const others = z.object({
   SHOP_RESERVATION_MINUTES: optional(wholeNumber(5, 120).prefault('30')),
   /** With this many pieces or fewer, a product is running out. With 0, only those that are sold out. */
   SHOP_LOW_STOCK: optional(wholeNumber(0, 1_000).prefault('5')),
+  /** Whoever looks after the shop. Gets an email when money needs a person. See `AlertService`. */
+  SHOP_ALERT_EMAIL: optional(
+    z.string().refine((text) => emailSchema.safeParse(text).success, 'Write one email address, such as you@example.com.').transform((text) => text.trim()).optional(),
+  ),
 }).transform((values) => ({
   name: values.SHOP_NAME,
   countries: values.SHOP_COUNTRIES,
@@ -56,6 +60,7 @@ const others = z.object({
   keepOrderDataYears: values.SHOP_KEEP_ORDER_DATA_YEARS,
   reservationMinutes: values.SHOP_RESERVATION_MINUTES,
   lowStock: values.SHOP_LOW_STOCK,
+  alertEmail: values.SHOP_ALERT_EMAIL ?? null,
 }))
 
 export const shopSettings = prices.and(others)

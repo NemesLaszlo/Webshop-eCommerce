@@ -405,6 +405,10 @@ export type WithdrawByNumberDTO = z.infer<typeof withdrawByNumberDTO>
 export const closeWithdrawalDTO = z.object({ statedAt: dateSchema }).meta({ id: 'CloseWithdrawalDTO' })
 export type CloseWithdrawalDTO = z.infer<typeof closeWithdrawalDTO>
 
+/** `thin`: Stripe sends events in a form that the shop cannot read. `failed`: the shop could not handle one, and Stripe sends it again. */
+export const WEBHOOK_REFUSALS = ['thin', 'failed'] as const
+export type WebhookRefusal = (typeof WEBHOOK_REFUSALS)[number]
+
 export const overviewDTO = z.object({
   /** Paid orders of the last 30 days, minus what was refunded of them and what banks took back. */
   revenue: z.int(),
@@ -422,6 +426,16 @@ export const overviewDTO = z.object({
   days: z.array(z.object({ day: z.iso.date(), revenue: z.int(), orderCount: z.int() })),
   /** The pages that customers cannot read, because they were never written or were taken away, or hold a demo text while the shop is online. */
   emptyPages: z.array(z.enum(POLICY_SLUGS)),
+  /** Whether the events of Stripe reach the shop. Something is wrong when `refusedAt` or `missedAt` is not null. */
+  webhook: z.object({
+    /** When the shop took an event the last time. Null when it never did. */
+    acceptedAt: z.iso.datetime().nullable(),
+    /** When it refused the last one. Null when it took one after that. */
+    refusedAt: z.iso.datetime().nullable(),
+    refusedReason: z.enum(WEBHOOK_REFUSALS).nullable(),
+    /** From when an event is that Stripe has and the webhook did not get. Null when a newer one arrived, and always for a shop that is not online. */
+    missedAt: z.iso.datetime().nullable(),
+  }),
 }).meta({ id: 'OverviewDTO' })
 export type OverviewDTO = z.infer<typeof overviewDTO>
 

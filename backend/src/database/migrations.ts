@@ -137,6 +137,13 @@ const MIGRATIONS: Migration[] = [
     },
   },
   {
+    name: '2026-12-26-stripe-status',
+    // Its only document is found by the id and needs no index. The version before does not know the collection.
+    run: async ({ db }) => {
+      if (!(await db.listCollections({ name: 'stripeStatus' }).hasNext())) await db.createCollection('stripeStatus')
+    },
+  },
+  {
     name: '2026-12-26-order-withdrawals',
     // The version before still makes orders without the field, which count as orders without a statement. It keeps the field of the others.
     run: async ({ orders }) => {
