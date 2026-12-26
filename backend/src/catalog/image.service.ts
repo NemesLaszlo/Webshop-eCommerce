@@ -61,7 +61,7 @@ export class ImageService {
     await this.database.images.updateMany({ _id: { $in: ids } }, { $set: { usedAt: new Date() } })
   }
 
-  /** Deletes pictures that neither a product nor an order shows, and goes on with those that were interrupted. */
+  /** Deletes pictures that neither a product nor an order shows, and goes on with those that were interrupted. Throws at the end when some are left. */
   async deleteUnused(): Promise<void> {
     const used: unknown[] = await this.database.products.distinct('imageIds')
     used.push(...(await this.database.orders.distinct('lines.imageId') as unknown[]))
@@ -69,11 +69,20 @@ export class ImageService {
     await this.database.images.updateMany(
       { usedAt: { $lt: new Date(Date.now() - UNUSED_AFTER) }, _id: { $nin: used.filter((id) => id instanceof ObjectId) } }, { $set: { isDeleting: true } },
     )
+    const failures: { id: ObjectId; error: unknown }[] = []
     for await (const { _id } of this.database.images.find({ isDeleting: true })) {
-      await this.files.delete(toFileName(_id, 'small'))
-      await this.files.delete(toFileName(_id, 'large'))
+      try {
+        await this.files.delete(toFileName(_id, 'small'))
+        await this.files.delete(toFileName(_id, 'large'))
+      } catch (error) {
+        // One file that is locked must not keep all others from being deleted.
+        failures.push({ id: _id, error })
+        continue
+      }
       await this.database.images.deleteOne({ _id })
     }
+    const [first] = failures
+    if (first) throw new Error(`Pictures that could not be deleted: ${failures.length}. The first one: ${first.id.toHexString()}`, { cause: first.error })
   }
 }
 

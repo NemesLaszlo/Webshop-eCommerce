@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto'
-import { test as base, expect, type BrowserContext, type Page } from '@playwright/test'
+import { test as base, expect, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { api, type CartItemDTO } from '@webshop/shared'
 import { SHOP_URL } from './settings.ts'
 import { ADDRESS, call, PASSWORD, Shop, unique } from './shop.ts'
@@ -61,6 +61,9 @@ async function watch(context: BrowserContext): Promise<string[]> {
   await routeStripe(context)
   return problems
 }
+
+/** The links in the header. The footer has some of them too. */
+export const menu = (page: Page): Locator => page.getByRole('navigation', { name: 'Shop' })
 
 /** A new account that is signed in on this page. */
 export async function signUp(page: Page, name = ADDRESS.name): Promise<string> {

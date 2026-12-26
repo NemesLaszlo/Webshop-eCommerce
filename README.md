@@ -1,7 +1,7 @@
 # Webshop
 
-A production-ready web shop on the MERN stack (MongoDB, Express, React and Node.js), written in TypeScript from end to end: catalog, cart,
-payments with Stripe inside the shop, orders, refunds and an admin area. Made for one seller.
+A web shop on the MERN stack (MongoDB, Express, React and Node.js), written in TypeScript from end to end: catalog, cart, payments with Stripe
+inside the shop, orders, refunds and an admin area. Made for one seller.
 
 - **Payments that stay correct.** Only Stripe decides whether an order is paid. Lost, late and repeated messages, a closed browser and a
   stopped server are all handled, and [tested](docs/payments.md#how-it-is-tested).

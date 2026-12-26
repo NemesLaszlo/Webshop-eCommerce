@@ -1,7 +1,7 @@
 import { api } from '@webshop/shared'
 import { ADDRESS, call, PASSWORD, payOrder, placeOrder, placePaidOrder, unique } from './support/shop.ts'
 import { CARDS, readPayment, setPayment, setRefunds, tellShop } from './support/stripe.ts'
-import { checkOut, comeBack, expect, fillAddress, fillCart, holdBack, loseNextOrder, pay, signIn, signUp, test } from './support/test.ts'
+import { checkOut, comeBack, expect, fillAddress, fillCart, holdBack, loseNextOrder, menu, pay, signIn, signUp, test } from './support/test.ts'
 
 test('from the search to a paid order, with a new account on the way', { tag: '@everywhere' }, async ({ page, shop }) => {
   const [word, category] = [unique(), `Category ${unique()}`]
@@ -13,8 +13,9 @@ test('from the search to a paid order, with a new account on the way', { tag: '@
   await page.getByRole('searchbox', { name: 'Search products' }).fill(word)
   await page.keyboard.press('Enter')
   await expect(page.getByText('3 products')).toBeVisible()
-  await page.getByRole('combobox', { name: 'Category' }).click()
-  await page.getByRole('option', { name: category }).click()
+  const choice = page.getByRole('group', { name: 'Category' })
+  await choice.getByRole('button', { name: category }).click()
+  await expect(choice.getByRole('button', { name: category })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByText('2 products')).toBeVisible()
   const more = page.getByRole('button', { name: 'More filters' })
   if (await more.isVisible()) await more.click()
@@ -331,7 +332,7 @@ test('an unpaid order can be canceled, and its products are for sale again', asy
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel the order' }).click()
   await expect(page.getByText('This order was canceled.')).toBeVisible()
   await expect(page.getByText('You canceled it before it was paid.')).toBeVisible()
-  await expect(page.getByRole('region', { name: 'History' })).toContainText('Canceled by you')
+  await expect(page.getByRole('region', { name: 'Progress' })).toContainText('Canceled by you')
   await expect(page.getByLabel('Card number')).toHaveCount(0)
 
   const order = await shop.orderOf(email)
@@ -351,7 +352,7 @@ test('an order that is too small for Stripe is cancelled, and its products are i
   await shop.setTotal(order.id, 20)
   await page.goto(`/orders/${order.id}`)
   await expect(page.getByText('This order is too small to be paid online, so we canceled it.')).toBeVisible()
-  await expect(page.getByRole('region', { name: 'History' })).toContainText('Canceled by the shop')
+  await expect(page.getByRole('region', { name: 'Progress' })).toContainText('Canceled by the shop')
   expect(await shop.orderOf(email)).toMatchObject({ status: 'cancelled', cancelReason: 'shop' })
   expect(await shop.stockOf(product.id)).toBe(10)
 
@@ -522,6 +523,83 @@ test('the number in the cart is the one that counts', async ({ page, shop }) => 
   await expect(field).toBeFocused()
   await expect(field).toHaveValue('5')
   await expect(page.getByRole('link', { name: 'Cart 5 items' })).toBeVisible()
+})
+
+test('of many categories, the first ones are shown and the others on request', async ({ page, shop }) => {
+  const word = unique()
+  // The last one in the alphabet, so that it is far to the right.
+  const last = `Zz ${word} ${'with a very long name '.repeat(2)}`.trim()
+  for (const category of [...Array.from({ length: 29 }, (_, i) => `Shelf ${i} ${word}`), last]) await shop.product({ name: `Box ${unique()} ${word}`, category })
+  const row = page.getByRole('group', { name: 'Category' })
+  const buttons = row.getByRole('button')
+  const [all, chosen, more] = [row.getByRole('button', { name: 'All', exact: true }), row.getByRole('button', { name: last }), row.getByRole('button', { name: 'More categories' })]
+  const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+
+  for (const width of [1280, 360]) {
+    await page.setViewportSize({ width, height: 740 })
+    await page.goto('/')
+    await expect(buttons).toHaveCount(14)
+    await expect(buttons.first()).toHaveText('All')
+    await expect(buttons.last()).toHaveText('More categories')
+    const before = await buttons.allTextContents()
+    await more.focus()
+    await page.keyboard.press('Enter')
+    await expect(more).toHaveCount(0)
+    expect((await buttons.allTextContents()).slice(0, 13)).toEqual(before.slice(0, 13))
+    // The focus is on the first one that was not there before.
+    await expect(buttons.nth(13)).toBeFocused()
+    await expect(buttons.nth(13)).toBeInViewport({ ratio: 1 })
+    expect(await buttons.count()).toBeGreaterThan(30)
+    expect(await overflow()).toBe(0)
+  }
+  // On the phone, all of them are one row.
+  const tops = await buttons.evaluateAll((every) => every.map((one) => one.getBoundingClientRect().top))
+  expect(new Set(tops).size, 'rows').toBe(1)
+
+  // From a link: the chosen one is there and in view, although it is the last one, and the page has not moved.
+  await page.goto(`/?category=${encodeURIComponent(last)}`)
+  await expect(page.getByText('1 product', { exact: true })).toBeVisible()
+  await expect(buttons).toHaveCount(15)
+  await expect(chosen).toHaveAttribute('aria-pressed', 'true')
+  await expect(chosen).toBeInViewport({ ratio: 1 })
+  expect(await overflow()).toBe(0)
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+  await all.click()
+  await expect(page).toHaveURL('/')
+  await expect(all).toBeInViewport({ ratio: 1 })
+})
+
+test('the footer says what the settings of the shop say', async ({ page }) => {
+  const footer = page.getByRole('contentinfo')
+  await page.goto('/')
+  await expect(footer.getByText('All prices include tax.')).toBeVisible()
+  await expect(footer.getByText(/^Shipping costs €9.90 for each order/)).toBeVisible()
+  await page.route('**/api/config', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...await response.json() as object, freeShippingFrom: 0, taxPercent: 0 } })
+  })
+  await page.reload()
+  await expect(footer.getByText('Shipping is free.')).toBeVisible()
+  await expect(footer.getByText('All prices include tax.')).toHaveCount(0)
+})
+
+test('the number at the cart moves with every change, but not when a page opens', async ({ page, shop }) => {
+  const { slug } = await shop.product()
+  await page.goto(`/products/${slug}`)
+  const number = page.getByRole('link', { name: 'Cart 1 item' }).getByText('1 item')
+  const add = async () => {
+    await page.getByRole('button', { name: 'Add to cart' }).click()
+    await expect(number).toHaveCSS('animation-name', 'pop')
+  }
+  await add()
+  await page.reload()
+  await expect(number).toHaveCSS('animation-name', 'none')
+  // Back to the number that was there when the page opened.
+  await menu(page).getByRole('link', { name: 'Cart' }).click()
+  await page.getByRole('button', { name: /^Remove/ }).click()
+  await expect(page.getByText('Your cart is empty')).toBeVisible()
+  await page.goBack()
+  await add()
 })
 
 test('a filter that comes back with the Back button can be seen on a phone', async ({ page }) => {

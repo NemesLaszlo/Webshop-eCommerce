@@ -1,3 +1,4 @@
+import { CloudOff } from 'lucide-react'
 import { useEffect } from 'react'
 import { useRouteError } from 'react-router'
 import { ApiError } from '../api/client.ts'
@@ -16,7 +17,7 @@ export function ErrorPage() {
   return (
     <>
       <title>Something went wrong</title>
-      <Empty heading="h1" title="Something went wrong" text={error instanceof ApiError ? error.message : 'This page could not be shown. Your cart is safe.'}>
+      <Empty icon={CloudOff} tone="red" heading="h1" title="Something went wrong" text={error instanceof ApiError ? error.message : 'This page could not be shown. Your cart is safe.'}>
         {/* After an update of the shop, the old files of a page are gone. Loading again gets the new ones. */}
         <Button look="primary" onClick={() => window.location.reload()}>Load the page again</Button>
       </Empty>

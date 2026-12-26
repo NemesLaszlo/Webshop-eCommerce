@@ -1,5 +1,4 @@
-import type { OverviewDTO } from '@webshop/shared'
-import { LOW_STOCK } from '../catalog/product.service.ts'
+import { LOW_STOCK, MAX_LOW_STOCK_NAMED, type OverviewDTO } from '@webshop/shared'
 import type { Database } from '../database/database.ts'
 import { HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_TO_BE_SHIPPED } from './order.store.ts'
 
@@ -31,7 +30,7 @@ export class OverviewService {
       this.database.orders.countDocuments(HAS_TO_BE_SHIPPED),
       this.database.orders.countDocuments(HAS_OPEN_DISPUTE),
       this.database.orders.countDocuments(HAS_OWED_REFUND),
-      this.database.products.find({ isActive: true, stock: { $lte: LOW_STOCK } }).sort({ stock: 1, _id: 1 }).limit(10).toArray(),
+      this.database.products.find({ isActive: true, stock: { $lte: LOW_STOCK } }).sort({ stock: 1, _id: 1 }).limit(MAX_LOW_STOCK_NAMED).toArray(),
     ])
     const byDay = new Map(paid.map((day) => [day._id, day]))
     const days = Array.from({ length: DAYS }, (_, index) => {

@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { api } from '@webshop/shared'
 import { ADDRESS, call, PASSWORD, placeOrder, placePaidOrder, unique } from './support/shop.ts'
-import { comeBack, expect, fillCart, holdBack, signIn, signUp, signUpAdmin, test } from './support/test.ts'
+import { comeBack, expect, fillCart, holdBack, menu, signIn, signUp, signUpAdmin, test } from './support/test.ts'
 
 test('a forgotten password is replaced with the link from the email, and old sessions end', { tag: '@everywhere' }, async ({ page, openOther, shop }) => {
   const email = await signUp(page)
@@ -65,7 +65,7 @@ test('the admin pages are only for admins', async ({ page, openOther, shop }) =>
   const visitor = await openOther()
   await signUp(page)
   await page.goto('/')
-  await expect(page.getByRole('link', { name: 'Orders' })).toBeVisible()
+  await expect(menu(page).getByRole('link', { name: 'Orders' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Admin' })).toHaveCount(0)
   for (const path of paths) {
     await visitor.goto(path)
@@ -108,7 +108,7 @@ test('signing out and deleting the account lead to the catalog, also when its pa
     await file.isAsked
     file.release()
 
-    await expect(visitor.getByRole('link', { name: 'Sign in' })).toBeVisible()
+    await expect(menu(visitor).getByRole('link', { name: 'Sign in' })).toBeVisible()
     await expect(visitor.getByRole('link', { name: 'Cart', exact: true })).toBeVisible()
     await expect(visitor.getByRole('heading', { level: 1, name: isBroken ? 'Something went wrong' : 'Products' })).toBeVisible()
     expect(seen).toEqual(['/'])
@@ -131,7 +131,7 @@ test('after signing out, the next person starts with nothing of the last one', a
   await signUp(page)
   const order = await placeOrder(page.request, [{ productId: id, quantity: 1 }])
   await fillCart(page, [{ productId: id, quantity: 2 }])
-  await page.getByRole('link', { name: 'Orders' }).click()
+  await menu(page).getByRole('link', { name: 'Orders' }).click()
   await expect(page.getByRole('link', { name: order.number })).toBeVisible()
 
   await page.getByRole('link', { name: 'Account' }).click()
@@ -139,7 +139,7 @@ test('after signing out, the next person starts with nothing of the last one', a
   await expect(page).toHaveURL('/')
   await expect(page.getByRole('link', { name: 'Cart', exact: true })).toBeVisible()
 
-  await page.getByRole('link', { name: 'Sign in' }).click()
+  await menu(page).getByRole('link', { name: 'Sign in' }).click()
   await page.getByRole('link', { name: 'Create an account' }).click()
   await page.getByRole('textbox', { name: 'Name' }).fill('Somebody Else')
   await page.getByRole('textbox', { name: 'Email' }).fill(`${unique()}@example.com`)
@@ -152,7 +152,7 @@ test('after signing out, the next person starts with nothing of the last one', a
     await route.continue()
   })
   await page.getByRole('button', { name: 'Create account' }).click()
-  await page.getByRole('link', { name: 'Orders' }).click()
+  await menu(page).getByRole('link', { name: 'Orders' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Orders' })).toBeVisible()
   // Looked at once, without waiting until it is right.
   expect(await page.getByRole('link', { name: order.number }).count()).toBe(0)
@@ -185,7 +185,7 @@ test('who is signed in is asked once when somebody comes back, and not after a c
   let count = 0
   page.on('request', (request) => { if (request.url().endsWith(api.account.session.path)) count++ })
   await page.goto('/')
-  await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible()
+  await expect(menu(page).getByRole('link', { name: 'Sign in' })).toBeVisible()
   for (const from of ['window', 'tab'] as const) {
     count = 0
     const answer = page.waitForResponse(`**${api.account.session.path}`)
@@ -214,7 +214,7 @@ test('the review of the last person is gone when the session ended', async ({ pa
   await expect(page.getByRole('heading', { name: 'Your review' })).toBeVisible()
   await call(page.request, api.account.logout, {})
   await page.getByRole('button', { name: 'Save changes' }).click()
-  await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible()
+  await expect(menu(page).getByRole('link', { name: 'Sign in' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Your review' })).toHaveCount(0)
   await expect(page.getByText('Customers who bought this product can review it.')).toBeVisible()
   await page.waitForLoadState('networkidle')
@@ -241,9 +241,9 @@ test('a session that ends in the middle is explained, and signing in leads back'
 
   const email = await signUp(page)
   await page.goto('/')
-  await expect(page.getByRole('link', { name: 'Orders' })).toBeVisible()
+  await expect(menu(page).getByRole('link', { name: 'Orders' })).toBeVisible()
   await call(page.request, api.account.logout, {})
-  await page.getByRole('link', { name: 'Orders' }).click()
+  await menu(page).getByRole('link', { name: 'Orders' }).click()
   await expect(page.getByText('Your session ended. Please sign in again.')).toBeVisible()
   await signIn(page, email)
   await expect(page).toHaveURL('/orders')

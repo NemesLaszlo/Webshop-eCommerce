@@ -1,4 +1,6 @@
-import type { AdjustStockDTO, AdminProductDTO, CreateProductDTO, PageDTO, QueryAdminProductsDTO, SaveProductDTO, UpdateProductDTO } from '@webshop/shared'
+import {
+  LOW_STOCK, type AdjustStockDTO, type AdminProductDTO, type CreateProductDTO, type PageDTO, type QueryAdminProductsDTO, type SaveProductDTO, type UpdateProductDTO,
+} from '@webshop/shared'
 import { ObjectId, type Filter } from 'mongodb'
 import { isDuplicateKey, type Database } from '../database/database.ts'
 import type { ProductDocument } from '../database/documents.ts'
@@ -8,8 +10,6 @@ import { Errors } from '../errors.ts'
 import type { ImageService } from './image.service.ts'
 import { toAdminProductDTO } from './product.mapper.ts'
 
-/** From this stock down, the overview warns. */
-export const LOW_STOCK = 5
 const KEPT_ADJUSTMENTS = 20
 
 /** What admins do with products. A product is never deleted, only made inactive, because orders and reviews refer to it. */
@@ -46,11 +46,11 @@ export class ProductService {
   }
 
   async update(id: ObjectId, { version, ...input }: UpdateProductDTO): Promise<AdminProductDTO> {
-    const before = await this.database.products.findOne({ _id: id }, { projection: { version: 1, imageIds: 1 } })
+    const before = await this.database.products.findOne({ _id: id }, { projection: { imageIds: 1 } })
     if (!before) throw Errors.productNotFound()
-    if (before.version !== version) throw Errors.productChanged()
     const fields = await this.toFields(input)
-    // Also those that stay, which does no harm. Before the product changes: a server that stops in between must not cost the others their last day.
+    // Before the product changes, so that the pictures it no longer shows still stay for a day if the server stops right after the change.
+    // Those that it keeps are stamped too, which does no harm.
     await this.images.release(before.imageIds)
     const product = await this.refuseTakenSlug(() => this.database.products.findOneAndUpdate(
       { _id: id, version }, { $set: { ...fields, updatedAt: new Date() }, $inc: { version: 1 } }, { returnDocument: 'after' },

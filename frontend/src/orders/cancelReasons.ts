@@ -1,6 +1,6 @@
 import type { CancelReason } from '@webshop/shared'
 
-/** Why an order was cancelled, in words for the customer: short for the history, and as an answer to "what happened?". */
+/** Why an order was cancelled, in words for the customer: short for the steps, and as an answer to "what happened?". */
 export const CANCEL_TEXTS: Record<CancelReason, { short: string; text: string }> = {
   customer: { short: 'Canceled by you', text: 'You canceled it before it was paid.' },
   expired: { short: 'Canceled, not paid in time', text: 'It was not paid in time, so the products went back on sale.' },

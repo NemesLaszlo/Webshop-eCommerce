@@ -58,7 +58,7 @@ export interface ProductDocument {
 /** A picture whose files are in the storage. See `ImageService`. */
 export interface ImageDocument {
   _id: ObjectId
-  /** When it was uploaded, or a product with it was last saved. That can be the save that removed it from the product. */
+  /** When it was uploaded, or when a product was last saved that showed it before or after. */
   usedAt: Date
   /** From then on no product can use it, because its files disappear. */
   isDeleting: boolean

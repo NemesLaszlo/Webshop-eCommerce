@@ -1,5 +1,6 @@
 import type { UseQueryResult } from '@tanstack/react-query'
 import type { PageDTO } from '@webshop/shared'
+import { PackageOpen, SearchX } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { count } from '../lib/format.ts'
 import { Button } from '../ui/controls.tsx'
@@ -25,8 +26,8 @@ export function Listing<T>({ query, one, isFiltered, onReset, children }: {
           {page.items.length === 0 && page.totalCount > 0 && <PastTheEnd onFirst={onReset} />}
           {/* An old answer without entries belongs to the filters that were just cleared. */}
           {page.totalCount === 0 && (isFiltered || query.isPlaceholderData
-            ? <Empty title={`No ${one} matches`} text="Try another search, or clear the filters."><Button onClick={onReset}>Clear filters</Button></Empty>
-            : <Empty title={`There is no ${one} yet`} />)}
+            ? <Empty icon={SearchX} tone="amber" title={`No ${one} matches`} text="Try another search, or clear the filters."><Button onClick={onReset}>Clear filters</Button></Empty>
+            : <Empty icon={PackageOpen} title={`There is no ${one} yet`} />)}
           {page.items.length > 0 && <Pagination page={page} />}
         </div>
       )}

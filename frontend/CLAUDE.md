@@ -17,7 +17,7 @@ repository; the look and how to check it are in `.claude/agents/frontend-develop
 ## Patterns
 
 - **Reading:** `useQuery(read(api.orders.get, { params: { id } }))`, or `readPage` for a list. `Loaded` shows the waiting and the error. The key is the path of the endpoint with the request, so after
-  a change `useRefresh()(api.orders.list)` loads every page of the list again.
+  a change `useRefresh()(api.orders.list)` loads the pages of the list that are in use again, and marks the others as outdated.
 - **Writing:** `useForm` with the schema from `shared` for a form, `useMutation` with `call` for a button. The server's errors land at their fields. `reword`, `placeError` and
   `liftFields` (`lib/serverErrors.ts`) turn an error code into the text or the place that fits this page.
 - **Sending twice is safe:** `useSentIds` gives the same content the same id, so a second try on the same page does not order or refund again. The ids are gone
@@ -32,8 +32,8 @@ repository; the look and how to check it are in `.claude/agents/frontend-develop
 ## Controls
 
 `ui/` has `Button`, `ButtonLink`, `TextLink`, `IconButton`, `TextField`, `PasswordField`, `TextArea`, `Checkbox`, `QuantityField`, `Select`, `CategoryField`, `Dialog`, `ConfirmDialog`, and for pages
-`PageHeading`, `Section`, `Loaded`, `Empty`, `Pagination`, `Note` and `ErrorNote`. Use them, and extend one before writing another. Colors are tokens in `index.css`, with a value for light and one
-for dark; a page never names a color of its own.
+`PageHeading`, `Section`, `Loaded`, `Empty`, `Pagination`, `Notice`, `Note` and `ErrorNote`. `Badge`, `StatusBadge`, `Disc` and `StockBadge` put a color and an icon next to a word. Use them, and extend one before writing another. Colors are tokens in `index.css`, with a value for light and one
+for dark; a page never names a color of its own, it takes a `Tone`. The color of the header is also in `index.html`, for the bar of a phone's browser.
 
 ## Tests
 

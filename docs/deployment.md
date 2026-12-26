@@ -65,7 +65,7 @@ All settings are environment variables. The server checks them when it starts an
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` or `silent` |
 | `MONGODB_URI` | the database of the Compose file | it must be a replica set, because of the transactions |
 | `STORAGE` | `folder` | where the pictures are kept: `folder`, `s3` or `azure`. See [Pictures](#pictures) |
-| `STORAGE_FOLDER` | `files`, in Docker `/data/files` | for `folder` |
+| `STORAGE_FOLDER` | `files`, in Docker `/data/files` | for `folder`: the path. Without a slash in front, it is inside `backend/` with `npm start` |
 | `S3_BUCKET`, `S3_REGION` | none, needed for `s3` | |
 | `S3_ENDPOINT` | empty: Amazon | the address of another provider with the API of S3 |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | none | the keys for `s3`. On a server at Amazon, a role can take their place |
@@ -94,11 +94,11 @@ write its path in place of the name of the volume in `compose.yaml`:
 ```
 
 The shop runs as user 1000 and needs to write there: `chown 1000:1000 /mnt/webshop`. Mount a network share so that it reports an error when its
-server is gone (for NFS: `soft`), and does not wait for ever. The shop cannot stop waiting for a folder.
+server is gone (for NFS: `soft`). Otherwise the shop waits forever, because it has no time limit for a folder.
 
-**S3**, at Amazon or at another provider:
+**S3**, at Amazon or at another provider. In `.env`:
 
-```bash
+```ini
 STORAGE=s3
 S3_BUCKET=my-shop
 S3_REGION=eu-central-1
@@ -109,11 +109,15 @@ S3_ENDPOINT=https://s3.example.com
 ```
 
 The bucket has to exist and can stay private. The key needs `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` for the files, and
-`s3:ListBucket` for the bucket: without it, Amazon does not say that a file is missing.
+`s3:ListBucket` for the bucket. Without the last one, the shop does not start, because Amazon answers "access denied" for a file that is missing.
+
+With `S3_ENDPOINT`, the name of the bucket is in the path of the address, such as `https://s3.example.com/my-shop/...`, and not in the domain. The
+provider has to support that, and most do. Use `https`, unless the storage is in the same private network as the shop.
 
 **Azure Blob Storage**: create a container without public access, and copy the connection string from "Access keys" of the storage account.
+In `.env`:
 
-```bash
+```ini
 STORAGE=azure
 AZURE_STORAGE_CONTAINER=pictures
 AZURE_STORAGE_CONNECTION_STRING=DefaultEndpointsProtocol=https;AccountName=...
@@ -132,6 +136,21 @@ docker compose up -d --build --wait
 The new server brings the database up to date before it opens. The old one finishes its requests first. With a single server, the shop is
 closed for some seconds in between.
 
+**From a version with the pictures in the database** (before the end of December 2026), the first start copies every picture to the storage, which can
+take minutes. The shop does not answer until then, and Docker calls it unhealthy. So make a [backup](#backup) of the database, and copy the
+pictures before you start the new version:
+
+```bash
+git pull
+docker compose build
+docker compose stop shop
+docker compose run --rm shop node backend/dist/cli.js migrate
+docker compose up -d --wait
+```
+
+The old version has to be stopped, because it cannot show pictures that have moved. The command to migrate also starts the database if it does not run.
+It prints nothing when all went well. When it is interrupted, run it again: it goes on where it was, after five minutes at the latest.
+
 ## Backup
 
 First the database, then the pictures:
@@ -142,7 +161,7 @@ docker compose exec -T shop tar -cz -C /data/files . > "webshop-files-$(date +%F
 ```
 
 In this order, no picture is missing: the shop deletes one a day after its last use at the earliest, so everything that the copy of the database
-shows is still there for the second line. It has to be done within that day.
+shows is still there for the second line. The second line has to finish within a day after the first one started.
 
 `--oplog` makes the copy show one moment, although the shop goes on working: an order and the stock it took are both in it, or neither is. Run
 it every day and keep the files on another machine. To go back, stop the shop, restore and start it again:

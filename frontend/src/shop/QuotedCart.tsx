@@ -1,4 +1,5 @@
 import type { CartItemDTO, QuoteDTO } from '@webshop/shared'
+import { CircleAlert, ShoppingCart } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { hasCode } from '../api/client.ts'
 import { cart, useCart } from '../lib/cart.ts'
@@ -11,11 +12,11 @@ import { useQuote } from './useQuote.ts'
 export function QuotedCart({ children }: { children: (cart: { items: CartItemDTO[]; quote: QuoteDTO; isOld: boolean }) => ReactNode }) {
   const items = useCart()
   const quote = useQuote(items)
-  if (items.length === 0) return <Empty title="Your cart is empty"><ButtonLink to="/" look="primary">Browse products</ButtonLink></Empty>
+  if (items.length === 0) return <Empty icon={ShoppingCart} title="Your cart is empty"><ButtonLink to="/" look="primary">Browse products</ButtonLink></Empty>
   // Asking again would not help, so there has to be a way out.
   if (hasCode(quote.error, 'generic.invalid_input') && !quote.data) {
     return (
-      <Empty title="This cart cannot be used" text="Something in it is damaged. Please start with an empty one.">
+      <Empty icon={CircleAlert} tone="red" title="This cart cannot be used" text="Something in it is damaged. Please start with an empty one.">
         <Button
           onClick={() => {
             cart.clear()

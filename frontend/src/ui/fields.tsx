@@ -2,7 +2,7 @@ import { toOneLine } from '@webshop/shared'
 import { Minus, Plus } from 'lucide-react'
 import { useId, useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import type { FieldProps } from '../lib/useForm.ts'
-import { FIELD } from './styles.ts'
+import { BUTTON_ICON, FIELD } from './styles.ts'
 
 interface FrameProps {
   label: string
@@ -96,7 +96,7 @@ export function QuantityField({ label, value, onChange, max }: { label: string; 
       role="group" aria-label={label}
       className="flex min-h-10 w-32 overflow-hidden rounded-md border border-field bg-surface focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent pointer-coarse:min-h-11"
     >
-      <button type="button" className={button} aria-label="One less" disabled={value <= 1} onClick={() => set(value - 1)}><Minus size={16} aria-hidden /></button>
+      <button type="button" className={button} aria-label="One less" disabled={value <= 1} onClick={() => set(value - 1)}><Minus size={BUTTON_ICON} aria-hidden /></button>
       <input
         aria-label={label} inputMode="numeric" autoComplete="off" value={text ?? value} className="w-full min-w-0 bg-transparent text-center text-sm tabular-nums outline-none"
         onChange={(event) => {
@@ -106,7 +106,7 @@ export function QuantityField({ label, value, onChange, max }: { label: string; 
         }}
         onBlur={() => setText(undefined)}
       />
-      <button type="button" className={button} aria-label="One more" disabled={value >= max} onClick={() => set(value + 1)}><Plus size={16} aria-hidden /></button>
+      <button type="button" className={button} aria-label="One more" disabled={value >= max} onClick={() => set(value + 1)}><Plus size={BUTTON_ICON} aria-hidden /></button>
     </div>
   )
 }

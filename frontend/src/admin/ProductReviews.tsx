@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, type ReviewDTO } from '@webshop/shared'
+import { MessageSquareText } from 'lucide-react'
 import { useState } from 'react'
 import { call, hasCode } from '../api/client.ts'
 import { readPage, useRefresh } from '../api/queries.ts'
@@ -31,7 +32,7 @@ export function ProductReviews({ productId }: { productId: string }) {
     requestAnimationFrame(() => start.current?.focus())
   }
   return (
-    <Section title="Reviews" headingRef={start}>
+    <Section title="Reviews" icon={MessageSquareText} headingRef={start}>
       <Loaded query={reviews}>
         {(result) => (
           <>

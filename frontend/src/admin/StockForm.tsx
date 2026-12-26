@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { adjustStockDTO, api, type AdminProductDTO } from '@webshop/shared'
+import { Boxes } from 'lucide-react'
 import { useState } from 'react'
 import { z } from 'zod'
 import { call, hasCode } from '../api/client.ts'
@@ -43,8 +44,8 @@ export function StockForm({ product }: { product: AdminProductDTO }) {
     setMessage(`${direction === 'add' ? 'Added' : 'Took away'} ${formatNumber(amount)}.`)
   })
   return (
-    <Section title="Stock">
-      <p className="mb-4 text-2xl font-semibold tabular-nums">{formatNumber(product.stock)} <span className="text-sm font-normal text-muted">in stock now</span></p>
+    <Section title="Stock" icon={Boxes}>
+      <p className="mb-4 font-heading text-3xl font-bold">{formatNumber(product.stock)} <span className="font-sans text-sm font-normal text-muted">in stock now</span></p>
       <form noValidate onSubmit={form.submit} className="space-y-4">
         <div className="grid grid-cols-2 gap-3">
           <Select {...form.field('direction')} label="Change" options={[...OPTIONS]} />

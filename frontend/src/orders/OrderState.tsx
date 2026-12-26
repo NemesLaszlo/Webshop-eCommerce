@@ -1,9 +1,10 @@
 import { formatMoney, type OrderDTO } from '@webshop/shared'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { focusMain } from '../lib/focus.ts'
-import { formatDate, formatTime } from '../lib/format.ts'
+import { formatTime } from '../lib/format.ts'
 import { ButtonLink } from '../ui/controls.tsx'
 import { Section } from '../ui/page.tsx'
+import { HEADING } from '../ui/styles.ts'
 import { CANCEL_TEXTS } from './cancelReasons.ts'
 import { CancelOrder } from './CancelOrder.tsx'
 import { PaymentForm } from './PaymentForm.tsx'
@@ -37,7 +38,7 @@ export function OrderState({ order }: { order: OrderDTO }) {
   )
 }
 
-const lead = (text: string) => <p className="text-base font-medium">{text}</p>
+const lead = (text: string) => <p className={HEADING}>{text}</p>
 
 const TOO_SMALL = (
   <>
@@ -72,16 +73,11 @@ function describe(order: OrderDTO): ReactNode {
       return (
         <>
           {lead('Your parcel is on its way.')}
-          {shipment && <p className="[overflow-wrap:anywhere]">Shipped with {shipment.carrier} on {formatDate(shipment.shippedAt)}.{shipment.trackingNumber && ` Tracking number: ${shipment.trackingNumber}`}</p>}
+          {shipment && <p className="[overflow-wrap:anywhere]">Shipped with {shipment.carrier}.{shipment.trackingNumber && ` Tracking number: ${shipment.trackingNumber}`}</p>}
         </>
       )
     case 'delivered':
-      return (
-        <>
-          {lead(order.deliveredAt ? `Delivered on ${formatDate(order.deliveredAt)}.` : 'Delivered.')}
-          <p>You can review the products on their pages.</p>
-        </>
-      )
+      return <>{lead('Your parcel was delivered.')}<p>You can review the products on their pages.</p></>
     case 'cancelled':
       return (
         <>
