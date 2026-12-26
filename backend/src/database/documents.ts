@@ -107,7 +107,7 @@ export interface OrderRefund {
   createdAt: Date
   /** An admin paid it another way than through Stripe, and `stripeRefundId` stays null. Missing in a refund of the version before, which means no. */
   isOutsideStripe?: boolean
-  /** It failed here, but Stripe says that it succeeded. It still does not count as paid back: a person has to look. Missing means no. */
+  /** It failed here, but Stripe says that it succeeded or is still on its way. It still does not count as paid back: a person has to look. Missing means no. */
   isSucceededAtStripe?: boolean
 }
 

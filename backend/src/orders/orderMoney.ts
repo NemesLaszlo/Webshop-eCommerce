@@ -4,7 +4,8 @@ import type { OrderDispute, OrderDocument, OrderRefund } from '../database/docum
 /**
  * Everything that is decided about the money of an order after it was paid: what went back, what the bank took, what is owed, and what can
  * still be paid back. Nothing else adds up or compares these amounts. Refunds and disputes are only written down, then `settleMoney`
- * calculates again from all of them, so it does not matter in which order Stripe reports them.
+ * calculates again from all of them, so it does not matter in which order Stripe reports them. A refund that does not fit is not written down.
+ * When another one fails and makes room for it, `RefundService` reads it from Stripe again.
  */
 
 /** A status that is not here, also one that Stripe adds later, is open: a mark too many is better than one that is missing. */
