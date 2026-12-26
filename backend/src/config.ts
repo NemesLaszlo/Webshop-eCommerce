@@ -38,7 +38,10 @@ const environment = z.object({
   SHOP_TAX_PERCENT: optional(z.coerce.number().min(0).max(100).default(27)),
 })
 
-/** The settings of each storage. Only those of the chosen one are read. */
+/**
+ * The settings of each storage. Only those of the chosen one are read. Those that are needed go through `optional` too: it only turns empty
+ * text into "not set", and then the schema inside says that the setting is missing.
+ */
 const storages = {
   folder: z.object({ STORAGE_FOLDER: optional(z.string().default('files')) }),
   s3: z.object({
@@ -51,11 +54,6 @@ const storages = {
     AZURE_STORAGE_CONTAINER: optional(z.string('It is needed for STORAGE=azure.')),
     AZURE_STORAGE_CONNECTION_STRING: optional(z.string('It is needed for STORAGE=azure.')),
   }),
-}
-
-export interface FolderSettings {
-  kind: 'folder'
-  folder: string
 }
 
 export interface S3Settings {
@@ -71,7 +69,7 @@ export interface AzureSettings {
   connectionString: string
 }
 
-export type StorageSettings = FolderSettings | S3Settings | AzureSettings
+export type StorageSettings = { kind: 'folder'; folder: string } | S3Settings | AzureSettings
 
 export interface Config {
   isProduction: boolean

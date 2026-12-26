@@ -22,7 +22,7 @@ services:
     ports: ["127.0.0.1:8080:8080"]
     depends_on:
       mongo: { condition: service_healthy }
-    # What is running may finish. The server gives up after 8 seconds, and some versions of Docker wait less than that.
+    # What is running may finish. The server gives up after 8 seconds, but without this line Docker 29.10.1 waits for less than 4.
     stop_grace_period: 10s
     read_only: true
     tmpfs: [/tmp]

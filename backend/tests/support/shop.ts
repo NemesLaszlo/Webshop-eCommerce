@@ -115,6 +115,12 @@ export class TestShop {
     await this.close()
   }
 
+  /** The files of the shop, but with something else in place of some steps, for example a failure. */
+  filesWith(changes: Partial<FileStore>): FileStore {
+    const { files } = this
+    return { save: (name, content) => files.save(name, content), read: (name) => files.read(name), delete: (name) => files.delete(name), ...changes }
+  }
+
   visitor(): TestClient {
     return new TestClient(this)
   }

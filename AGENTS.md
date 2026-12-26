@@ -97,7 +97,7 @@ npm run test:e2e                              # needs Docker too, and once: npx 
 
 With `STRIPE_MOCK_URL` or `STRIPE_TEST_SECRET_KEY` set, `npm test` also checks the requests against `stripe-mock` or a test
 account. With `S3_TEST_ENDPOINT` or `AZURE_TEST_CONNECTION_STRING` set, it also runs the tests of the storage against a stand-in: see
-`storage.test.ts`, and `ci.yml` for the images. A part of the tests runs with `npx vitest run --project backend orders` or `npx playwright test account --project chromium`.
+`storage.test.ts`, and `ci.yml` for the Docker images of the stand-ins. A part of the tests runs with `npx vitest run --project backend orders` or `npx playwright test account --project chromium`.
 
 | Changed | Also run or update |
 |---|---|

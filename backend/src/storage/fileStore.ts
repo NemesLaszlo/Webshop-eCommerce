@@ -50,10 +50,15 @@ async function tryOut(store: FileStore): Promise<void> {
   // Several servers can start at the same moment, so each one has a file of its own.
   const name = `check-${randomUUID()}`
   const content = Buffer.from(name)
-  await store.save(name, content)
-  const stored = await store.read(name)
+  try {
+    await store.save(name, content)
+    if (!(await store.read(name))?.equals(content)) throw new Error('what was read is not what was written')
+  } catch (error) {
+    // Every start would leave one more file behind. When this fails too, the first error is the one to report.
+    await store.delete(name).catch(() => {})
+    throw error
+  }
   await store.delete(name)
-  if (!stored?.equals(content)) throw new Error('what was read is not what was written')
   // Amazon only says that a file is not there to those who may list the bucket. All others get an error that would fill the log.
   if (await store.read(name)) throw new Error('a deleted file is still there')
 }

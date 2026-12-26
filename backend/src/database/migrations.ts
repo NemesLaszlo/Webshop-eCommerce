@@ -102,5 +102,9 @@ export async function migrate(database: Database, files: FileStore, log: Logger)
       await database.migrations.insertOne({ _id: migration.name, appliedAt: new Date() })
     }
   }
-  while (!(await withLease(database, 'migrations', work))) await new Promise((resolve) => setTimeout(resolve, 500))
+  for (let isWaiting = false; !(await withLease(database, 'migrations', work)); isWaiting = true) {
+    // A warning, because the commands of `cli.ts` show nothing below it.
+    if (!isWaiting) log.warn('Another server is migrating the database. If it was stopped in the middle, this one goes on after five minutes at the latest')
+    await new Promise((resolve) => setTimeout(resolve, 500))
+  }
 }

@@ -12,13 +12,14 @@ import { AzureStore } from '../src/storage/azureStore.ts'
 import { openFileStore, type FileStore } from '../src/storage/fileStore.ts'
 import { FolderStore } from '../src/storage/folderStore.ts'
 import { S3Store } from '../src/storage/s3Store.ts'
+import { StorageError } from '../src/storage/storageError.ts'
 
 /**
  * The folder is always tested. The two services are tested when these say where a stand-in for them runs (CI does that):
  *  - S3_TEST_ENDPOINT, such as http://127.0.0.1:9090 for `adobe/s3mock`
  *  - AZURE_TEST_CONNECTION_STRING, such as "UseDevelopmentStorage=true" for Azurite on its usual port
  */
-const { S3_TEST_ENDPOINT: s3Endpoint, AZURE_TEST_CONNECTION_STRING: azureConnection } = process.env
+const { S3_TEST_ENDPOINT: s3Endpoint = '', AZURE_TEST_CONNECTION_STRING: azureConnection = '' } = process.env
 
 let folder = ''
 beforeAll(async () => {
@@ -45,20 +46,14 @@ async function createContainer(connectionString: string): Promise<StorageSetting
   return { kind: 'azure', container, connectionString }
 }
 
-/** Each one with an empty place for files, or null when it cannot be tested here. */
-const stores: { name: string; prepare: (() => Promise<StorageSettings>) | null }[] = [
-  { name: 'a folder', prepare: async () => ({ kind: 'folder', folder: join(folder, 'new/folder') }) },
-  { name: 'S3', prepare: s3Endpoint ? () => createBucket(s3Endpoint) : null },
-  { name: 'Azure Blob Storage', prepare: azureConnection ? () => createContainer(azureConnection) : null },
-]
-
-describe.each(stores)('$name', ({ prepare }) => {
+/** What every store has to do. `prepare` makes an empty place for files. */
+const testStore = (prepare: () => Promise<StorageSettings>) => () => {
   let files: FileStore
   beforeAll(async () => {
-    if (prepare) files = await openFileStore(await prepare())
+    files = await openFileStore(await prepare())
   })
 
-  it.skipIf(!prepare)('returns what was saved, byte for byte', async () => {
+  it('returns what was saved, byte for byte', async () => {
     const content = Buffer.from(Array.from({ length: 300_000 }, (_, index) => (index * 7) % 256))
     await files.save('images/one-small.webp', content)
     await files.save('images/one-large.webp', Buffer.from('large'))
@@ -66,19 +61,23 @@ describe.each(stores)('$name', ({ prepare }) => {
     expect(String(await files.read('images/one-large.webp'))).toBe('large')
   })
 
-  it.skipIf(!prepare)('takes the same file again, as a migration does that was interrupted', async () => {
+  it('takes the same file again, as a migration does that was interrupted', async () => {
     for (const content of ['first', 'second']) await files.save('images/again.webp', Buffer.from(content))
     expect(String(await files.read('images/again.webp'))).toBe('second')
   })
 
-  it.skipIf(!prepare)('says null for a file that is not there, and deletes it without an error', async () => {
+  it('says null for a file that is not there, and deletes it without an error', async () => {
     expect(await files.read('images/missing.webp')).toBeNull()
     await files.delete('images/missing.webp')
     await files.save('images/short.webp', Buffer.from('short'))
     await files.delete('images/short.webp')
     expect(await files.read('images/short.webp')).toBeNull()
   })
-})
+}
+
+describe('a folder as a store', testStore(async () => ({ kind: 'folder', folder: join(folder, 'new/folder') })))
+describe.skipIf(!s3Endpoint)('S3', testStore(() => createBucket(s3Endpoint)))
+describe.skipIf(!azureConnection)('Azure Blob Storage', testStore(() => createContainer(azureConnection)))
 
 describe('a folder', () => {
   it.each(['../outside', 'images/../../outside', '..\\outside', '/etc/passwd', 'C:\\outside', 'C:outside', 'images/file:stream', '.env', 'images//file', ''])(
@@ -150,7 +149,7 @@ describe('a storage that does not work', () => {
     for (const request of [() => files.read('a'), () => files.save('a', Buffer.from('a')), () => files.delete('a')]) {
       await expect(request()).rejects.toThrow(/took too long/)
     }
-    // The server gives up after eight seconds when it stops, and requests must be over by then.
+    // The server gives up after eight seconds when it stops, and one request must be over by then.
     for (const [milliseconds] of timeout.mock.calls) expect(milliseconds).toBeLessThan(8_000)
   })
 
@@ -178,6 +177,22 @@ describe('a storage that does not work', () => {
     // With all that a log would write.
     const details = inspect(error, { showHidden: true, depth: null })
     for (const secret of ['test-key', 'Signature', 'SharedKey', SECRET]) expect(details).not.toContain(secret)
+  })
+
+  it.each<[string, (endpoint: string) => StorageSettings]>([['S3', s3], ['Azure', azure]])('leaves no file behind in %s when it cannot be read', async (_, settings) => {
+    const requests: string[] = []
+    const url = await listen((req, res) => {
+      requests.push(`${req.method} ${req.url?.replace(/\?.*/, '')}`)
+      res.writeHead({ PUT: 201, DELETE: 202 }[req.method ?? ''] ?? 403).end()
+    })
+    await expect(openFileStore(settings(url))).rejects.toThrow(/could not read a file: .*403/)
+    const [saved = '', , deleted] = requests
+    expect([requests.length, deleted]).toEqual([3, saved.replace('PUT', 'DELETE')])
+  })
+
+  it('is named when its package is missing', () => {
+    const error = Object.assign(new Error("Cannot find package '@aws-sdk/client-s3'"), { code: 'ERR_MODULE_NOT_FOUND' })
+    expect(new StorageError('It does not work', error).message).toBe("It does not work: Cannot find package '@aws-sdk/client-s3'")
   })
 
   it.each<[string, StorageSettings, RegExp]>([

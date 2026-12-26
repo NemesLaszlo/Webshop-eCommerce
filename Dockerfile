@@ -30,8 +30,10 @@ COPY backend/package.json backend/
 COPY backend/seed/images backend/seed/images
 COPY --from=build /shop/backend/dist backend/dist
 COPY --from=build /shop/frontend/dist frontend/dist
-# The only place where the shop writes. A new volume at this place gets the same owner.
+# The only place where the shop writes. A new volume at this place gets the same owner. Without a volume in the command that starts the
+# container, Docker makes one, so the pictures are never in the container itself.
 RUN install -d -o node -g node /data/files
+VOLUME /data/files
 # A user without rights, who cannot change the files of the program either.
 USER node
 EXPOSE 8080

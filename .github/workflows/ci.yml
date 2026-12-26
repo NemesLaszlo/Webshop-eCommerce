@@ -105,5 +105,14 @@ jobs:
         run: |
           curl --fail --silent --show-error http://localhost:8080/ | grep --quiet '<div id="root">'
           curl --fail --silent --show-error http://localhost:8080/api/products | grep --quiet '"totalCount":13'
+      # Their packages are only loaded when they are chosen. With one missing in the image, the shop would not get as far as a connection.
+      - name: The image has what S3 and Azure need
+        env:
+          S3: STORAGE=s3 S3_BUCKET=x S3_REGION=x S3_ENDPOINT=http://127.0.0.1:1 AWS_ACCESS_KEY_ID=x AWS_SECRET_ACCESS_KEY=x
+          AZURE: STORAGE=azure AZURE_STORAGE_CONTAINER=x AZURE_STORAGE_CONNECTION_STRING=DefaultEndpointsProtocol=http;AccountName=x;AccountKey=eA==;BlobEndpoint=http://127.0.0.1:1/x
+        run: |
+          for settings in "$S3" "$AZURE"; do
+            docker compose run --rm --no-deps -T shop env $settings node backend/dist/main.js 2>&1 | tee /dev/stderr | grep --quiet ECONNREFUSED
+          done
       - if: failure()
         run: docker compose logs
