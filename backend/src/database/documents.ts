@@ -6,12 +6,12 @@ import type { ObjectId } from 'mongodb'
 export interface UserDocument {
   _id: ObjectId
   name: string
-  /** In small letters. */
+  /** In small letters. Its owner opened a link that was sent there. Accounts of the demo and those from before the links count as confirmed. */
   email: string
   passwordHash: string
   role: UserRole
   isBlocked: boolean
-  /** Grows with every order, review and sign-in of this person. See `UserService.lock`. */
+  /** Grows with every order, review, sign-in and change of the profile of this person. See `UserService.lock`. */
   lockCount: number
   createdAt: Date
 }
@@ -27,6 +27,18 @@ export interface PasswordResetDocument {
   /** The SHA-256 of the token in the link. */
   _id: string
   userId: ObjectId
+  expiresAt: Date
+}
+
+/** A link that proves who reads the emails of an address. See `EmailLinkService`. */
+export interface EmailLinkDocument {
+  /** The SHA-256 of the token in the link. */
+  _id: string
+  /** The address that the link was sent to, in small letters. */
+  email: string
+  /** The account that wants to have the address. Null for a new customer. */
+  userId: ObjectId | null
+  /** MongoDB deletes it up to some minutes later, so every query has to look at the time too. */
   expiresAt: Date
 }
 

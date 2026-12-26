@@ -8,9 +8,10 @@ export interface MailContent {
 }
 
 /**
- * Plain text on purpose: it is readable everywhere, and names of customers and products cannot break out of it. Anybody can make an
- * account with the address of somebody else and choose a name such as "You won, see example.com". So a name is only in emails about an
- * order that was paid.
+ * Plain text on purpose: it is readable everywhere, and names of customers and products cannot break out of it. No email that a
+ * stranger can trigger holds a text of theirs. Links for new customers go to any address that somebody types in. An account from before
+ * addresses were confirmed can have the address of somebody else, and a name such as "You won, see example.com". So a name is only in
+ * emails about an order that was paid.
  */
 export class MailTemplates {
   private readonly config: Config
@@ -57,11 +58,55 @@ export class MailTemplates {
   }
 
   passwordReset(token: string): MailContent {
-    // Behind the #, the token is not sent to any server and does not get into a log.
     return this.build('Set a new password', null, [
       'Open this link within one hour to set a new password:',
-      new URL(`/reset-password#${token}`, this.config.publicUrl).href,
+      this.tokenLink('/reset-password', token),
       'If you did not ask for it, you can ignore this email. Your password stays as it is.',
+    ])
+  }
+
+  confirmRegistration(token: string): MailContent {
+    return this.build('Confirm your email address', null, [
+      'Open this link within 24 hours to finish your account:',
+      this.tokenLink('/register/confirm', token),
+      'If you did not ask for it, you can ignore this email. There is no account without the link.',
+    ])
+  }
+
+  /** To an address that has an account, when somebody wants to register with it or to change another account to it. */
+  alreadyRegistered(): MailContent {
+    return this.build('You already have an account', null, [
+      'Somebody asked to use this email address for an account. It already has one, so nothing has changed. If it was you, sign in:',
+      new URL('/login', this.config.publicUrl).href,
+      'If you forgot your password, set a new one:',
+      new URL('/forgot-password', this.config.publicUrl).href,
+      'If it was not you, you can ignore this email.',
+    ])
+  }
+
+  /** To the new address. */
+  confirmNewEmail(token: string): MailContent {
+    return this.build('Confirm your new email address', null, [
+      'Open this link within 24 hours to use this email address for your account. You need the password of the account:',
+      this.tokenLink('/confirm-email', token),
+      'If you did not ask for it, you can ignore this email. Nothing changes without the link.',
+    ])
+  }
+
+  /** To the old address. The same words when the new one is taken, or whoever asked could read here who has an account. */
+  emailChangeRequested(newEmail: string): MailContent {
+    return this.build('A new email address for your account', null, [
+      `Somebody who knows your password asked to change the email address of your account to ${newEmail}. It only changes after it is confirmed there.`,
+      'If this was not you, set a new password right away. Then the address stays as it is:',
+      new URL('/forgot-password', this.config.publicUrl).href,
+    ])
+  }
+
+  /** To the old address. No advice to set a new password: the link for that would go to the new one. */
+  emailChanged(newEmail: string): MailContent {
+    return this.build('Your email address was changed', null, [
+      `The email address of your account is now ${newEmail}. You cannot sign in with this one any more.`,
+      'If this was not you, please contact the shop.',
     ])
   }
 
@@ -70,6 +115,11 @@ export class MailTemplates {
       `${what} If this was not you, set a new password right away:`,
       new URL('/forgot-password', this.config.publicUrl).href,
     ])
+  }
+
+  /** Behind the #, the token is not sent to any server and does not get into a log. */
+  private tokenLink(path: string, token: string): string {
+    return new URL(`${path}#${token}`, this.config.publicUrl).href
   }
 
   private orderLink(order: OrderDocument): string {

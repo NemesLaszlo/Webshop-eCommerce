@@ -1,7 +1,7 @@
 import { MongoClient, MongoServerError, type ClientSession, type Collection, type Db } from 'mongodb'
 import type {
-  CounterDocument, ImageDocument, JobLeaseDocument, LimitDocument, MailDocument, MigrationDocument, OrderDocument, PasswordResetDocument, ProductDocument,
-  ReviewDocument, SessionDocument, UserDocument,
+  CounterDocument, EmailLinkDocument, ImageDocument, JobLeaseDocument, LimitDocument, MailDocument, MigrationDocument, OrderDocument, PasswordResetDocument,
+  ProductDocument, ReviewDocument, SessionDocument, UserDocument,
 } from './documents.ts'
 
 /** The collections with their types, and transactions. */
@@ -10,6 +10,7 @@ export class Database {
   readonly users: Collection<UserDocument>
   readonly sessions: Collection<SessionDocument>
   readonly passwordResets: Collection<PasswordResetDocument>
+  readonly emailLinks: Collection<EmailLinkDocument>
   readonly products: Collection<ProductDocument>
   readonly images: Collection<ImageDocument>
   readonly reviews: Collection<ReviewDocument>
@@ -27,6 +28,7 @@ export class Database {
     this.users = this.db.collection('users')
     this.sessions = this.db.collection('sessions')
     this.passwordResets = this.db.collection('passwordResets')
+    this.emailLinks = this.db.collection('emailLinks')
     this.products = this.db.collection('products')
     this.images = this.db.collection('images')
     this.reviews = this.db.collection('reviews')

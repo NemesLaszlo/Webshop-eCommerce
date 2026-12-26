@@ -34,7 +34,7 @@ try {
   }
   if (command === 'admin' && argument) {
     const { matchedCount } = await database.users.updateOne({ email: argument.trim().toLowerCase() }, { $set: { role: 'admin' } })
-    if (matchedCount === 0) throw new Error('There is no account with this address. Register in the shop first.')
+    if (matchedCount === 0) throw new Error('There is no account with this address. Register in the shop first, and open the link in the email.')
     console.log('Done. The account is an admin now.')
   }
 } catch (error) {

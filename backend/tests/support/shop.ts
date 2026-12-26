@@ -125,12 +125,24 @@ export class TestShop {
     return new TestClient(this)
   }
 
+  /** The token of the link in the newest email to somebody. */
+  async tokenTo(email: string): Promise<string> {
+    const mail = await this.database.mails.findOne({ to: email, text: /#/ }, { sort: { _id: -1 } })
+    const token = /#(\S+)/.exec(mail?.text ?? '')?.[1]
+    if (!token) throw new Error(`There is no link for ${email}`)
+    return token
+  }
+
+  /** A new account that is signed in, made with the link from the email like any other. */
   async customer(name = 'Anna Kiss'): Promise<TestClient & { email: string; id: string }> {
     // All of them come from one address, which the limits would stop.
     await this.database.limits.deleteMany({})
     const client = this.visitor()
     const email = `person${++this.people}@example.com`
-    const { data } = await client.call(api.account.register, { body: { name, email, password: PASSWORD } })
+    await client.call(api.account.register, { body: { email } })
+    const { data } = await client.call(api.account.confirmRegistration, { body: { token: await this.tokenTo(email), name, password: PASSWORD } })
+    // So that a test finds only the emails that it is about.
+    await this.database.mails.deleteMany({ to: email })
     return Object.assign(client, { email, id: data.id })
   }
 

@@ -1,4 +1,5 @@
 import { AccountService } from './accounts/account.service.ts'
+import { EmailLinkService } from './accounts/emailLink.service.ts'
 import { SessionService } from './accounts/session.service.ts'
 import { UserService } from './accounts/user.service.ts'
 import { CatalogService } from './catalog/catalog.service.ts'
@@ -49,14 +50,17 @@ export function createServices({ database, files, config, log }: Parts) {
   const oldOrders = new OldOrderService({ database, config, store, log })
   const overview = new OverviewService(database)
 
-  const accounts = new AccountService({ database, sessions, users, payments, mails, templates, limiter })
+  const emailLinks = new EmailLinkService({ database, mails, templates, limiter })
+  const accounts = new AccountService({ database, sessions, users, emailLinks, payments, mails, templates, limiter })
 
   const images = new ImageService(database, files)
   const products = new ProductService(database, images)
   const catalog = new CatalogService(database)
   const reviews = new ReviewService(database, users)
 
-  return { accounts, adminPayments, catalog, gateway, images, mails, oldOrders, orders, overview, payments, products, refunds, reviews, sessions, store, users }
+  return {
+    accounts, adminPayments, catalog, emailLinks, gateway, images, mails, oldOrders, orders, overview, payments, products, refunds, reviews, sessions, store, users,
+  }
 }
 
 /** What happens without a request. Every job can run twice or stop in the middle without harm. */

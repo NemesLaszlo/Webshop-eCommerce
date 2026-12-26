@@ -16,7 +16,9 @@ export const ERROR_STATUS = {
   'account.invalid_credentials': 401,
   'account.wrong_password': 400,
   'account.blocked': 403,
+  /** Not sent any more, because it told strangers who has an account. */
   'account.email_taken': 409,
+  'account.email_link_invalid': 400,
   'account.reset_link_invalid': 400,
   'account.last_admin': 409,
 

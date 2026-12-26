@@ -30,7 +30,7 @@ export const Errors = {
   invalidCredentials: () => new AppError('account.invalid_credentials', 'The email address or the password is wrong.'),
   wrongPassword: () => new AppError('account.wrong_password', 'The password is wrong.'),
   accountBlocked: () => new AppError('account.blocked', 'This account is blocked.'),
-  emailTaken: () => new AppError('account.email_taken', 'There is already an account with this email address.'),
+  emailLinkInvalid: () => new AppError('account.email_link_invalid', 'This link does not work any more. Please ask for a new one.'),
   resetLinkInvalid: () => new AppError('account.reset_link_invalid', 'This link was used already or is too old. Please ask for a new one.'),
   lastAdmin: () => new AppError('account.last_admin', 'The shop needs at least one admin who can sign in.'),
 
