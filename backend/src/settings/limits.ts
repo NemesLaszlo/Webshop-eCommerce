@@ -58,8 +58,8 @@ export const limitSettings = z.object({
   /** One address, or one customer who is signed in: slows down finding the order of somebody whose email address is known. */
   LIMIT_WITHDRAWAL: rule('10/15m', TRIES),
   /**
-   * One email address in the form without a sign-in, and all addresses: the same with many networks. More than one network has, so one alone cannot
-   * use it up. A short time, because a stranger can keep the customer from the form. With an account, they can still withdraw there.
+   * One mailbox in the form without a sign-in, and all addresses: the same with many networks. More than LIMIT_WITHDRAWAL, so one network alone
+   * cannot use it up. A short time, because a stranger can keep the customer from the form. With an account, they can still withdraw there.
    */
   LIMIT_WITHDRAWAL_MAILBOX: rule('20/15m', TRIES),
   /** One customer. */
