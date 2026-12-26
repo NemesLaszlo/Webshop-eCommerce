@@ -1,13 +1,16 @@
 # Webshop
 
-A web shop on the MERN stack (MongoDB, Express, React and Node.js), written in TypeScript from end to end: catalog, cart, payments with Stripe
-inside the shop, orders, refunds and an admin area. Made for one seller.
+A web shop for one seller on the MERN stack (MongoDB, Express, React and Node.js), written in TypeScript from end to end. Customers browse, order and
+pay with Stripe without leaving the shop. Admins ship, refund, and look after products, stock and accounts.
 
 - **Payments that stay correct.** Only Stripe decides whether an order is paid. Lost, late and repeated messages, a closed browser and a
   stopped server are all handled, and [tested](docs/payments.md#how-it-is-tested).
 - **Stock that stays correct.** An order takes its goods at once, holds them for 30 minutes (a setting) and gives them back when nobody pays.
-- **Also in it.** Accounts, reviews, emails, partial refunds, withdrawals, parcel numbers, disputes, low stock.
+- **Refunds and disputes.** Refunds of a part or of all. Money that a bank takes back is counted, and the shop asks Stripe for messages that got lost.
 - **Your own terms.** Admins write the pages for contact, terms, returns and privacy in the shop, and an order keeps the version of the terms it was placed under.
+  Customers can withdraw from an order, also without signing in.
+- **It says what is wrong.** An email when money needs a person, and commands that try out the settings of Stripe and of the mail server.
+- **Also in it.** Accounts with a confirmed email address, reviews, parcel numbers, low stock, a cache for the catalog, light and dark.
 - **Few parts.** One container, MongoDB, a Stripe account and a mail server. No queue. Pictures are in a folder, in S3 or in Azure Blob
   Storage. Several servers can share the work, and Redis can hold their cache.
 
@@ -51,9 +54,9 @@ CVC. The emails of the shop arrive at <http://localhost:8026>.
 |---|---|
 | [Using the shop](docs/guide.md) | what customers and admins can do, with pictures |
 | [Architecture](docs/architecture.md) | how the parts work together, where to change what, decisions and limits |
-| [Payments](docs/payments.md) | the way of a payment, what happens when something fails, setting up Stripe |
-| [Running the shop](docs/deployment.md) | a server of your own, all settings, where pictures are kept, updates, backup |
-| [Changelog](CHANGELOG.md) | what is new |
+| [Payments](docs/payments.md) | the way of a payment, what happens when something fails, disputes, withdrawals, setting up Stripe |
+| [Running the shop](docs/deployment.md) | a server of your own, all settings, pictures, cache, updates, backup |
+| [Changelog](CHANGELOG.md) | what changed, and what to do in an update |
 
 The server describes its API at `/api/openapi.json`.
 
@@ -65,7 +68,7 @@ You need [Node.js](https://nodejs.org/) 26.15 or newer and Docker.
 npm ci
 cp .env.example .env                              # put in the test keys from Stripe
 docker compose -f compose.dev.yaml up -d --wait   # MongoDB, and a mailbox at http://localhost:8025
-npm run cli seed                                  # demo products and accounts
+npm run cli -- seed                               # demo products and accounts
 npm run dev                                       # http://localhost:5173
 ```
 

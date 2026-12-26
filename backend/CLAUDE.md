@@ -11,10 +11,10 @@ check and the session, the upload of pictures (raw body, admins only), the JSON 
 
 | Folder | Owns |
 |---|---|
-| `accounts/` | registration, sessions, passwords, reset links, users for admins |
-| `catalog/` | products, stock, search, pictures, reviews |
-| `orders/` | orders, payments, refunds, disputes, the webhook, the overview |
-| `mail/` | the texts and the sending |
+| `accounts/` | registration, sessions, passwords, the links in emails, users for admins |
+| `catalog/` | products, stock, search, pictures, reviews, and what of them is cached |
+| `orders/` | orders, payments, refunds, disputes, withdrawals, the webhook and the search for events it did not bring, `check-stripe`, old orders, the overview |
+| `mail/` | the texts, the sending, and the alerts to whoever looks after the shop |
 | `jobs/` | the schedule. What runs is listed in `createJobs` (`services.ts`) |
 | `database/` | documents, transactions, leases, migrations, search helpers |
 | `storage/` | files, in a folder, S3 or Azure Blob Storage. Nothing else knows which one it is |
@@ -48,7 +48,7 @@ check and the session, the upload of pictures (raw body, admins only), the JSON 
 - `documents.ts` describes what is stored. A field that can be empty is null, not missing.
 - A collection, an index or a new field for old documents is a new migration at the end of the list in `migrations.ts`. It can run twice, and works while the version
   before still runs. `indexes.test.ts` checks that the important queries use an index.
-- The database refuses a negative stock and a refund above the total, whatever the code does. Keep those rules.
+- The database refuses a negative stock, and refunds and lost disputes that are together above the total, whatever the code does. Keep those rules.
 
 ## Tests
 

@@ -1,6 +1,6 @@
 # Running the shop
 
-![A proxy with HTTPS in front of the shop, MongoDB, a volume with the files and, if you want it, Redis behind it, Stripe and a mail server outside](diagrams/deployment.png)
+![A proxy with HTTPS in front of the shop. Behind the shop MongoDB and a volume with the files, which both go into the backup, and if you want them Redis and a test mailbox. Outside Stripe, a mail server, and S3 or Azure in place of the volume](diagrams/deployment.png)
 
 ## On one server
 
@@ -57,10 +57,14 @@ docker compose exec shop node backend/dist/cli.js admin you@example.com
 If the email does not arrive, look into the spam folder, and then into the [log](#watching-it): it says why the mail server refused an email, and the shop
 tries again. The link works for 24 hours, or as long as `EMAIL_LINK_LIFETIME` says.
 
+Then run [`check-stripe`](payments.md#checking-the-setup). It says whether the keys, the webhook and the account at Stripe are right.
+
 After a change in `.env`, run `docker compose up -d --wait`. `docker compose restart` keeps the old values.
 
+The commands are `migrate`, `seed`, `admin`, `test-email` and `check-stripe`. Without one, `cli.js` says what each does. From the source, it is `npm run cli -- <command>`.
+
 To see it with demo products first, follow [Try it](../README.md#try-it) on your computer. The password of the demo accounts is public, so never
-put that database online: `docker compose down --volumes` deletes it, with the pictures. As a safety net, `seed` refuses to run for a shop with
+put that database online: `docker compose --profile mailbox down --volumes` deletes it, with the pictures. As a safety net, `seed` refuses to run for a shop with
 a real address, and a shop that starts with one blocks the demo accounts and all admins that still have this password. It also hides the demo texts of the
 [pages that admins write](guide.md#pages).
 
@@ -75,24 +79,15 @@ what to write instead. The groups here are in the same order as in `.env.example
 |---|---|---|
 | `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` | none, needed | see [Payments](payments.md#setting-up-stripe) |
 
+`STRIPE_API_URL` is only for tests. It sends the requests to a stand-in for Stripe, and a shop that is online refuses it.
+
 ### Email
 
 The shop sends links to register and to set a new password, and news about orders. It hands them to the mail server of your email provider. Look there for
-"SMTP". Most of them give you a server, a user and a password, and these lines are all you need:
+"SMTP". Most of them give you a server, a user and a password. With these and `MAIL_FROM`, as in the [example](#on-one-server), you need nothing else.
 
-```ini
-SMTP_HOST=smtp.example.com
-SMTP_USER=shop@example.com
-SMTP_PASSWORD='the password'
-MAIL_FROM=My shop <shop@example.com>
-```
-
-Then send yourself an email. The command says in one sentence what is wrong, for example that the server refuses the password:
-
-```bash
-docker compose up -d --wait
-docker compose exec shop node backend/dist/cli.js test-email you@example.com
-```
+After a change, run `docker compose up -d --wait` and then `test-email`, as [above](#on-one-server). It says in one sentence what is wrong, for example that the
+server refuses the password.
 
 | Name | Default | What |
 |---|---|---|
@@ -109,6 +104,7 @@ docker compose exec shop node backend/dist/cli.js test-email you@example.com
   about it: `NODE_EXTRA_CA_CERTS=/path/to/authority.pem`. In Docker, the file has to be in the container, so mount it as a volume.
 - `localhost`, `127.0.0.1`, `::1` and `mailbox` count as a test mailbox. For a real mail server on the same computer, set `SMTP_PORT` and `SMTP_SECURITY` too.
   A shop that looks real, with a public address, live keys or `SMTP_USER`, writes a warning to its log when it starts with one of these names.
+- While developing, any test mailbox works, for example [smtp4dev](https://github.com/rnwood/smtp4dev): `SMTP_HOST=localhost`, and its port in `SMTP_PORT`.
 - When the mail server does not answer, or refuses an email, the shop tries again after 1, 2, 4 minutes and so on. After ten tries, about eight and a
   half hours, it gives the email up, and nothing sends it later. See [Watching it](#watching-it).
 
@@ -116,20 +112,23 @@ docker compose exec shop node backend/dist/cli.js test-email you@example.com
 
 | Name | Default | What |
 |---|---|---|
-| `PUBLIC_URL` | `http://localhost:5173`, in Compose `http://localhost:8080` | the address that customers open, without a path. It must be `https` in production |
-| `PORT` | `5000`, in Docker `8080` | |
-| `TRUST_PROXY` | `0` | how many proxies stand in front |
+| `PUBLIC_URL` | `http://localhost:5173`, in Compose `http://localhost:8080` | the address that customers open, without a path. In production it must be `https`, except for `localhost` |
+| `PORT` | `5000`, in Docker `8080` | where the server listens |
+| `TRUST_PROXY` | `0` | how many proxies stand in front, from 0 to 10 |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` or `silent` |
 | `MONGODB_URI` | the database of the Compose file | it must be a replica set, because of the transactions |
+
+The image sets `NODE_ENV=production`. To run a real shop without Docker, set it yourself: only then does the shop insist on `https`, block the demo accounts and
+hide the demo texts.
 
 ### Shop
 
 | Name | Default | What |
 |---|---|---|
-| `SHOP_NAME` | `Webshop` | |
-| `SHOP_CURRENCY` | `eur` | set it once. Prices are numbers without a currency, so a change would turn 10 EUR into 10 USD |
+| `SHOP_NAME` | `Webshop` | on the pages, in the emails and on the payments at Stripe, with at most 60 characters |
+| `SHOP_CURRENCY` | `eur` | one of those that `.env.example` lists. Set it once. Prices are numbers without a currency, so a change would turn 10 EUR into 10 USD |
 | `SHOP_COUNTRIES` | eleven countries of the EU | where the shop ships to, as two-letter codes |
-| `SHOP_SHIPPING_FEE` | `9.90` | |
+| `SHOP_SHIPPING_FEE` | `9.90` | the same for every order and country, with the tax in it |
 | `SHOP_FREE_SHIPPING_FROM` | empty: never | the value of the goods from which shipping is free |
 | `SHOP_TAX_PERCENT` | `27` | the tax that all prices include |
 | `SHOP_RESERVATION_MINUTES` | `30` | how long an order holds its goods while it waits for the payment, from 5 to 120 minutes. With more, one customer who never pays could keep goods out of the shop without end |
@@ -145,10 +144,10 @@ Orders keep the fee, the tax and the end of their reservation they were made wit
 |---|---|---|
 | `STORAGE` | `folder` | where the pictures are kept: `folder`, `s3` or `azure`. See [Pictures](#pictures) |
 | `STORAGE_FOLDER` | `files`, in Docker `/data/files` | for `folder`: the path. Without a slash in front, it is inside `backend/` with `npm start` |
-| `S3_BUCKET`, `S3_REGION` | none, needed for `s3` | |
+| `S3_BUCKET`, `S3_REGION` | none, needed for `s3` | the name of the bucket, and where it is |
 | `S3_ENDPOINT` | empty: Amazon | the address of another provider with the API of S3 |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | none | the keys for `s3`. On a server at Amazon, a role can take their place |
-| `AZURE_STORAGE_CONTAINER`, `AZURE_STORAGE_CONNECTION_STRING` | none, needed for `azure` | |
+| `AZURE_STORAGE_CONTAINER`, `AZURE_STORAGE_CONNECTION_STRING` | none, needed for `azure` | the name of the container, and the "Connection string" of the storage account |
 
 ### Pictures of products
 
@@ -328,7 +327,6 @@ range of prices, and each one is an entry until its time is over.
 - When an admin changes a product while Redis is away, hangs or is full, the server that made the change does not read from the cache until it could clear it, and does that as
   soon as Redis is back. Until then, other servers can show the old product, for `CACHE_CATALOG_LIFETIME` at the longest. The same goes for all servers when that one stops
   before it could clear. The log says "The cache could not be cleared".
-- During the update from a version without a cache, a change through a server that still runs the old one shows after `CACHE_CATALOG_LIFETIME` at the latest.
 - Leave `readPreference` out of `MONGODB_URI`. With one that reads from secondaries, the server can load an old product right after a change, and keep it for that time.
 - Shops with different addresses can share one Redis. The host in `PUBLIC_URL` keeps them apart. A copy for tests with the same address needs a `REDIS_PREFIX` of its own. Two shops
   with the same one would show each other's products. All servers of one shop need the same one.
@@ -345,19 +343,19 @@ The new server brings the database up to date before it opens. The old one finis
 closed for some seconds in between.
 
 **From a version with `SMTP_URL`** (before the end of December 2026), change `.env` first. The shop does not start while `SMTP_URL` is there, because
-otherwise all emails would go to the test mailbox without a word. Its parts have lines of their own now:
+otherwise all emails would go to the test mailbox without a word. Write its parts into lines of their own:
 
-| Before | Now |
+| The old line | In its place |
 |---|---|
 | `SMTP_URL=smtps://user:p%40ss@mail.example.com` | `SMTP_HOST=mail.example.com`, `SMTP_PORT=465`, `SMTP_USER=user`, `SMTP_PASSWORD='p@ss'` |
 | `SMTP_URL=smtp://user:p%40ss@mail.example.com:587` | `SMTP_HOST=mail.example.com`, `SMTP_USER=user`, `SMTP_PASSWORD='p@ss'` |
 
-- In the address, special characters of the password were encoded, such as `%40` for `@`. Now write the password as it is.
-- `smtp://` also sent without encryption when the server offered none. The shop refuses that now. For a server in your own network that has none, set
+- In the address, special characters of the password were encoded, such as `%40` for `@`. Write the password as it is.
+- `smtp://` also sent without encryption when the server offered none, and the shop refuses that. For a server in your own network that has none, set
   `SMTP_SECURITY=none`; then it takes no password.
-- `MAIL_FROM` is checked at the start now, too.
+- The start also checks `MAIL_FROM`.
 
-After the update, try it out with [`test-email`](#email).
+After the update, try it out with [`test-email`](#on-one-server).
 
 **From a version with the pictures in the database** (before the end of December 2026), the first start copies every picture to the storage, which can
 take minutes. The shop does not answer until then, and Docker calls it unhealthy. So make a [backup](#backup) of the database, and copy the
@@ -409,18 +407,18 @@ versions of the files in the bucket. Without one, a picture that is deleted by m
 
 ## Watching it
 
-- `/health/live` answers while the process runs. `/health/ready` also needs the database; use it for a load balancer. Neither asks the storage:
-  the shop can still sell without its pictures.
+- `/health/live` answers while the process runs. `/health/ready` also needs the database, and fails after 3 seconds without an answer; use it for a load balancer.
+  Neither asks the storage: the shop can still sell without its pictures.
 - The log is JSON, one line for each request and event. Every error answer has a `requestId`, which is `req.id` in the log.
-- When customers say that they cannot register, look for "An email could not be sent". New accounts need the link in it. [`test-email`](#email) tries the mail
-  server out.
+- When customers say that they cannot register, look for "An email could not be sent". New accounts need the link in it. [`test-email`](#on-one-server) tries the
+  mail server out.
 - When the mail server was gone for more than eight hours, look for "An email could not be sent and is given up". Nothing sends these emails again. Then
   look at the withdrawals of these hours: they are on the orders, with the time, the items and the address, but the customer has no confirmation. Send it yourself.
-- Set `SHOP_ALERT_EMAIL`, and the shop writes to you when a refund failed, a customer withdrew or the events of Stripe do not arrive. When the mail server
-  fails, this email waits too, so look at the log all the same.
-- [`check-stripe`](payments.md#checking-the-setup) says whether the keys, the webhook and the account at Stripe are right. Run it after each change of them.
+- Set `SHOP_ALERT_EMAIL`, and the shop [writes to you](payments.md#emails-when-something-is-wrong) when money needs a person or the events of Stripe do not arrive. When
+  the mail server fails, this email waits too, so look at the log all the same.
+- [`check-stripe`](payments.md#checking-the-setup) finds mistakes in the setup of Stripe. Run it after each change of the keys, the webhook or the account.
 - "Redis is away", "Redis did not do what the cache asked for" and "The cache could not be cleared" are warnings. The shop works, only without its [cache](#cache).
-- Look for `"level":50`: a refund that Stripe refused, an email that was given up, or a picture that the storage did not return.
+- Look for `"level":50`, the errors: for example a refund that Stripe refused, an email that was given up, or a picture that the storage did not return.
 
 ```bash
 docker compose logs shop --no-log-prefix | grep '"level":50'

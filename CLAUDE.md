@@ -6,7 +6,7 @@
 review questions, the sensitive areas and the project lenses. This file holds only what Claude Code needs on top of them.
 
 A web shop for one seller on the MERN stack (MongoDB, Express, React, Node.js), all of it in TypeScript. Customers browse, order and pay with
-Stripe's form inside the shop; admins ship, refund and look after products, stock and users. The hard part is the money: an order, its goods and
+Stripe's form inside the shop; admins ship, refund, look after products, stock and users, and write the terms. The hard part is the money: an order, its goods and
 its payment stay right when a webhook is lost, a browser is closed, two people buy the last item, or the server stops halfway.
 
 ## Where to work
@@ -14,7 +14,7 @@ its payment stay right when a webhook is lost, a browser is closed, two people b
 | If the task touches... | Work in | Detailed docs |
 |---|---|---|
 | What an endpoint takes, returns, or who may call it | `shared/src/`, first | `AGENTS.md`, Hard invariants |
-| Rules of orders, payments, refunds, stock, accounts, emails, jobs | `backend/src/` | `backend/CLAUDE.md`, `docs/payments.md` |
+| Rules of orders, payments, refunds, withdrawals, stock, accounts, emails, jobs, the cache | `backend/src/` | `backend/CLAUDE.md`, `docs/payments.md` |
 | Stored data and indexes | `backend/src/database/` | `backend/CLAUDE.md`, Stored data |
 | A page, a control, a form, a color | `frontend/src/` | `frontend/CLAUDE.md` |
 | The shop as a person uses it, in real browsers | `tests/e2e/` | `AGENTS.md`, Local test infrastructure |

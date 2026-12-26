@@ -1,6 +1,6 @@
 ---
 name: frontend-developer
-description: Use this agent for the web client in frontend: pages, components, forms, queries, styles and accessibility, for customers and admins.
+description: Use this agent for the web client in `frontend/`, with its pages, components, forms, queries, styles and accessibility, for customers and admins.
 model: opus
 color: cyan
 ---

@@ -31,6 +31,7 @@ The shop is new. It shares its name and its idea with the version of 2021, but n
 - Settings for the mail server that can be read: `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER` and `SMTP_PASSWORD`. `npm run cli -- test-email <address>`
   tries them out and says what is wrong. If you already run the shop: they replace `SMTP_URL`, and the shop does not start until you change `.env`. See
   [Updating](docs/deployment.md#updating).
+- `SHOP_CURRENCY` does not take `bgn` any more, because Stripe refuses it.
 - Settings for how long sessions, links and reservations last, for the limits against guessing, for the size and number of pictures, and for when a product is
   running out. Without them, all stays as it was. When settings are wrong, the start names all of them at once. See [Settings](docs/deployment.md#settings).
 - A cache for the catalog, in the memory of the server or, with `CACHE=redis`, in Redis for several servers. What an admin changes shows at once. Stock that an

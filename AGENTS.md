@@ -62,8 +62,8 @@ How code is written in `backend/` and `frontend/`, with the patterns to follow, 
 
 | Path | What |
 |---|---|
-| `shared/` | Every endpoint with who may call it, what it takes and what it returns; the error codes; how money is counted. The server and the web client both use it |
-| `backend/src/` | The server: `accounts/`, `catalog/`, `orders/` (with payments and refunds), `mail/`, `jobs/`, `database/`, `storage/` (files in a folder, S3 or Azure), `cache/` (in memory or Redis), `settings/`, `http/`. `services.ts` puts them together |
+| `shared/` | Every endpoint with who may call it, what it takes and what it returns; the error codes; how money is counted; which pages admins write. The server and the web client both use it |
+| `backend/src/` | The server: `accounts/`, `catalog/`, `orders/` (with payments, refunds, disputes and withdrawals), `shop/` (limits, and the pages that admins write), `mail/`, `jobs/`, `database/`, `storage/` (files in a folder, S3 or Azure), `cache/` (in memory or Redis), `settings/`, `http/`. `services.ts` puts them together |
 | `backend/tests/` | Tests against a real MongoDB, with a stand-in for Stripe; `stripe-contract.test.ts` sends the requests of the shop to `stripe-mock`, or to a test account when a key is set |
 | `frontend/src/` | The pages: `shop/`, `orders/`, `account/`, `admin/`, with `ui/` (own controls), `api/` (typed calls), `layout/` and `lib/` |
 | `frontend/tests/` | Tests of what the pages decide without a browser |
@@ -105,7 +105,8 @@ account. With `S3_TEST_ENDPOINT` or `AZURE_TEST_CONNECTION_STRING` set, it also 
 | `backend/src/orders/` | the tests against Stripe, and `docs/payments.md` |
 | `backend/src/storage/` | `storage.test.ts` against all three stores |
 | What the catalog shows, or something new that changes a product | `CatalogCache`: does it have to be cleared, and is it the same for every visitor? |
-| A setting | `.env.example` and the table in `docs/deployment.md` |
+| A setting | `.env.example` and the table in `docs/deployment.md`; `settings.test.ts` compares the two |
+| A command of `cli.ts` | its help text, and `docs/deployment.md`, On one server |
 | A collection, a job, an endpoint | `docs/architecture.md`, and the diagram when its boxes change: `bash scripts/diagrams.sh` |
 
 ### Environment quick reference
@@ -135,7 +136,7 @@ Settings come from `.env` in the main folder; `.env.example` explains each one. 
   never sends a price, a total that is believed, or a state.
 - Every request to Stripe that moves money has an idempotency key made from an id that is stored first. The form of the keys and
   the metadata (`orderId`, `refundId`) stays: old payments are found by them.
-- An unpaid order is cancelled at Stripe before its goods go back into the stock. Stock never goes below zero.
+- An unpaid order is canceled at Stripe before its goods go back into the stock. Stock never goes below zero.
 - Money is a whole number in the smallest unit of the currency. `calculateTotals` is the only place that adds it up.
   After the payment, `backend/src/orders/orderMoney.ts` decides about the money: what went back, what the bank took, what is owed.
 - An order keeps names, prices and tax as they were. A later change of the product never changes it. The one exception: when the account was
