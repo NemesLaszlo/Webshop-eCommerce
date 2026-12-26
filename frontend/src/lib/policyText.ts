@@ -1,3 +1,5 @@
+import { toPlainLines } from '@webshop/shared'
+
 /** A piece of a line. `bold` holds pieces, because an address can stand in it too. */
 export type PolicyPart =
   | { type: 'text'; text: string }
@@ -10,12 +12,14 @@ export type PolicyBlock =
   | { type: 'paragraph'; parts: PolicyPart[] }
   | { type: 'list'; items: PolicyPart[][] }
 
+const HTTPS = 'https://'
 /** Longer ones stay text. */
 const MAX_LINK_LENGTH = 2_000
 const MAX_EMAIL_LENGTH = 254
 /** What can stand around an address without being a part of it. */
 const BEFORE_ADDRESS = '([{<"\'“‘„'
 const AFTER_ADDRESS = '.,;:!?)]}>"\'”’…'
+const BRACKETS = new Map([['(', ')'], ['[', ']'], ['{', '}']])
 
 /**
  * Makes blocks of the text of a policy page. The marks are in the help of the editor; everything else stays as it was typed.
@@ -31,7 +35,7 @@ export function parsePolicyText(text: string): PolicyBlock[] {
     blocks.push(block)
     open = block
   }
-  for (const line of text.replace(/\r\n?/g, '\n').replaceAll('\t', ' ').split('\n')) {
+  for (const line of toPlainLines(text).split('\n')) {
     const content = line.trimEnd()
     if (!content) open = undefined
     else if (content.startsWith('# ')) start({ type: 'heading', level: 2, parts: parseLine(content.slice(2)) })
@@ -87,7 +91,7 @@ function parseLine(line: string): PolicyPart[] {
 function addWord(parts: PolicyPart[], word: string): void {
   let start = 0
   while (start < word.length && BEFORE_ADDRESS.includes(word.charAt(start))) start++
-  const found = word.startsWith('https://', start) ? findLink(word, start) : findEmail(word, start)
+  const found = word.startsWith(HTTPS, start) ? findLink(word, start) : findEmail(word, start)
   if (!found) return addText(parts, word)
   addText(parts, word.slice(0, start))
   parts.push(found.part)
@@ -95,13 +99,24 @@ function addWord(parts: PolicyPart[], word: string): void {
 }
 
 function findLink(word: string, start: number): { part: PolicyPart; end: number } | undefined {
-  let end = word.length
-  while (end > start && AFTER_ADDRESS.includes(word.charAt(end - 1))) end--
-  if (end - start > MAX_LINK_LENGTH) return undefined
+  let end = start
+  /** The brackets that the address has opened. The one that closes the last of them belongs to it, as in `/wiki/Return_(product)`. */
+  const open: string[] = []
+  for (let i = start; i < word.length; i++) {
+    const char = word.charAt(i)
+    const closing = BRACKETS.get(char)
+    if (closing) open.push(closing)
+    const isOwn = open.at(-1) === char
+    if (isOwn) open.pop()
+    if (isOwn || !AFTER_ADDRESS.includes(char)) end = i + 1
+  }
   const href = word.slice(start, end)
-  // With a name in front of an @, `https://bank.example@other.example` would look like the address of the bank.
-  const url = URL.parse(href)
-  return url?.protocol === 'https:' && !url.username && !url.password ? { part: { type: 'link', href }, end } : undefined
+  if (href.length > MAX_LINK_LENGTH || !URL.canParse(href)) return undefined
+  // Only when people read the name that the browser opens. `https://bank.example@evil.example` opens the second one, and there are letters
+  // and slashes from other scripts that look like ours.
+  const { host } = new URL(href)
+  const [shown, next] = [href.slice(HTTPS.length, HTTPS.length + host.length), href.charAt(HTTPS.length + host.length)]
+  return shown.toLowerCase() === host && '/?#'.includes(next) ? { part: { type: 'link', href }, end } : undefined
 }
 
 function findEmail(word: string, start: number): { part: PolicyPart; end: number } | undefined {

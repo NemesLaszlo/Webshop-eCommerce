@@ -1,4 +1,4 @@
-import { MAX_LOW_STOCK_NAMED, WITHDRAWAL_PAYBACK_DAYS, type OverviewDTO } from '@webshop/shared'
+import { MAX_LOW_STOCK_NAMED, POLICY_TITLES, WITHDRAWAL_PAYBACK_DAYS, type OverviewDTO } from '@webshop/shared'
 import { Banknote, ChartColumn, CircleAlert, Package, PackageMinus, ShoppingBag } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
 import { useConfig } from '../api/queries.ts'
@@ -13,23 +13,29 @@ import { lowStockWords } from './lowStockWords.ts'
 import { RevenueChart } from './RevenueChart.tsx'
 
 /** What needs somebody first, then the money. */
-export function Overview({ overview: { openDisputeCount, owedRefundCount, withdrawalCount = 0, toShipCount, lowStock, revenue, orderCount, days } }: { overview: OverviewDTO }) {
+export function Overview({ overview }: { overview: OverviewDTO }) {
+  // The version before sends no pages and no withdrawals. It can still answer while the shop is being updated.
+  const { openDisputeCount, owedRefundCount, emptyPages = [], withdrawalCount = 0, toShipCount, lowStock, revenue, orderCount, days } = overview
   const money = useMoney()
+  const hasOrders = openDisputeCount > 0 || owedRefundCount > 0 || withdrawalCount > 0
   const words = lowStockWords(useConfig().lowStock)
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-      {(openDisputeCount > 0 || owedRefundCount > 0 || withdrawalCount > 0) && (
-        <section aria-labelledby="attention" className={`flex gap-3 rounded-lg p-4 sm:p-5 lg:col-span-2 ${TONES.red}`}>
+      {(hasOrders || emptyPages.length > 0) && (
+        <section aria-labelledby="attention" className={`flex gap-3 rounded-lg p-4 sm:p-5 lg:col-span-2 ${hasOrders ? TONES.red : TONES.amber}`}>
           <CircleAlert size={20} aria-hidden className="mt-0.5 shrink-0" />
           <div className="min-w-0 text-sm">
             <h2 id="attention" className={`${HEADING} mb-2`}>Needs attention</h2>
             {/* One order can be in more than one line, so there is no sum. */}
             <ul className="space-y-1">
-              {openDisputeCount > 0 && <li>{count(openDisputeCount, 'order')} with an open dispute. Answer it in the Stripe Dashboard in time.</li>}
+              {openDisputeCount > 0 && <li>{count(openDisputeCount, 'order')} with an open dispute or a question from a bank. Answer in the Stripe Dashboard in time.</li>}
               {owedRefundCount > 0 && <li>{count(owedRefundCount, 'order')} with a failed refund. The customer still waits for the money.</li>}
               {withdrawalCount > 0 && <li>{count(withdrawalCount, 'order')} with a withdrawal. Decide on each within {WITHDRAWAL_PAYBACK_DAYS} days of its statement.</li>}
+              {emptyPages.length > 0 && (
+                <li>Customers cannot read: {emptyPages.map((slug) => POLICY_TITLES[slug]).join(', ')}. <TextLink to="/admin/pages" className="text-inherit!">Write the pages</TextLink></li>
+              )}
             </ul>
-            <p className="mt-2"><TextLink to="/admin/orders?needsAttention=true" className="text-danger!">See what needs attention</TextLink></p>
+            {hasOrders && <p className="mt-2"><TextLink to="/admin/orders?needsAttention=true" className="text-danger!">See what needs attention</TextLink></p>}
           </div>
         </section>
       )}
@@ -41,7 +47,7 @@ export function Overview({ overview: { openDisputeCount, owedRefundCount, withdr
           {lowStock.length > 0 ? words.some : words.none}
         </Tile>
         <Tile look={{ tone: 'teal', icon: ShoppingBag }} name="Orders" value={formatNumber(orderCount)}>Paid in the last 30 days.</Tile>
-        <Tile look={{ tone: 'green', icon: Banknote }} name="Revenue" value={money(revenue)}>In the last 30 days, after refunds.</Tile>
+        <Tile look={{ tone: 'green', icon: Banknote }} name="Revenue" value={money(revenue)}>In the last 30 days, after refunds and lost disputes.</Tile>
       </div>
       <Section title="Revenue, last 30 days" icon={ChartColumn} className={lowStock.length > 0 ? '' : 'lg:col-span-2'}>
         {/* Instead of empty axes, the sentence says it. */}

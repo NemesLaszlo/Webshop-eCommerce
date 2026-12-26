@@ -1,4 +1,4 @@
-import { formatMoney, type OrderDTO } from '@webshop/shared'
+import type { OrderDTO } from '@webshop/shared'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { focusMain } from '../lib/focus.ts'
 import { formatTime } from '../lib/format.ts'
@@ -8,6 +8,7 @@ import { Section } from '../ui/page.tsx'
 import { HEADING } from '../ui/styles.ts'
 import { CANCEL_TEXTS } from './cancelReasons.ts'
 import { CancelOrder } from './CancelOrder.tsx'
+import { moneyBackTexts } from './moneyBackTexts.ts'
 import { PaymentForm } from './PaymentForm.tsx'
 import { isPayable } from './useOrder.ts'
 
@@ -25,7 +26,7 @@ export function OrderState({ order }: { order: OrderDTO }) {
 
   return (
     <Section title="Status" isTitleHidden className="space-y-4">
-      <div role="status" className="space-y-2 text-sm">{isTooSmall ? TOO_SMALL : <>{describe(order)}<MoneyBack order={order} /></>}</div>
+      <div role="status" className="space-y-2 text-sm">{isTooSmall ? TOO_SMALL : <>{describe(order)}{moneyBackTexts(order).map((text) => <p key={text}>{text}</p>)}</>}</div>
       {isOpen && (
         <>
           <PaymentForm order={order} onTooSmall={() => setTooSmall(true)} />
@@ -48,20 +49,8 @@ const TOO_SMALL = (
   </>
 )
 
-/** What came back of the money, what is on its way, and what did not arrive. */
-function MoneyBack({ order: { moneyBack: { paid, pending, owed }, currency } }: { order: OrderDTO }) {
-  const money = (amount: number) => formatMoney(amount, currency)
-  return (
-    <>
-      {paid > 0 && <p>We paid back {money(paid)}. Your bank may need 5 to 10 business days until you see it.</p>}
-      {pending > 0 && <p>A refund of {money(pending)} is on its way. We send you an email when it is paid back.</p>}
-      {owed > 0 && <p>A refund did not work, so we still owe you {money(owed)} and have to send it again. You do not have to do anything.</p>}
-    </>
-  )
-}
-
 function describe(order: OrderDTO): ReactNode {
-  const { shipment, reservedUntil, moneyBack: { paid, pending, owed } } = order
+  const { shipment, reservedUntil } = order
   switch (order.status) {
     case 'pendingPayment':
       return order.isPaymentProcessing
@@ -85,8 +74,6 @@ function describe(order: OrderDTO): ReactNode {
         <>
           {lead('This order was canceled.')}
           {order.cancelReason && <p>{CANCEL_TEXTS[order.cancelReason].text}</p>}
-          {/* Money goes back only when a payment arrived after the end. */}
-          <p>{paid + pending + owed > 0 ? 'Your payment came after that.' : 'We did not receive any money for it.'}</p>
         </>
       )
     case 'refunded':

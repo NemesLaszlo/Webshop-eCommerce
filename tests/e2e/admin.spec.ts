@@ -1,9 +1,9 @@
 import { readFile } from 'node:fs/promises'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { PICTURE } from './support/app.ts'
 import { api, type AdminPaymentDTO, type ImageDTO } from '@webshop/shared'
-import { call, payOrder, placeOrder, placePaidOrder, unique } from './support/shop.ts'
-import { readPayment, setDispute, setPayment, setRefunds, tellShop } from './support/stripe.ts'
+import { call, payOrder, placeOrder, placePaidOrder, unique, type Shop } from './support/shop.ts'
+import { readPayment, reportDispute, setDispute, setPayment, setRefunds, tellShop } from './support/stripe.ts'
 import { changeSettings, expect, signIn, signUp, signUpAdmin, test } from './support/test.ts'
 
 test('an admin adds a product with a picture, and customers see it', async ({ page, openOther, shop }) => {
@@ -116,14 +116,12 @@ test('an admin sees on the overview that a payment is disputed, and finds the or
   const disputed = await placePaidOrder(customer.request, [{ productId: id, quantity: 1 }])
   const { paymentIntentId } = await shop.orderOf(email)
   const ordinary = await placePaidOrder(customer.request, [{ productId: id, quantity: 1 }])
-  const disputeId = `dp_${unique()}`
-  await setDispute(disputeId, paymentIntentId ?? '', 'needs_response')
-  await tellShop('charge.dispute.created', { id: disputeId })
+  await reportDispute(`dp_${unique()}`, paymentIntentId ?? '', 'needs_response')
 
   await signUpAdmin(page, shop)
   await page.goto('/admin')
   await expect(page.getByRole('heading', { name: 'Needs attention' })).toBeVisible()
-  await expect(page.getByText(/^\d+ orders? with an open dispute\./)).toBeVisible()
+  await expect(page.getByText(/^\d+ orders? with an open dispute or a question from a bank\./)).toBeVisible()
   await page.getByRole('link', { name: 'See what needs attention' }).click()
 
   await expect(page.getByRole('checkbox', { name: 'Only what needs attention' })).toBeChecked()
@@ -265,15 +263,219 @@ test('an open order follows the bank: the payment, and a refund that fails later
   await expect(customer.getByText('when the parcel is on its way')).toHaveCount(0)
 
   // What is owed is said once for the order. After a new refund, nothing invites to pay it a second time.
-  const payment = page.getByRole('region', { name: 'Payment' })
-  await expect(payment.getByText('The customer is still owed €34.90. Start a new refund.')).toBeVisible()
+  await expect(page.getByText('The customer is still owed €34.90')).toBeVisible()
   await setRefunds(paymentId, 'succeeded')
   await page.getByRole('button', { name: 'Refund' }).click()
   await dialog.getByLabel('Reason').fill('Lost, second try')
   await dialog.getByRole('button', { name: 'Refund €34.90' }).click()
   await expect(page.getByText('The money is paid back, and the customer gets an email.')).toBeVisible()
-  await expect(payment.getByText('This refund failed. The reason is in the history.')).toBeVisible()
-  await expect(payment.getByText(/still owed|new refund/)).toHaveCount(0)
+  await expect(page.getByText('This refund failed. The reason is in the history.')).toBeVisible()
+  await expect(page.getByText(/still owed|Start a new one/)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Paid back another way' })).toHaveCount(0)
+})
+
+/** A paid order of a new customer, on the page of an admin. */
+async function openPaidOrder({ page, openOther, shop }: { page: Page; openOther: () => Promise<Page>; shop: Shop }) {
+  const customer = await openOther()
+  const email = await signUp(customer)
+  const { id: productId } = await shop.product()
+  const order = await placePaidOrder(customer.request, [{ productId, quantity: 1 }])
+  const paymentId = (await shop.orderOf(email)).paymentIntentId ?? ''
+  await signUpAdmin(page, shop)
+  await page.goto(`/admin/orders/${order.id}`)
+  await expect(page.getByRole('heading', { name: `Order ${order.number}` })).toBeVisible()
+  return { customer, email, order, paymentId }
+}
+
+/** The same order with the whole amount owed, because its refund failed. */
+async function openOwedOrder(fixtures: Parameters<typeof openPaidOrder>[0]) {
+  const opened = await openPaidOrder(fixtures)
+  await setRefunds(opened.paymentId, 'failed')
+  await call(fixtures.page.request, api.admin.refundOrder, { params: { id: opened.order.id }, body: { refundId: crypto.randomUUID(), amount: 3_490, reason: 'Lost', restock: false } })
+  await fixtures.page.reload()
+  await expect(fixtures.page.getByText('The customer is still owed €34.90')).toBeVisible()
+  return opened
+}
+
+test('an admin sees what to do about a dispute and until when, and what the bank took', { tag: '@everywhere' }, async ({ page, openOther, shop }) => {
+  const { customer, email, order, paymentId } = await openPaidOrder({ page, openOther, shop })
+  const refund = page.getByRole('button', { name: 'Refund' })
+  const disputeId = `dp_${unique()}`
+  const ship = page.getByRole('button', { name: 'Mark as shipped' })
+  const colorOf = (button: Locator) => button.evaluate((element) => getComputedStyle(element).backgroundColor)
+  expect(await colorOf(ship), 'the main button').not.toBe(await colorOf(refund))
+
+  // The bank only asks. A refund still works.
+  await reportDispute(disputeId, paymentId, 'warning_needs_response')
+  await page.reload()
+  await expect(page.getByText("The customer's bank asks about this payment")).toBeVisible()
+  await expect(page.getByText(/Answer in the Stripe Dashboard by Jan 1[45], 2027/)).toBeVisible()
+  await expect(page.getByText('A full refund can end it too.')).toBeVisible()
+  await expect(page.getByText('Do not ship the order until this is over.')).toBeVisible()
+  expect(await colorOf(ship), 'nothing invites to ship it').toBe(await colorOf(refund))
+  await refund.click()
+
+  // Now it wants the money back, while somebody fills in a refund. The page says why that does not work any more.
+  await reportDispute(disputeId, paymentId, 'needs_response')
+  await page.getByRole('dialog').getByLabel('Reason').fill('Ends the dispute')
+  await page.getByRole('dialog').getByRole('button', { name: 'Refund €34.90' }).click()
+  const alert = page.getByRole('alert')
+  await expect(alert).toHaveText('The customer disputes this payment, and their bank decides about it. Nothing can be paid back before that.')
+  await expect(page.locator(':focus').getByRole('alert')).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByText('Their bank decides who gets €34.90.')).toBeVisible()
+  await expect(page.getByText(/Answer in the Stripe Dashboard by Jan 1[45], 2027/)).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Open in the Stripe Dashboard' }).first()).toHaveAttribute('href', `https://dashboard.stripe.com/test/payments/${paymentId}`)
+  await expect(refund).toHaveCount(0)
+  // To the customer, their own dispute is no news.
+  await customer.goto(`/orders/${order.id}`)
+  await expect(customer.getByText('Thank you. We received your payment.')).toBeVisible()
+  await expect(customer.getByText(/your bank/i)).toHaveCount(0)
+
+  await reportDispute(disputeId, paymentId, 'under_review')
+  await page.reload()
+  await expect(page.getByText('There is nothing to answer now.')).toBeVisible()
+
+  await reportDispute(disputeId, paymentId, 'lost')
+  await page.reload()
+  await expect(page.getByText('The bank took this payment back')).toBeVisible()
+  await expect(page.getByText('The goods are still out of the stock.')).toBeVisible()
+  await expect(page.getByText('The customer disputes this payment')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Items' }).getByText('−€34.90')).toBeVisible()
+  for (const name of ['Refund', 'Mark as shipped', 'Paid back another way']) await expect(page.getByRole('button', { name })).toHaveCount(0)
+  expect((await shop.orderOf(email)).status).toBe('refunded')
+
+  // After an appeal, the bank decided for the shop.
+  await reportDispute(disputeId, paymentId, 'won')
+  await page.reload()
+  await expect(page.getByText('The bank decided for you after all')).toBeVisible()
+  await expect(page.getByText('take them out there again')).toBeVisible()
+  await expect(page.getByText('The bank took this payment back')).toHaveCount(0)
+  await expect(refund).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Mark as shipped' })).toBeVisible()
+})
+
+test('a dispute about a part leaves the rest, and one in another currency takes all', async ({ page, openOther, shop }) => {
+  const { order, paymentId } = await openPaidOrder({ page, openOther, shop })
+  const disputeId = `dp_${unique()}`
+  await reportDispute(disputeId, paymentId, 'lost', { amount: 1_000 })
+  await page.reload()
+  await expect(page.getByText('The bank took back €10.00 of this payment')).toBeVisible()
+  await expect(page.getByText('You can still refund up to €24.90.')).toBeVisible()
+  await expect(page.getByText('The goods are still out of the stock.')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Mark as shipped' })).toBeVisible()
+  await page.getByRole('button', { name: 'Refund' }).click()
+  await expect(page.getByRole('dialog').getByLabel('Amount in EUR')).toHaveValue('24.90')
+  await expect(page.getByRole('dialog').getByText('At most €24.90.')).toBeVisible()
+
+  await reportDispute(disputeId, paymentId, 'lost', { amount: 3_990, currency: 'usd' })
+  await page.goto(`/admin/orders/${order.id}`)
+  await expect(page.getByText('The bank took this payment back')).toBeVisible()
+  await expect(page.getByText('It was about $39.90.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Refund' })).toHaveCount(0)
+})
+
+test('an admin records that owed money goes back another way', { tag: '@everywhere' }, async ({ page, openOther, shop }) => {
+  const { customer, email, order, paymentId } = await openOwedOrder({ page, openOther, shop })
+  const settle = page.getByRole('button', { name: 'Paid back another way' })
+  await settle.click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByText('Record it here first. Send the money only after this worked.')).toBeVisible()
+  await dialog.getByLabel('Amount in EUR').fill('35.00')
+  await dialog.getByLabel('Reason').fill('Bank transfer, the card is closed')
+  await dialog.getByRole('button', { name: 'Record €35.00' }).click()
+  await expect(dialog.getByText('At most €34.90.')).toBeVisible()
+  await expect(dialog.getByLabel('Amount in EUR')).toBeFocused()
+
+  // The server gets it, but the connection is gone, also for the look at what became of it. The second click records nothing twice.
+  await dialog.getByLabel('Amount in EUR').fill('4.90')
+  await page.route(`**/api/admin/orders/${order.id}/refunds/outside`, async (route) => {
+    await route.fetch()
+    await route.abort()
+  }, { times: 1 })
+  await page.route(`**/api/admin/orders/${order.id}`, (route) => route.abort(), { times: 1 })
+  await dialog.getByRole('button', { name: 'Record €4.90' }).click()
+  await expect(dialog.getByRole('alert')).toHaveText('The shop cannot be reached. Please check your connection.')
+  await dialog.getByRole('button', { name: 'Record €4.90' }).click()
+  await expect(page.getByText('It is recorded. Now send €4.90 to the customer.')).toBeVisible()
+  await expect(page.getByText('The customer is still owed €30.00')).toBeVisible()
+
+  await settle.click()
+  await expect(dialog.getByLabel('Amount in EUR')).toHaveValue('30.00')
+  await dialog.getByLabel('Reason').fill('Bank transfer, the rest')
+  await dialog.getByRole('button', { name: 'Record €30.00' }).click()
+  await expect(page.getByText('It is recorded. Now send €30.00 to the customer.')).toBeVisible()
+  await expect(page.getByText(/still owed/)).toHaveCount(0)
+  await expect(settle).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Refund' })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Payment' }).getByText('Another way')).toHaveCount(2)
+
+  // Only the refund that failed was ever at Stripe.
+  expect((await readPayment(paymentId)).refunds).toMatchObject([{ status: 'failed' }])
+  const { refundedAmount, status } = await shop.orderOf(email)
+  expect({ refundedAmount, status }).toEqual({ refundedAmount: 3_490, status: 'refunded' })
+  expect(await shop.mailTo(email, `A refund for your order ${order.number}`)).toContain('goes back to you another way, not through your payment.')
+  await customer.goto(`/orders/${order.id}`)
+  await expect(customer.getByText('€34.90 goes back to you another way, not through your payment.')).toBeVisible()
+  await expect(customer.getByText(/We paid back|still owe|card is closed/)).toHaveCount(0)
+})
+
+test('owed money waits while the bank decides, also when the shop did not know of the dispute', async ({ page, openOther, shop }) => {
+  const { customer, order, paymentId } = await openOwedOrder({ page, openOther, shop })
+  await page.getByRole('button', { name: 'Paid back another way' }).click()
+  // Stripe has the dispute, but its event did not arrive.
+  await setDispute(`dp_${unique()}`, paymentId, 'needs_response')
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Reason').fill('Bank transfer')
+  await dialog.getByRole('button', { name: 'Record €34.90' }).click()
+  await expect(page.getByRole('alert')).toContainText('Nothing can be paid back before that.')
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByText('The customer disputes this payment', { exact: true })).toBeVisible()
+  await expect(page.getByText('The next one has to wait until the bank has decided.')).toBeVisible()
+  for (const name of ['Refund', 'Paid back another way']) await expect(page.getByRole('button', { name })).toHaveCount(0)
+  await customer.goto(`/orders/${order.id}`)
+  await expect(customer.getByText('Your bank is looking at this payment. What we owe you waits for its decision.')).toBeVisible()
+  await expect(customer.getByText('we still owe you')).toHaveCount(0)
+})
+
+test('while the bank only asks, an admin is warned before money goes back another way', async ({ page, openOther, shop }) => {
+  const { paymentId } = await openOwedOrder({ page, openOther, shop })
+  const settle = page.getByRole('button', { name: 'Paid back another way' })
+  const dialog = page.getByRole('dialog')
+  const warning = dialog.getByText('the customer would have the money twice')
+  await settle.click()
+  await expect(dialog.getByText('Record it here first.')).toBeVisible()
+  await expect(warning).toHaveCount(0)
+
+  await reportDispute(`dp_${unique()}`, paymentId, 'warning_needs_response')
+  await page.reload()
+  await settle.click()
+  await expect(warning).toBeVisible()
+  await dialog.getByLabel('Reason').fill('Bank transfer')
+  await dialog.getByRole('button', { name: 'Record €34.90' }).click()
+  await expect(page.getByText('It is recorded. Now send €34.90 to the customer.')).toBeVisible()
+})
+
+test('nothing is recorded while Stripe does not answer', async ({ page, openOther, shop }) => {
+  const { order } = await openOwedOrder({ page, openOther, shop })
+  await page.route(`**/api/admin/orders/${order.id}/refunds/outside`, (route) =>
+    route.fulfill({ status: 503, json: { code: 'payment.unavailable', message: 'The payment service does not answer.' } }))
+  await page.getByRole('button', { name: 'Paid back another way' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Reason').fill('Bank transfer')
+  await dialog.getByRole('button', { name: 'Record €34.90' }).click()
+  await expect(dialog.getByRole('alert')).toHaveText('The shop could not check the payment at Stripe, so nothing was recorded. Do not send the money yet. Try again in a minute.')
+})
+
+test('a refund that failed here and succeeded at Stripe is looked at before anybody pays again', async ({ page, openOther, shop }) => {
+  const { email, paymentId } = await openOwedOrder({ page, openOther, shop })
+  await setRefunds(paymentId, 'succeeded', true)
+  await tellShop('refund.updated', { id: (await shop.orderOf(email)).refunds[0]?.stripeRefundId })
+  await page.reload()
+  await expect(page.getByText('A refund of €34.90 failed here, but not at Stripe')).toBeVisible()
+  await expect(page.getByText('Do not start a new refund.')).toBeVisible()
+  await expect(page.getByText('Start a new one.')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Paid back another way' })).toBeVisible()
 })
 
 test('the overview leads to the orders that can be shipped, and to no others', async ({ page, openOther, shop }) => {

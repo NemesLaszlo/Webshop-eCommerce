@@ -6,9 +6,11 @@ export function OrderPolicies({ policies }: Pick<OrderDTO, 'policies'>) {
   const named = ORDER_POLICY_SLUGS.flatMap((slug) => (policies?.[slug] ? [{ slug, version: policies[slug] }] : []))
   if (named.length === 0) return null
   return (
-    <p className="flex flex-wrap gap-x-4 text-sm">
-      <span className="mr-auto">Placed under</span>
-      {named.map(({ slug, version }) => <OutsideLink key={slug} href={`/${slug}?version=${version}`}>{POLICY_TITLES[slug]}, version {version}</OutsideLink>)}
+    <p className="flex justify-between gap-x-4 text-sm">
+      <span className="shrink-0">Placed under</span>
+      <span className="flex flex-wrap justify-end gap-x-4">
+        {named.map(({ slug, version }) => <OutsideLink key={slug} href={`/${slug}?version=${version}`}>{POLICY_TITLES[slug]}, version {version}</OutsideLink>)}
+      </span>
     </p>
   )
 }

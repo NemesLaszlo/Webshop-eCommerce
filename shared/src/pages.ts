@@ -13,11 +13,16 @@ export type OrderPolicySlug = (typeof ORDER_POLICY_SLUGS)[number]
 /** About ten printed pages. In most scripts such a text also stays below the 100 kB that a request may have. */
 export const MAX_POLICY_LENGTH = 30_000
 /** As in a field with one line, but with line breaks. The other characters are invisible, or turn the direction of the text around. */
-const PRINTABLE = /^(?:\n|[^\p{Cc}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069])*$/u
+const PRINTABLE = /^(?:\n|[^\p{Cc}\u202A-\u202E\u2066-\u2069])*$/u
+
+/**
+ * Text from Windows or from a word processor has other line breaks, and tabs. Nobody can see them to take them out. The preview of the editor
+ * uses this too, so it shows what is saved.
+ */
+export const toPlainLines = (value: string): string => value.replace(/\r\n?|[\v\f\u0085\u2028\u2029]/g, '\n').replaceAll('\t', ' ')
 
 const policyTextSchema = z.string()
-  // Text from Windows or from a word processor has these, and nobody can see them to take them out.
-  .overwrite((value) => value.replace(/\r\n?/g, '\n').replaceAll('\t', ' '))
+  .overwrite(toPlainLines)
   .trim()
   .max(MAX_POLICY_LENGTH, atMost(MAX_POLICY_LENGTH))
   .regex(PRINTABLE, 'This text has invisible control characters. Paste it without formatting.')

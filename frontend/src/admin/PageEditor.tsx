@@ -16,6 +16,7 @@ import { PolicyMarks } from './PolicyMarks.tsx'
 import { PublishDialog } from './PublishDialog.tsx'
 
 const VIEWS = ['Write', 'Preview'] as const
+const schema = publishPolicyDTO.pick({ text: true })
 
 /** `current` is the newest version that is known. It can be newer than the one that the text started from. */
 export function PageEditor({ current }: { current: AdminPolicyDTO }) {
@@ -31,7 +32,7 @@ export function PageEditor({ current }: { current: AdminPolicyDTO }) {
   const field = useRef<HTMLTextAreaElement>(null)
   const previewId = useId()
 
-  const form = useForm(publishPolicyDTO.pick({ text: true }), { text: current.text }, async () => {
+  const form = useForm(schema, { text: current.text }, async () => {
     if (isDirty) setAsking(true)
     else setMessage('There is nothing new to publish.')
   })
@@ -72,7 +73,14 @@ export function PageEditor({ current }: { current: AdminPolicyDTO }) {
   }
 
   return (
-    <form noValidate onSubmit={form.submit}>
+    <form
+      noValidate
+      onSubmit={(event) => {
+        // The error stands next to the text, which also gets the focus, so it has to be in view.
+        if (!schema.safeParse(form.values).success) setView('Write')
+        form.submit(event)
+      }}
+    >
       <div role="group" aria-label="View" className="mb-4 inline-flex gap-1 rounded-lg bg-sunken p-1 lg:hidden">
         {VIEWS.map((name) => (
           <button

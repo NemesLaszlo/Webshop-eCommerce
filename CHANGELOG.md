@@ -36,6 +36,10 @@ The shop is new. It shares its name and its idea with the version of 2021, but n
 - Pages for contact, terms, returns and privacy, which admins write in the shop with a preview. An order keeps the versions of the terms and of the returns policy it was placed
   under, and the email about the payment holds their text. Orders from before say nothing about terms. Before you open the shop, write all four: the shop has no texts of its own, and those
   of the demo are hidden while it is online. See [Pages](docs/guide.md#pages).
+- When a customer wins a dispute, the money counts as gone: it is no revenue, cannot be refunded a second time, and an order that lost all of it is not shipped. The
+  order says until when a dispute has to be answered. When a refund fails, an admin can record that the money went back another way, and the customer gets an email. If you
+  already run the shop: add three events to the webhook in the Stripe Dashboard, `charge.dispute.updated`, `charge.dispute.funds_withdrawn` and
+  `charge.dispute.funds_reinstated`. A dispute that was lost before this update is not counted by itself. See [Disputes](docs/payments.md#disputes).
 - Customers can withdraw from an order that is paid, from its page or with a form that needs no account, and get an email with the date and the time. Admins see it on the
   order and on the overview, and pay the money back or close the request. Nothing is paid back or put into stock by itself, and an order is not shipped until an admin has
   decided. The new limit is `LIMIT_WITHDRAWAL`.

@@ -46,6 +46,10 @@ describe('the marks of a policy page', () => {
   it('read Windows line breaks and tabs', () => {
     expect(parsePolicyText('One\r\ntwo\tthree\r\n\r\n- Four')).toEqual([paragraph(text('One\ntwo three')), { type: 'list', items: [[text('Four')]] }])
   })
+
+  it.each(['\v', '\f', '\u0085', '\u2028', '\u2029'])('read %j as a line break, as the server stores it', (character) => {
+    expect(parsePolicyText(`One${character}two${character}${character}- Three`)).toEqual([paragraph(text('One\ntwo')), { type: 'list', items: [[text('Three')]] }])
+  })
 })
 
 describe('addresses in a policy page', () => {
@@ -55,6 +59,24 @@ describe('addresses in a policy page', () => {
       text('The form ('), link('https://example.com/form'), text('), or ('), email('help@example.com'), text(').'),
     ])
     expect(partsOf('"https://example.com/"')).toEqual([text('"'), link('https://example.com/'), text('"')])
+  })
+
+  it('keep a bracket that belongs to them', () => {
+    const address = 'https://en.wikipedia.org/wiki/Return_(product)'
+    expect(partsOf(`See ${address}.`)).toEqual([text('See '), link(address), text('.')])
+    expect(partsOf(`(see ${address}).`)).toEqual([text('(see '), link(address), text(').')])
+    expect(partsOf(`(${address})`)).toEqual([text('('), link(address), text(')')])
+  })
+
+  it('may have capital letters', () => {
+    expect(partsOf('https://Example.com/Form')).toEqual([link('https://Example.com/Form')])
+  })
+
+  it.each([
+    ['a slash that is none', 'https://bank.example\u2215login.evil.example/'], ['a Cyrillic letter', 'https://\u0430pple.com/'], ['a wide letter', 'https://\uff41pple.com/'],
+    ['a backslash', 'https://bank.example\\@evil.example/'], ['a number instead of a name', 'https://2130706433/'],
+  ])('stay text when they show another host than they open, as with %s', (_, address) => {
+    expect(partsOf(address)).toEqual([text(address)])
   })
 
   it('never put more than the address into an email', () => {
@@ -82,7 +104,7 @@ describe('addresses in a policy page', () => {
 describe('a very long text', () => {
   // A parser that tries again from an earlier place needs minutes for these.
   const LENGTH = 300_000
-  it.each(['a', '*', 'a@', '**', '**a', 'a@a.', 'https://', '(', '.', '- ', '# ', ' ', '\n', '- a\n', 'a\n'])('of "%s" is read in under a second', (piece) => {
+  it.each(['a', '*', 'a@', '**', '**a', 'a@a.', 'https://', '(', ')', '()', '.', '- ', '# ', ' ', '\n', '- a\n', 'a\n'])('of "%s" is read in under a second', (piece) => {
     for (const long of [piece.repeat(LENGTH / piece.length), `${piece} `.repeat(LENGTH / (piece.length + 1)), `https://${piece.repeat(LENGTH / piece.length)}`]) {
       const start = performance.now()
       parsePolicyText(long)

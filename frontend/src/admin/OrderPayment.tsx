@@ -1,25 +1,26 @@
 import { api, type AdminOrderDTO, type Currency, type RefundDTO, type RefundStatus } from '@webshop/shared'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { CircleAlert, Clock, CreditCard } from 'lucide-react'
+import { CircleAlert, Clock, CreditCard, HandCoins } from 'lucide-react'
 import { useState } from 'react'
-import { read, useConfig } from '../api/queries.ts'
+import { read } from '../api/queries.ts'
 import { formatDateTime, REFUND_NAMES, useMoney } from '../lib/format.ts'
 import { paidWithText } from '../lib/paidWith.ts'
-import { Button, ErrorNote, OutsideLink } from '../ui/controls.tsx'
+import { Button, ErrorNote } from '../ui/controls.tsx'
 import { Loading, Section } from '../ui/page.tsx'
 import { whenOld } from '../ui/styles.ts'
 import { Badge } from '../ui/toned.tsx'
 import { STATUS_LOOKS, type Look } from '../ui/tones.ts'
 import { DetailRow } from './DetailRow.tsx'
 import { PaymentDetails } from './PaymentDetails.tsx'
+import { StripeLink } from './StripeLink.tsx'
 
 const REFUND_LOOKS: Record<RefundStatus, Look> = {
   pending: { tone: 'amber', icon: Clock }, succeeded: STATUS_LOOKS.refunded, failed: { tone: 'red', icon: CircleAlert },
 }
+const OUTSIDE_LOOK: Look = { ...STATUS_LOOKS.refunded, icon: HandCoins }
 
 /** The payment as Stripe has it now, and every refund of it. */
 export function OrderPayment({ order }: { order: AdminOrderDTO }) {
-  const money = useMoney(order.currency)
   const request = { params: { id: order.id } }
   const payment = useQuery({
     ...read(api.admin.orderPayment, request),
@@ -63,22 +64,12 @@ export function OrderPayment({ order }: { order: AdminOrderDTO }) {
       {order.refunds.length > 0 && (
         <>
           <h3 className="mt-5 mb-2 font-heading font-bold">Refunds</h3>
-          {/* Not in the entry that failed: a later refund may have paid it by now. */}
-          {order.moneyBack.owed > 0 && <p className="mb-3 text-sm font-medium text-danger">The customer is still owed {money(order.moneyBack.owed)}. Start a new refund.</p>}
           <ul className="space-y-2">
             {order.refunds.toReversed().map((refund) => <Refund key={refund.id} refund={refund} currency={order.currency} />)}
           </ul>
         </>
       )}
     </Section>
-  )
-}
-
-function StripeLink({ paymentIntentId }: { paymentIntentId: string }) {
-  const { stripePublishableKey } = useConfig()
-  const mode = stripePublishableKey.startsWith('pk_live_') ? '' : 'test/'
-  return (
-    <OutsideLink href={`https://dashboard.stripe.com/${mode}payments/${encodeURIComponent(paymentIntentId)}`}>Open in the Stripe Dashboard</OutsideLink>
   )
 }
 
@@ -89,12 +80,11 @@ function Refund({ refund, currency }: { refund: RefundDTO; currency: Currency })
     <li className={`rounded-md border px-3 py-2.5 text-sm ${isFailed ? 'border-danger' : 'border-line'}`}>
       <div className="flex flex-wrap items-center justify-between gap-x-4">
         <p className="font-medium tabular-nums">{money(refund.amount)}</p>
-        <Badge look={REFUND_LOOKS[refund.status]}>{REFUND_NAMES[refund.status]}</Badge>
+        {refund.isOutsideStripe ? <Badge look={OUTSIDE_LOOK}>Another way</Badge> : <Badge look={REFUND_LOOKS[refund.status]}>{REFUND_NAMES[refund.status]}</Badge>}
       </div>
       <p className="mt-0.5 text-muted [overflow-wrap:anywhere]">{formatDateTime(refund.createdAt)}. {refund.reason}</p>
-      {isFailed && (
-        <p className="mt-1.5">This refund failed. The reason is in the history.</p>
-      )}
+      {/* What is owed now is said once, at the top: a later refund may have paid it. */}
+      {isFailed && <p className="mt-1.5">This refund failed. The reason is in the history.</p>}
     </li>
   )
 }
