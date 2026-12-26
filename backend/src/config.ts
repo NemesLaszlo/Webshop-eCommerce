@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { accountSettings } from './settings/accounts.ts'
+import { cacheSettings } from './settings/cache.ts'
 import { limitSettings } from './settings/limits.ts'
 import { mailSettings } from './settings/mail.ts'
 import { pictureSettings } from './settings/pictures.ts'
@@ -21,6 +22,7 @@ const settings = z.object({
   pictures: pictureSettings,
   accounts: accountSettings,
   limits: limitSettings,
+  cache: cacheSettings,
 }).refine(({ server, stripe }) => !(server.isOnline && stripe.apiUrl), {
   path: ['STRIPE_API_URL'], message: 'It is only for tests.', when: onceRight('server', 'stripe'),
 }).transform(({ server, ...topics }) => ({ ...server, ...topics }))

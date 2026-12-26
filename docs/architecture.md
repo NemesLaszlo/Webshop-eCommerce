@@ -1,9 +1,9 @@
 # Architecture
 
 One Node.js process serves the pages and the API. It needs MongoDB, Stripe, a mail server and a place for pictures, which can be a folder. No
-Redis, no queue. Several processes can run side by side, because everything they share is in the database and in that place.
+queue, and Redis only if you want its cache to be shared. Several processes can run side by side, because everything that matters is in the database and in that place.
 
-![The browser, the server with its modules, and Stripe, the mail server, MongoDB and the storage for files around it](diagrams/architecture.png)
+![The browser, the server with its modules, and Stripe, the mail server, MongoDB, the storage for files and, if you want it, Redis around it](diagrams/architecture.png)
 
 ## One description of the API
 
@@ -33,6 +33,7 @@ cancel: defineEndpoint({
 | A collection or an index | a new migration in `backend/src/database/migrations.ts` |
 | An email | `backend/src/mail/templates.ts` |
 | Where files are kept | `backend/src/storage/` |
+| What the catalog remembers, and what clears it | `backend/src/catalog/catalogCache.ts`, and `backend/src/cache/` for where |
 | A setting | the file of its topic in `backend/src/settings/`, `.env.example` and [Settings](deployment.md#settings) |
 | A page | `frontend/src/routes.tsx` |
 | A control or a color | `frontend/src/ui/`, `frontend/src/index.css` |
@@ -142,6 +143,26 @@ database only knows that a picture exists and when it was last used.
 - A request to S3 or Azure ends after six seconds. Then this one picture is missing on the page, the error is in the log, and the shop goes on.
 - The server tries its storage out when it starts, and does not start when it cannot write, read and delete a file there.
 
+### Cache
+
+`CatalogService` reads through `CatalogCache`: pages of products, one product, and the categories. These are the same for every visitor. `Cache` has two
+classes, one in the memory of the server and one for Redis, and both pass the same tests.
+
+- **Never cached:** what somebody searches for, because it is different every time and can be about a person. Reviews, because they hold names, and a deleted account
+  has to disappear at once. Accounts, sessions, limits, orders, everything for admins. The checkout reads the products from the database.
+- **Cleared** by `ProductService` and `ReviewService`, after the change is committed. A review clears only when it changes the rating. Not by orders: they would empty the cache exactly when most people buy, and
+  the code of the money would depend on it. So stock that an order moves can be 30 seconds old in the catalog.
+- **By version.** In Redis, each group of entries has a random id that is a part of its keys, and a clear writes a new one. A slow read that began before the
+  change saves its old value under the old id, where nobody looks. In memory, a clear also takes out what
+  is being loaded, with the same effect.
+- **The memory has a limit in bytes** and none for the number of entries. Each entry counts as two bytes for each character of its JSON and a fixed part, so many empty pages
+  cannot fill the memory either.
+- **Two versions of the shop** during an update do not read each other's answers: the key holds a hash of what the answers look like. A clear reaches both.
+- **Redis is a help and never needed.** Nothing waits for its connection. A command that takes half a second is given up, and then the shop leaves Redis alone for five
+  seconds. A clear that fails is tried again, by the server that made the change: before its next read, and when Redis is back. Until then that server reads from the
+  database. Another server can show the old value until then, or until the lifetime is over.
+- Many visitors who ask for the same thing at the same moment cause one read on each server.
+
 ## Security
 
 | Risk | What the shop does |
@@ -175,6 +196,8 @@ database only knows that a picture exists and when it was last used.
   all storages behave alike. The price is that they pass through the server. Browsers keep them for a year, and a proxy or a CDN in front
   can do the same.
 - **The packages of Amazon and Microsoft** sign the requests, because that is nothing to write ourselves. Only the one that is needed is loaded.
+- **The cache is in memory, and Redis is a choice.** For one server, memory is faster and one part less. Redis is for several servers, so that a new price shows on all of
+  them at once. Sessions and limits stay in the database: with an empty cache, everybody would be signed out and the limits against guessing would be gone.
 - **Node.js runs the TypeScript as it is** during development and in tests. For production, esbuild joins it into a few files.
 
 ## Limits

@@ -18,6 +18,7 @@ check and the session, the upload of pictures (raw body, admins only), the JSON 
 | `jobs/` | the schedule. What runs is listed in `createJobs` (`services.ts`) |
 | `database/` | documents, transactions, leases, migrations, search helpers |
 | `storage/` | files, in a folder, S3 or Azure Blob Storage. Nothing else knows which one it is |
+| `cache/` | what may be forgotten at any moment, in memory or in Redis. Nothing else knows which one it is |
 | `shop/` | limits against guessing and flooding |
 | `http/` | the router, errors, security headers, OpenAPI |
 | `settings/` | one file for each topic: the settings, their defaults and what they may be. `config.ts` puts them together |
@@ -35,6 +36,8 @@ check and the session, the upload of pictures (raw body, admins only), the JSON 
 - **Stripe** is only called in `stripe.gateway.ts`. "Not there", "refused" and "no answer" are three different things; a caller has to handle each.
 - **A file** never goes into the database. Its document comes first and says that the file may be there, then the file; deleting marks the document, removes the file, then the
   document. So nothing is left behind that no document knows. See `image.service.ts`.
+- **What the catalog shows** is read through `CatalogCache`. Whoever changes a product clears it, after the change is committed and never inside the transaction. Only orders do
+  not touch it. Nothing personal goes into it, and nothing that decides what somebody pays comes out of it.
 - **A setting** is a line in the file of its topic in `settings/`, with a sentence that says what to write when it is wrong, never with the value. A service gets its topic, not
   the whole config. What the pages need goes into `shopConfigDTO`.
 - **A limit** is a setting in `settings/limits.ts`, with a fixed maximum. `check` throws, `allows` stays silent where an error would tell a secret.
@@ -51,5 +54,5 @@ check and the session, the upload of pictures (raw body, admins only), the JSON 
 
 `TestShop.open()` starts a whole shop with its own database and its own stand-in for Stripe, on a free port. `shop.customer()`, `shop.admin()`, `shop.product()` and
 `shop.placeOrder()` make what a test needs; a `TestClient` calls the API like a browser. To test two things at the same moment, start both and await them together;
-do not wait for a time. The stand-in cannot tell whether a request is right for Stripe: `stripe-contract.test.ts` sends the requests of `StripeGateway` to stripe-mock, or to a
+do not wait for a time. The cache of the catalog is off; `cache.test.ts` turns it on. The stand-in cannot tell whether a request is right for Stripe: `stripe-contract.test.ts` sends the requests of `StripeGateway` to stripe-mock, or to a
 test account. Extend it with every new call, and let the stand-in answer as Stripe does there.

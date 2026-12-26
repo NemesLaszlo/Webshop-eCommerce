@@ -32,9 +32,9 @@ const runJob = async (services = shop.services) => {
 }
 /** The same shop with another number of years, and with a log that the test can read. */
 const servicesWith = ({ years = 8, lines = [] as string[] }) => {
-  const { database, files, config } = shop
+  const { database, files, cache, config } = shop
   const log = createLog({ logLevel: 'info', isProduction: true }, { write: (line: string) => { lines.push(line) } })
-  return createServices({ database, files, log, config: { ...config, shop: { ...config.shop, keepOrderDataYears: years } } })
+  return createServices({ database, files, cache, log, config: { ...config, shop: { ...config.shop, keepOrderDataYears: years } } })
 }
 
 const stored = (id: ObjectId) => shop.services.store.get(id)
