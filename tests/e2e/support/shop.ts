@@ -26,8 +26,9 @@ export class Shop {
     const { mongoUri, stripeUrl } = (await (await fetch(`${CONTROL_URL}/addresses`)).json()) as { mongoUri: string; stripeUrl: string }
     const config = readConfig(shopSettings(mongoUri, stripeUrl, 'whsec_unused'))
     const files = await openFileStore(config.storage)
-    const database = await Database.connect(config.mongoUri)
-    return new Shop(database, createServices({ database, files, config, log: createLog(config) }))
+    const log = createLog(config)
+    const database = await Database.connect(config.mongoUri, log)
+    return new Shop(database, createServices({ database, files, config, log }))
   }
 
   async close(): Promise<void> {

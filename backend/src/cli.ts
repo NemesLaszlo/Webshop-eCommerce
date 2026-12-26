@@ -42,7 +42,7 @@ if (command === 'test-email') {
 
 const log = createLog({ ...config, logLevel: 'warn' })
 const files = await openFileStore(config.storage)
-const database = await Database.connect(config.mongoUri)
+const database = await Database.connect(config.mongoUri, log)
 const services = createServices({ database, files, config, log })
 try {
   await migrate(database, files, log)
