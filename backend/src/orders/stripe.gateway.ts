@@ -42,14 +42,29 @@ export function stripeProblemOf(error: unknown): StripeProblem | null {
   return null
 }
 
+/** Stripe answered, but what it said did not stay the same for long enough to write it down. */
+export class UnsettledError extends Error {}
+
 const TEMPORARY = [
-  Stripe.errors.StripeConnectionError, Stripe.errors.StripeRateLimitError, Stripe.errors.StripeAPIError, Stripe.errors.StripeAuthenticationError,
+  UnsettledError, Stripe.errors.StripeConnectionError, Stripe.errors.StripeRateLimitError, Stripe.errors.StripeAPIError, Stripe.errors.StripeAuthenticationError,
 ]
 /**
- * Whether the same call can work later: no connection, a limit, an error at Stripe, or a key that Stripe does not accept, until somebody writes the
- * right one. Everything else is about the one object, or about a right that is missing.
+ * Whether the same call can work later: no connection, a limit, an error at Stripe, an object that kept changing, or a key that Stripe does not accept,
+ * until somebody writes the right one. Everything else is about the one object, or about a right that is missing.
  */
 export const isTemporary = (error: unknown): boolean => error instanceof AppError && TEMPORARY.some((kind) => error.cause instanceof kind)
+
+/** The package refuses a signature of the webhook that is older than this, so a clock that is further ahead makes it refuse every one. */
+export const CLOCK_TOLERANCE = 5 * 60_000
+
+/** By how many milliseconds the clock of this server is ahead of Stripe's. NaN when the answer came without a time. */
+const clockLeadOf = ({ lastResponse: { headers } }: Pick<Stripe.Response<unknown>, 'lastResponse'>): number => Date.now() - Date.parse(headers.date ?? '')
+
+/** Null when the clock is right enough, or when that is not known. */
+export const clockProblemOf = (lead: number): string | null =>
+  Math.abs(lead) > CLOCK_TOLERANCE
+    ? `The clock of this server is ${Math.round(Math.abs(lead) / 60_000)} minutes ${lead > 0 ? 'ahead of' : 'behind'} that of Stripe. Set it right.`
+    : null
 
 /** For what is only shown, and decides nothing about money. After a payment, or for a page, nobody waits a minute for it. */
 const DETAIL_OPTIONS: Stripe.RequestOptions = { timeout: 5_000, maxNetworkRetries: 1 }
@@ -199,9 +214,12 @@ export class StripeGateway {
     return this.readNamed(id, () => this.stripe.balanceTransactions.retrieve(id, {}, DETAIL_OPTIONS))
   }
 
-  /** Reads one object, or finds that there is none, to see whether the key may do it. The methods from here to `getAccount` are for `StripeCheck` alone. */
-  async readOne(list: ListName): Promise<void> {
-    await this.call<unknown>(() => this.stripe[list].list({ limit: 1 }))
+  /**
+   * Reads one object, or finds that there is none, to see whether the key may do it. Returns what `clockProblemOf` takes. The methods from here to
+   * `getAccount` are for `StripeCheck` alone.
+   */
+  readOne(list: ListName): Promise<number> {
+    return this.call(async () => clockLeadOf(await this.stripe[list].list({ limit: 1 })))
   }
 
   /** A payment that nobody can pay: it has no payment method, and nobody confirms it. Cancel it afterwards. */
@@ -232,12 +250,15 @@ export class StripeGateway {
 
   /**
    * Shows `use` every event of these types since then, in no certain order. Stripe keeps them for 30 days. It needs the right to read events, and
-   * fails like `getCharge`.
+   * fails like `getCharge`. Returns what `clockProblemOf` takes.
    */
-  forEachEvent(types: readonly string[], since: Date, use: (event: Stripe.Event) => void): Promise<void> {
+  forEachEvent(types: readonly string[], since: Date, use: (event: Stripe.Event) => void): Promise<number> {
     return this.call(async () => {
       const created = { gte: Math.floor(since.getTime() / 1_000) }
-      for await (const event of this.stripe.events.list({ types: [...types], created, limit: 100 })) use(event)
+      const list = this.stripe.events.list({ types: [...types], created, limit: 100 })
+      const clockLead = clockLeadOf(await list)
+      for await (const event of list) use(event)
+      return clockLead
     })
   }
 

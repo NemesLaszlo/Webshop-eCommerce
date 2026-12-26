@@ -146,6 +146,21 @@ it('makes the links to email addresses expire, and leaves accounts as they are',
   expect(await users.findOne({ email })).toEqual(account)
 })
 
+it('makes the collection for the events of Stripe, and keeps what is in it', async () => {
+  const { db, stripeStatus, migrations } = shop.database
+  await stripeStatus.drop()
+  const migrateAgain = async () => {
+    await migrations.deleteOne({ _id: '2026-12-26-stripe-status' })
+    await migrate(shop.database, shop.files, log)
+  }
+  await migrateAgain()
+  expect(await db.listCollections({ name: 'stripeStatus' }).toArray()).toHaveLength(1)
+  const caughtUpTo = new Date('2026-12-26')
+  await shop.services.stripeStatus.setCaughtUp(caughtUpTo)
+  await migrateAgain()
+  expect(await shop.services.stripeStatus.read()).toMatchObject({ caughtUpTo })
+})
+
 it('starts to count what banks took, and the database refuses to give away more than was paid', async () => {
   const customer = await shop.customer()
   const items = [{ productId: (await shop.product()).id, quantity: 1 }]

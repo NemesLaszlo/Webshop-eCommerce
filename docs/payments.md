@@ -183,6 +183,7 @@ docker compose exec shop node backend/dist/cli.js check-stripe
 It prints a line for each check, with `ok`, `PROBLEM` or `not checked`, and ends with the exit code 1 when there is a problem:
 
 - Stripe takes the secret key, and the key may read what the shop needs. For each right that is missing, it says what the shop loses.
+- The clock of the server is at most 5 minutes off.
 - A payment can be opened, and the publishable key belongs to the same account.
 - The event of this payment arrives at the webhook. This takes up to 30 seconds.
 - The webhook endpoint gets all twelve events, the domain is registered for Apple Pay, Google Pay and Link, and the account can take payments and pay out.
@@ -203,9 +204,12 @@ Dashboard or a dispute is found although its event was lost. What the shop knows
 
 - Stripe keeps events for 30 days. When the shop was away for longer, the log has an error with the time to look at in the Dashboard.
 - When Stripe does not answer, the next run starts at the same place again.
+- When the clock of the server is more than 5 minutes off, the run ends with an error in the log that says so, and nothing is lost: once the clock is right, the
+  next run starts at the same place. With a clock that is ahead, the webhook refuses every event until then.
 - An event that can never be handled, for example because Stripe does not know its object, is in the log and does not stop the others. After you gave a
   restricted key a right that it lacked, look at the payments of that time in the Dashboard, because those events are not read again.
-- A shop that is online notices when Stripe has an event that is older than 15 minutes and the webhook brought neither this one nor a newer one.
+- A shop that is online notices when Stripe has an event that is older than 15 minutes and the webhook brought neither this one nor a newer one. This
+  starts with the first run, so events from before an update do not count.
 
 ### Emails when something is wrong
 

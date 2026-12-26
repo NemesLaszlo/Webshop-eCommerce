@@ -127,6 +127,13 @@ const MIGRATIONS: Migration[] = [
       await db.command({ collMod: 'orders', validator, validationLevel: 'strict', validationAction: 'error' })
     },
   },
+  {
+    name: '2026-12-26-stripe-status',
+    // Its only document is found by the id and needs no index. The version before does not know the collection.
+    run: async ({ db }) => {
+      if (!(await db.listCollections({ name: 'stripeStatus' }).hasNext())) await db.createCollection('stripeStatus')
+    },
+  },
 ]
 
 /** Brings the database to the state that this version needs. When several servers start at once, one does it and the others wait. */

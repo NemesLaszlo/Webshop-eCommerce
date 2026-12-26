@@ -26,7 +26,7 @@ beforeEach(async () => {
   const { stripe, database } = shop
   stripe.failing.clear()
   stripe.requests.length = stripe.inputs.length = 0
-  Object.assign(stripe, { isDown: false, downStatus: 500, downMessage: 'Out of order', account: ACCOUNT, publishableKey: /^pk_(test|live)_stand_in$/, beforeAnswer: null })
+  Object.assign(stripe, { isDown: false, downStatus: 500, downMessage: 'Out of order', account: ACCOUNT, publishableKey: /^pk_(test|live)_stand_in$/, beforeAnswer: null, clockLead: 0 })
   stripe.webhookEndpoints.splice(0, Infinity, { url: ENDPOINT, status: 'enabled', enabled_events: [...HANDLED_EVENTS] })
   stripe.paymentMethodDomains.splice(0, Infinity, DOMAIN)
   await database.stripeStatus.deleteMany({})
@@ -62,7 +62,7 @@ describe('check-stripe', () => {
     const { lines, problems, notChecked, textOf } = await check()
     expect([problems, notChecked]).toEqual([[], []])
     expect(lines.map(({ name }) => name)).toEqual([
-      'Secret key', 'Read payments', 'Read charges', 'Read refunds', 'Read disputes', 'Read fees', 'Read events', 'Open a payment', 'Publishable key', 'Cancel the payment',
+      'Secret key', 'Clock', 'Read payments', 'Read charges', 'Read refunds', 'Read disputes', 'Read fees', 'Read events', 'Open a payment', 'Publishable key', 'Cancel the payment',
       'Event of the payment', 'Webhook endpoint', 'Domain for wallets', 'Account',
     ])
     const [payment] = checkPayments().slice(-1)
@@ -80,7 +80,7 @@ describe('check-stripe', () => {
     const id = checkPayments().at(-1)?.id
     expect(shop.stripe.requests.filter((request) => !request.startsWith('GET '))).toEqual(['POST /v1/payment_intents', `POST /v1/payment_intents/${id}/cancel`])
     expect(shop.stripe.inputs.join()).not.toMatch(/confirm|capture|payment_method=|orderId/)
-    expect(lines).toHaveLength(14)
+    expect(lines).toHaveLength(15)
   })
 
   it('stops when Stripe does not take the key, or does not answer', async () => {
@@ -89,6 +89,16 @@ describe('check-stripe', () => {
     Object.assign(shop.stripe, { downStatus: 500 })
     expect((await check()).lines).toMatchObject([{ name: 'Secret key', result: 'problem', text: expect.stringContaining('Try again later') as string }])
     expect(shop.stripe.inputs).toEqual([])
+  })
+
+  it('finds a clock that is further off than the webhook allows', async () => {
+    onCancel(sendCanceled)
+    shop.stripe.clockLead = -4 * 60_000
+    expect((await check()).problems).toEqual([])
+    shop.stripe.clockLead = -10 * 60_000
+    const { problems, textOf } = await check()
+    expect(problems).toEqual(['Clock'])
+    expect(textOf('Clock')).toContain('The clock of this server is 10 minutes ahead of that of Stripe')
   })
 
   it('names each right that the key lacks and what the shop loses, which is no problem', async () => {
@@ -260,7 +270,7 @@ describe('the command', () => {
     const good = await runCommand()
     expect(good.text).toMatch(/^ok {11}Secret key: /)
     expect(good.text).toMatch(/^not checked {2}Webhook endpoint: /m)
-    expect(good.text.trim().split('\n')).toHaveLength(14)
+    expect(good.text.trim().split('\n')).toHaveLength(15)
     expect(good.code).toBe(0)
     Object.assign(shop.stripe, { isDown: true, downStatus: 401, downMessage: 'Invalid API Key provided: sk_test_stand_in' })
     const bad = await runCommand()

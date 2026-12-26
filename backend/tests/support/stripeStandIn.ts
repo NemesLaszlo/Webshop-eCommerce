@@ -130,6 +130,8 @@ export class StripeStandIn {
   refundRefusal: string | null = null
   /** The status that the refunds of one payment get, by the id of the payment. */
   readonly refundStatusOf = new Map<string, string>()
+  /** By how many milliseconds the clock of Stripe is ahead of the one here. */
+  clockLead = 0
   /** Runs before an answer is sent, to put something in between. */
   beforeAnswer: ((request: string) => Promise<void>) | null = null
   private readonly answers = new Map<string, unknown>()
@@ -236,7 +238,8 @@ export class StripeStandIn {
     if (text) this.inputs.push(decodeURIComponent(text))
     const send = (status: number, body: unknown) => {
       // Without this header, the package of Stripe would try again and make the tests slow.
-      res.writeHead(status, { 'content-type': 'application/json', 'stripe-should-retry': 'false' }).end(JSON.stringify(body))
+      const date = new Date(Date.now() + this.clockLead).toUTCString()
+      res.writeHead(status, { 'content-type': 'application/json', date, 'stripe-should-retry': 'false' }).end(JSON.stringify(body))
     }
     if (this.isDown) return send(this.downStatus, { error: { type: 'api_error', message: this.downMessage } })
     const key = req.headers['idempotency-key']

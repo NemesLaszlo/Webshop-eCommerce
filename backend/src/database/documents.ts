@@ -227,6 +227,8 @@ export interface StripeStatusDocument {
   refused?: { at: Date; reason: WebhookRefusal; type: string }
   /** Everything that Stripe had until then was looked at. See `EventCatchUpService`. */
   caughtUpTo?: Date
+  /** The first `caughtUpTo`. Of older events, nobody wrote down whether the webhook brought them. */
+  watchedSince?: Date
   /** Stripe's time of the newest event that the webhook should have brought and did not. */
   missedAt?: Date
   /** When the last email about each problem was written, so that there is one a day. One for all could hide the only one that `away` gets. */

@@ -13,7 +13,7 @@ afterAll(() => shop[Symbol.asyncDispose]())
 beforeEach(async () => {
   shop.stripe.events.length = 0
   shop.stripe.failing.clear()
-  Object.assign(shop.stripe, { isDown: false, refundStatus: 'succeeded', beforeAnswer: null })
+  Object.assign(shop.stripe, { isDown: false, refundStatus: 'succeeded', beforeAnswer: null, clockLead: 0 })
   await shop.database.stripeStatus.deleteMany({})
   await shop.database.mails.deleteMany({})
 })
@@ -143,6 +143,37 @@ describe('the catch-up', () => {
   })
 })
 
+describe('a clock that is off', () => {
+  it.each([['ahead of', -10], ['behind', 10]])('ends the run with an error when it is %s that of Stripe, and loses no event', async (direction, lead) => {
+    const before = ago(20 * MINUTE)
+    await setCaughtUp(before)
+    const { id, intentId } = await paidOrder()
+    const { run } = createServer({ isOnline: true })
+    shop.stripe.clockLead = lead * MINUTE
+    await expect(run()).rejects.toThrow(`The clock of this server is 10 minutes ${direction} that of Stripe`)
+    expect((await status()).caughtUpTo).toEqual(before)
+
+    // Stripe wrote this down after the run, but the clock that was ahead had an older time for it.
+    refundUnheard('re_clock', intentId, 100, ago(9 * MINUTE))
+    shop.stripe.clockLead = 0
+    await run()
+    expect((await stored(id)).refundedAmount).toBe(100)
+  })
+
+  it('sends no alert that the shop was away when it is ahead by many days', async () => {
+    await setCaughtUp(ago(40 * DAY))
+    shop.stripe.clockLead = -40 * DAY
+    await expect(createServer({ isOnline: true }).run()).rejects.toThrow('57600 minutes ahead of that of Stripe')
+    expect(await shop.mailsTo(ALERTS)).toEqual([])
+  })
+
+  it('does not matter when it is less than the overlap', async () => {
+    shop.stripe.clockLead = -4 * MINUTE
+    await shop.services.eventCatchUp.run()
+    expect((await status()).caughtUpTo?.getTime()).toBeGreaterThan(Date.now() - MINUTE)
+  })
+})
+
 describe('a fault that passes', () => {
   it.each([['no connection', 0], ['a limit that stays', 429], ['an error at Stripe', 500], ['a wrong key', 401]])(
     'ends the run when it is %s, and the next run does everything again without harm', { timeout: 40_000 }, async (_, failure) => {
@@ -191,6 +222,28 @@ describe('a fault that passes', () => {
     vi.restoreAllMocks()
     await shop.services.eventCatchUp.run()
     expect((await stored(second.id)).refundedAmount).toBe(100)
+  })
+
+  it('of a dispute that changes each time it is read keeps the event for the next run', async () => {
+    const { id, intentId } = await paidOrder()
+    disputeUnheard('dp_restless', intentId, 'lost')
+    const before = ago(10 * MINUTE)
+    await setCaughtUp(before)
+    let isWon = false
+    shop.stripe.beforeAnswer = (request) => {
+      isWon = !isWon
+      if (request === 'GET /v1/disputes/dp_restless') shop.stripe.setDispute('dp_restless', intentId, isWon ? 'won' : 'lost')
+      return Promise.resolve()
+    }
+    const { run, problems } = createServer()
+    await run()
+    expect((await status()).caughtUpTo).toEqual(before)
+    expect(problems()).toMatchObject([{ level: 40, type: 'charge.dispute.created' }])
+
+    shop.stripe.beforeAnswer = null
+    shop.stripe.setDispute('dp_restless', intentId, 'lost')
+    await run()
+    expect(await stored(id)).toMatchObject({ status: 'refunded', disputes: [{ status: 'lost' }] })
   })
 
   it('of the database keeps the event for the next run', async () => {
@@ -300,8 +353,9 @@ describe('after a break of 40 days', () => {
 describe('an event that the webhook did not bring', () => {
   const alerts = () => shop.mailsTo(ALERTS)
   const missedOnOverview = async () => (await (await shop.admin()).call(api.admin.overview, {})).data.webhook.missedAt
-  /** The run before was so long ago. */
+  /** The shop has asked for a long time, and the run before was 15 minutes ago. */
   const missed = async (age: number) => {
+    await setCaughtUp(ago(DAY))
     await setCaughtUp(ago(15 * MINUTE))
     const { created } = shop.stripe.addEvent('payment_intent.canceled', { id: 'pi_missed', object: 'payment_intent', metadata: {} }, ago(age))
     return new Date(created * 1_000)
@@ -341,6 +395,28 @@ describe('an event that the webhook did not bring', () => {
     await createServer({ isOnline: true }).run()
     expect((await status()).missedAt).toBeUndefined()
     expect(await alerts()).toEqual([])
+  })
+
+  it('does not count when it is older than the first run, because the version before did not write down what it took', async () => {
+    const { run } = createServer({ isOnline: true })
+    await run()
+    shop.stripe.addEvent('payment_intent.canceled', { id: 'pi_taken', object: 'payment_intent', metadata: {} }, ago(16 * MINUTE))
+    await run()
+    expect((await status()).missedAt).toBeUndefined()
+    expect(await alerts()).toEqual([])
+  })
+
+  it('is not hidden by an event with a time in the future, and the clock may be a little behind', async () => {
+    const send = async (created: Date) => {
+      const event = { id: 'evt_future', object: 'event', type: 'customer.created', created: Math.floor(created.getTime() / 1_000), data: { object: { id: 'cus_1' } } }
+      expect(await shop.stripe.deliver(shop.url, event)).toBe(200)
+    }
+    const slightlyLater = new Date(Math.floor(Date.now() / 1_000) * 1_000 + 2 * MINUTE)
+    await send(slightlyLater)
+    expect((await status()).accepted?.eventCreated).toEqual(slightlyLater)
+    await send(new Date(Date.now() + 365 * DAY))
+    const { accepted } = await status()
+    expect(accepted?.eventCreated.getTime()).toBeLessThanOrEqual(Date.now() + 5 * MINUTE)
   })
 
   it('does not count when the webhook brought a newer one, before or after', async () => {

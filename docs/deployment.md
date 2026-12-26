@@ -327,7 +327,8 @@ backup is back, until the job runs again. Accounts that were deleted after the b
 
 Payments go on while the shop is stopped. After it starts again, it asks Stripe about every waiting order whose time is over, before it cancels
 one. It also asks for the events of Stripe since the backup, up to 30 days, so refunds and
-disputes from that time come back. Orders that were made after the backup are missing, but their payments are in the Stripe Dashboard, with the number of the order.
+disputes from that time come back. The shop does not know any more which of them the webhook brought, so one warning about events that did not arrive can be
+wrong. Orders that were made after the backup are missing, but their payments are in the Stripe Dashboard, with the number of the order.
 
 This is for the database and the folder of the Compose file. With a hosted database, S3 or Azure, use the backup of the provider, for example
 versions of the files in the bucket. Without one, a picture that is deleted by mistake is gone.
