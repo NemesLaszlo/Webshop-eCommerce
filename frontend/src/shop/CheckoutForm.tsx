@@ -8,6 +8,7 @@ import { cart } from '../lib/cart.ts'
 import { countryName, useMoney } from '../lib/format.ts'
 import { liftFields, placeError, reword } from '../lib/serverErrors.ts'
 import { useForm } from '../lib/useForm.ts'
+import { usePageGone } from '../lib/usePageGone.ts'
 import { useSentIds } from '../lib/useSentIds.ts'
 import { OrderLines } from '../orders/OrderLines.tsx'
 import { Button, ErrorNote, TextLink } from '../ui/controls.tsx'
@@ -33,6 +34,7 @@ export function CheckoutForm({ items, quote, isOld, lastAddress }: { items: Cart
   const client = useQueryClient()
   const refresh = useRefresh()
   const navigate = useNavigate()
+  const pageGone = usePageGone()
   const options = countries.map((code) => ({ value: code, label: countryName(code) })).sort((a, b) => a.label.localeCompare(b.label))
   const sent = useSentIds()
   const [wasSent, setSent] = useState(false)
@@ -66,8 +68,9 @@ export function CheckoutForm({ items, quote, isOld, lastAddress }: { items: Cart
     await keepAnswer(client, orderKey(order.id), order)
     // The products have less stock now.
     void refresh(api.orders.list, api.catalog.product)
-    // First away from here, or this page would show an empty cart for a moment.
-    await navigate(`/orders/${order.id}`, { replace: true, flushSync: true })
+    void navigate(`/orders/${order.id}`, { replace: true })
+    // Without its products, this page would say that the cart is empty.
+    await pageGone()
     cart.remove(...items.map((item) => item.productId))
   })
   const field = (name: Exclude<keyof typeof initial, 'country'>) => ({ ...form.field(name), value: form.values[name] })
