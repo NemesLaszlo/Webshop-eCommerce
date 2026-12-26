@@ -1,6 +1,6 @@
 import { api } from '@webshop/shared'
 import { ADDRESS, call, PASSWORD, payOrder, placeOrder, placePaidOrder, unique } from './support/shop.ts'
-import { CARDS, readPayment, setPayment, setRefunds, tellShop } from './support/stripe.ts'
+import { CARDS, readPayment, reportDispute, setPayment, setRefunds, tellShop } from './support/stripe.ts'
 import { changeSettings, checkOut, comeBack, expect, fillAddress, fillCart, holdBack, linkTo, loseNextOrder, menu, pay, signIn, signUp, test } from './support/test.ts'
 
 test('from the search to a paid order, with a new account on the way', { tag: '@everywhere' }, async ({ page, shop }) => {
@@ -453,6 +453,35 @@ test('an order that was paid after its end says what became of the money', async
   await expect(state.getByText('A refund did not work, so we still owe you €34.90 and have to send it again.')).toBeVisible()
   await expect(state.getByText('Your payment came after that.')).toBeVisible()
   await expect(state.getByText('We did not receive any money')).toHaveCount(0)
+
+  await reportDispute(`dp_${unique()}`, paymentId, 'lost')
+  await page.reload()
+  await expect(state.getByText('Your payment came after that. Your bank took it back.')).toBeVisible()
+  await expect(state.getByText(/We did not receive any money|still owe/)).toHaveCount(0)
+})
+
+test('a customer reads what their bank took back', async ({ page, shop }) => {
+  const { id } = await shop.product()
+  const email = await signUp(page)
+  const order = await placePaidOrder(page.request, [{ productId: id, quantity: 1 }])
+  const paymentId = (await shop.orderOf(email)).paymentIntentId ?? ''
+  const disputeId = `dp_${unique()}`
+  const state = page.getByRole('region', { name: 'Status' })
+  const items = page.getByRole('region', { name: 'Items' })
+
+  await reportDispute(disputeId, paymentId, 'lost', { amount: 1_000 })
+  await page.goto(`/orders/${order.id}`)
+  await expect(state.getByText('Your bank took back €10.00 of this payment.')).toBeVisible()
+  await expect(items.getByText('−€10.00')).toBeVisible()
+
+  await reportDispute(disputeId, paymentId, 'lost')
+  await page.reload()
+  await expect(state.getByText('This order was refunded.')).toBeVisible()
+  await expect(state.getByText('Your bank took the payment back.')).toBeVisible()
+  await expect(state.getByText(/We paid back|still owe/)).toHaveCount(0)
+  await expect(items.getByText('Taken back by the bank')).toBeVisible()
+  await expect(items.getByText('−€34.90')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Progress' }).getByRole('listitem').filter({ hasText: 'Refunded' })).toContainText('€34.90')
 })
 
 test('a canceled order is not what the lists still say', async ({ page, shop }) => {

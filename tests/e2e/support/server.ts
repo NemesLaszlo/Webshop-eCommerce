@@ -25,8 +25,8 @@ const control = createServer((req, res) => {
     let text = ''
     for await (const chunk of req) text += String(chunk)
     if (req.method === 'POST' && req.url === '/disputes') {
-      const { id, paymentId, status } = JSON.parse(text) as { id: string; paymentId: string; status: string }
-      res.setHeader('content-type', 'application/json').end(JSON.stringify(stripe.setDispute(id, paymentId, status)))
+      const { id, paymentId, status, details } = JSON.parse(text) as { id: string; paymentId: string; status: string; details?: Parameters<typeof stripe.setDispute>[3] }
+      res.setHeader('content-type', 'application/json').end(JSON.stringify(stripe.setDispute(id, paymentId, status, details)))
       return
     }
     const { pathname, searchParams } = new URL(req.url ?? '', 'http://control')
@@ -37,11 +37,11 @@ const control = createServer((req, res) => {
     }
     const id = /^\/payments\/(\w+)$/.exec(req.url ?? '')?.[1] ?? ''
     if (req.method === 'POST') {
-      const { status, error, refundStatus } = JSON.parse(text) as { status?: Parameters<typeof stripe.setIntent>[1]; error?: string; refundStatus?: string }
+      const { status, error, refundStatus, isAlsoFailed } = JSON.parse(text) as { status?: Parameters<typeof stripe.setIntent>[1]; error?: string; refundStatus?: string; isAlsoFailed?: boolean }
       if (status) stripe.setIntent(id, status, error)
       if (refundStatus) {
         stripe.refundStatusOf.set(id, refundStatus)
-        for (const refund of stripe.refunds.values()) if (refund.payment_intent === id) refund.status = refundStatus
+        for (const refund of stripe.refunds.values()) if (refund.payment_intent === id && (isAlsoFailed || refund.status !== 'failed')) refund.status = refundStatus
       }
     }
     const answer = req.url === '/addresses' ? { mongoUri: mongoUri.href, stripeUrl } : { ...stripe.intents.get(id), refunds: [...stripe.refunds.values()].filter((refund) => refund.payment_intent === id) }

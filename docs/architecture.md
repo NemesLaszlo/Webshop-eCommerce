@@ -30,6 +30,7 @@ cancel: defineEndpoint({
 | What happens after a payment | `backend/src/orders/payment.service.ts`, see [Payments](payments.md) |
 | What the shop looks up when an event of Stripe was lost | `backend/src/orders/eventCatchUp.service.ts` |
 | What `check-stripe` looks at | `backend/src/orders/stripeCheck.ts` |
+| What a refund or a dispute does to the money of an order | `backend/src/orders/orderMoney.ts` |
 | What admins see of a payment | `backend/src/orders/adminPayment.service.ts` |
 | Shipping cost and tax | `shared/src/money.ts` |
 | A collection or an index | a new migration in `backend/src/database/migrations.ts` |
@@ -101,7 +102,7 @@ formats of pictures, and how many unpaid orders are too many.
 ![The collections and how they refer to each other](diagrams/data-model.png)
 
 An order keeps its own copy of names, prices and tax, so it stays as it was when a product changes. The database itself refuses a negative
-stock and a refund above the total, in case the code ever has a bug.
+stock, and refunds and lost disputes that are together above the total, in case the code ever has a bug.
 
 There is one exception. Some years after the order, `OldOrderService` removes the personal data when the account was deleted. It reads all old orders
 once, by the index on `createdAt`, and changes each one in a transaction of its own that looks at the order again. So a refund that starts at the same moment wins,

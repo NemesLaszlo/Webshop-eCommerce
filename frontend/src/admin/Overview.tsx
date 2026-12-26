@@ -25,7 +25,7 @@ export function Overview({ overview: { openDisputeCount, owedRefundCount, toShip
             <h2 id="attention" className={`${HEADING} mb-2`}>Needs attention</h2>
             {/* One order can be in both, so there is no sum. */}
             <ul className="space-y-1">
-              {openDisputeCount > 0 && <li>{count(openDisputeCount, 'order')} with an open dispute. Answer it in the Stripe Dashboard in time.</li>}
+              {openDisputeCount > 0 && <li>{count(openDisputeCount, 'order')} with an open dispute or a question from a bank. Answer in the Stripe Dashboard in time.</li>}
               {owedRefundCount > 0 && <li>{count(owedRefundCount, 'order')} with a failed refund. The customer still waits for the money.</li>}
             </ul>
             <p className="mt-2"><TextLink to="/admin/orders?needsAttention=true" className="text-danger!">See what needs attention</TextLink></p>
@@ -40,7 +40,7 @@ export function Overview({ overview: { openDisputeCount, owedRefundCount, toShip
           {lowStock.length > 0 ? words.some : words.none}
         </Tile>
         <Tile look={{ tone: 'teal', icon: ShoppingBag }} name="Orders" value={formatNumber(orderCount)}>Paid in the last 30 days.</Tile>
-        <Tile look={{ tone: 'green', icon: Banknote }} name="Revenue" value={money(revenue)}>In the last 30 days, after refunds.</Tile>
+        <Tile look={{ tone: 'green', icon: Banknote }} name="Revenue" value={money(revenue)}>In the last 30 days, after refunds and lost disputes.</Tile>
       </div>
       <Section title="Revenue, last 30 days" icon={ChartColumn} className={lowStock.length > 0 ? '' : 'lg:col-span-2'}>
         {/* Instead of empty axes, the sentence says it. */}
