@@ -39,15 +39,8 @@ docker compose exec shop node backend/dist/cli.js admin you@example.com
 
 Last, add the [webhook](payments.md#the-webhook-online) in the Stripe Dashboard.
 
-### Only to try it out
-
-```bash
-docker compose --profile mailbox up -d --build --wait
-docker compose exec shop node backend/dist/cli.js seed
-```
-
-The shop is at <http://localhost:8080>, and all its emails are at <http://localhost:8026>. The demo accounts have a public password, so
-`seed` refuses to run for a shop with a real address.
+To see it with demo products first, follow [Try it](../README.md#try-it). The demo accounts have a public password, so `seed` refuses to run
+for a shop with a real address.
 
 ## Settings
 

@@ -1,13 +1,16 @@
 # Webshop
 
-A complete web shop for one seller: catalog, cart, payments with Stripe, orders, refunds and an admin area. Written in TypeScript with React,
+A web shop for one seller: catalog, cart, payments with Stripe, orders, refunds and an admin area. Written in TypeScript with React,
 Express and MongoDB.
 
 - **Payments that stay correct.** Only Stripe decides whether an order is paid. Lost, late and repeated messages, a closed browser and a
   stopped server are all handled, and [tested](docs/payments.md#how-it-is-tested).
 - **Stock that stays correct.** An order takes its goods at once, holds them for 30 minutes and gives them back when nobody pays.
-- **Everything a shop needs around it.** Accounts, reviews, emails, partial refunds, parcel numbers, disputes, low stock.
-- **Easy to run.** One container and a database. Payments, stock and emails need no other service, and several servers can share the work.
+- **Also in it.** Accounts, reviews, emails, partial refunds, parcel numbers, disputes, low stock.
+- **Few parts.** One container, MongoDB, a Stripe account and a mail server. No Redis, no queue, no storage for files. Several servers can
+  share the work.
+
+What it does not do is in [Limits](docs/architecture.md#limits), for example orders without an account, or tax for several countries.
 
 ## Try it
 
@@ -15,10 +18,13 @@ You need [Docker](https://docs.docker.com/get-docker/) and a free [Stripe](https
 
 ```bash
 git clone https://github.com/NemesLaszlo/Webshop-eCommerce.git && cd Webshop-eCommerce
-cp .env.example .env      # put in the test keys, see docs/payments.md
+cp .env.example .env      # fill in the three values from Stripe, see below
 docker compose --profile mailbox up -d --build --wait
 docker compose exec shop node backend/dist/cli.js seed
 ```
+
+The two keys are on the [page for API keys](https://dashboard.stripe.com/test/apikeys). For `STRIPE_WEBHOOK_SECRET`, write `whsec_none` to try
+the shop; [Payments](docs/payments.md#setting-up-stripe) explains the real one.
 
 Open <http://localhost:8080>. The last command prints the demo accounts. Pay with the card `4242 4242 4242 4242`, any future date and any
 CVC. The emails of the shop arrive at <http://localhost:8026>.
@@ -48,8 +54,6 @@ The server describes its API at `/api/openapi.json`.
 ## Development
 
 You need [Node.js](https://nodejs.org/) 26.15 or newer and Docker.
-
-You need Node.js 26.15 or newer, and Docker.
 
 ```bash
 npm ci

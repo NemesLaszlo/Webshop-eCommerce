@@ -57,6 +57,25 @@ and a job finishes what was interrupted.
 
 A lease in the database makes sure that only one server runs a job at a time. Every job can also run twice without harm.
 
+## Inside the pages
+
+| Folder in `frontend/src/` | What |
+|---|---|
+| `shop/`, `orders/`, `account/`, `admin/` | the pages, with the parts that only they use |
+| `ui/` | the controls and the layout parts of all pages. Nothing uses the controls of the browser |
+| `api/` | the calls to the server, and what is known about them |
+| `lib/` | helpers without a look: forms, filters, the cart, formats |
+
+- **Reading.** `useQuery(read(api.orders.get, { params: { id } }))`. `Loaded` shows the waiting and the error. After a change, `useRefresh` loads
+  again what it touched.
+- **Forms.** `useForm` takes a schema from `shared`, so the browser and the server have the same rules. An error that only the server can know
+  appears at the same field.
+- **Filters and page numbers** are in the address, so the way back and a shared link work.
+- **The cart** is in the storage of the browser and holds only products and quantities. Names, prices and stock always come from the server.
+- **The payment form** is a part of the order page. An order that waits for its payment can be paid from there at any time.
+
+Every page is loaded when it is opened, so customers never load the admin area.
+
 ## Data
 
 ![The collections and how they refer to each other](diagrams/data-model.png)

@@ -17,7 +17,7 @@ So it makes no difference when a webhook is lost, late, repeated or in the wrong
 
 ## States of an order
 
-![Waiting for payment, paid, shipped, delivered, cancelled and refunded, with what leads from one to the next](diagrams/order-states.png)
+![Waiting for payment, paid, shipped, delivered, canceled and refunded, with what leads from one to the next](diagrams/order-states.png)
 
 ## When something goes wrong
 
@@ -27,12 +27,12 @@ So it makes no difference when a webhook is lost, late, repeated or in the wrong
 | The price or the stock changed | the order is refused, and the page shows what is new |
 | The card is declined | the order waits, and the customer can try another card |
 | The customer closes the page | the order can be paid from "Orders" until its time is over |
-| Nobody pays for 30 minutes | the payment is cancelled at Stripe, then the goods go back into the stock |
-| The customer pays at the moment the order is cancelled | Stripe allows only one of the two; the order follows it |
+| Nobody pays for 30 minutes | the payment is canceled at Stripe, then the goods go back into the stock |
+| The customer pays at the moment the order is canceled | Stripe allows only one of the two; the order follows it |
 | A slow payment, such as a direct debit | the order waits, and the goods stay reserved. The shop never cancels it |
-| The total is below what Stripe takes, about 0.50 EUR | the order is cancelled and the customer is told |
-| Stripe does not know a payment, for example after the keys changed | the order is cancelled, and the log has a warning |
-| A payment arrives for a cancelled order | it is paid back, and the order stays cancelled |
+| The total is below what Stripe takes, about 0.50 EUR | the order is canceled and the customer is told |
+| Stripe does not know a payment, for example after the keys changed | the order is canceled, and the log has a warning |
+| A payment arrives for a canceled order | it is paid back, and the order stays canceled |
 | The server stops after a refund was requested | the job finishes it, and looks at Stripe first so that nothing is paid back twice |
 | Somebody makes a refund in the Stripe Dashboard | the order takes it over |
 | A refund fails | the order returns to its state before, and the overview of the admins shows it until the money is paid back |
@@ -47,7 +47,7 @@ You need three values in `.env`:
 - `STRIPE_WEBHOOK_SECRET`, which belongs to the webhook.
 
 Finish open payments and refunds before you change to the keys of another account, because the new keys do not see them. An order that
-waits for such a payment is cancelled, and such a refund is shown as failed. Look in the old account whether the money went back before you
+waits for such a payment is canceled, and such a refund is shown as failed. Look in the old account whether the money went back before you
 repeat it.
 
 The payment methods come from the [settings in the Dashboard](https://dashboard.stripe.com/settings/payment_methods). Cards, wallets and
@@ -62,8 +62,10 @@ starts.
 stripe listen --forward-to localhost:5000/api/webhooks/stripe --events payment_intent.succeeded,payment_intent.processing,payment_intent.payment_failed,payment_intent.canceled,refund.created,refund.updated,refund.failed,charge.dispute.created,charge.dispute.closed
 ```
 
-Without it, payments still work: the shop asks Stripe when the customer comes back. Refunds and disputes that are made in the Dashboard do
-not arrive.
+With `docker compose up`, the shop listens on port 8080 instead of 5000.
+
+To try the shop without the Stripe CLI, write `whsec_none` as the secret. Payments still work, because the shop asks Stripe when the customer
+comes back. Refunds and disputes that are made in the Dashboard do not arrive.
 
 ### The webhook online
 
