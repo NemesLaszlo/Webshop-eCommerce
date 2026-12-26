@@ -87,13 +87,11 @@ export class ProductService {
       },
       { returnDocument: 'after' },
     )
-    if (changed) {
-      await this.cache.clear()
-      return toAdminProductDTO(changed)
-    }
-    const product = await this.database.products.findOne({ _id: id })
+    const product = changed ?? await this.database.products.findOne({ _id: id })
     if (!product) throw Errors.productNotFound()
     if (!product.lastAdjustmentIds.includes(adjustmentId)) throw Errors.insufficientStock(product.name)
+    // Also for a change that was sent again: the server may have stopped before the first one came to this line.
+    await this.cache.clear()
     return toAdminProductDTO(product)
   }
 

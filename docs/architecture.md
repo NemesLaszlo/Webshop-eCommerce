@@ -150,13 +150,17 @@ classes, one in the memory of the server and one for Redis, and both pass the sa
 
 - **Never cached:** what somebody searches for, because it is different every time and can be about a person. Reviews, because they hold names, and a deleted account
   has to disappear at once. Accounts, sessions, limits, orders, everything for admins. The checkout reads the products from the database.
-- **Cleared** by `ProductService` and `ReviewService`, after the change is committed. Not by orders: they would empty the cache exactly when most people buy, and
+- **Cleared** by `ProductService` and `ReviewService`, after the change is committed. A review clears only when it changes the rating. Not by orders: they would empty the cache exactly when most people buy, and
   the code of the money would depend on it. So stock that an order moves can be 30 seconds old in the catalog.
 - **By version.** In Redis, each group of entries has a random id that is a part of its keys, and a clear writes a new one. A slow read that began before the
-  change saves its old value under the old id, where nobody looks. In memory, a clear takes a new, empty map, with the same effect.
+  change saves its old value under the old id, where nobody looks. In memory, a clear also takes out what
+  is being loaded, with the same effect.
+- **The memory has a limit in bytes** and none for the number of entries. Each entry counts as two bytes for each character of its JSON and a fixed part, so many empty pages
+  cannot fill the memory either.
 - **Two versions of the shop** during an update do not read each other's answers: the key holds a hash of what the answers look like. A clear reaches both.
 - **Redis is a help and never needed.** Nothing waits for its connection. A command that takes half a second is given up, and then the shop leaves Redis alone for five
-  seconds. A clear that fails is not repeated, so the lifetime is the longest time that an old value can show.
+  seconds. A clear that fails is tried again, by the server that made the change: before its next read, and when Redis is back. Until then that server reads from the
+  database. Another server can show the old value until then, or until the lifetime is over.
 - Many visitors who ask for the same thing at the same moment cause one read on each server.
 
 ## Security

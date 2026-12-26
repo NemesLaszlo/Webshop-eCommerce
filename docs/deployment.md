@@ -196,11 +196,14 @@ After a change of the number, what was counted still counts. After a change of t
 
 | Name | Default | What |
 |---|---|---|
-| `CACHE` | `memory` | where the server remembers pages of the catalog: `memory` for one server, `redis` for several |
-| `REDIS_URL` | none, in Compose the Redis of the Compose file | needed for `redis`: `redis://` or, with TLS, `rediss://`, with the user and the password if there are any. Special characters in them are encoded, such as `%40` for `@` |
-| `CACHE_CATALOG_LIFETIME` | `30s` | how old the stock in the catalog can be after an order, from `0s` to `1h`. `0s` turns the cache off |
+| `CACHE` | `memory` | where the server remembers pages of the catalog: `memory` for one server, `redis` for several, `none` for no cache |
+| `CACHE_MAX_SIZE` | `64mb` | only for `memory`: about how much memory the cache may take, from `1mb` to `1gb`, with `kb`, `mb` or `gb` |
+| `REDIS_URL` | none, in Compose the Redis of the Compose file | needed for `redis`: `redis://` or, with TLS, `rediss://`, with the user if there is one, such as `redis://shop@redis.example.com:6379` |
+| `REDIS_PASSWORD` | none | the password of Redis, as it is. In `REDIS_URL`, special characters have to be encoded, such as `%40` for `@`. Use only one of the two places |
+| `REDIS_PREFIX` | `webshop:` with the host of `PUBLIC_URL` | the start of every key in Redis: up to 64 letters without accents, digits, dots, `-` or `_`, and between them also colons. Give each shop its own |
+| `CACHE_CATALOG_LIFETIME` | `30s` | how old the stock in the catalog can be after an order, from `0s` to `1h`. `0s` is the same as `CACHE=none` |
 
-[Cache](#cache) says what it does and when to use Redis.
+[Cache](#cache) says what it does and when to use Redis, with examples.
 
 ## Old orders
 
@@ -277,26 +280,52 @@ always reads the real price and the real stock from the database, so nobody pays
 | What changes | When the catalog shows it |
 |---|---|
 | a product or its stock, by an admin, and a rating | at the next visit |
-| the stock, by an order | after `CACHE_CATALOG_LIFETIME` at the latest |
+| the stock, by an order, also when goods go back because it is canceled or refunded, by an admin too | after `CACHE_CATALOG_LIFETIME` at the latest |
 | anything through a command, directly in the database, or on another server with `CACHE=memory` | the same |
 
 A page that is open in a browser keeps what it has loaded for up to 30 seconds more.
 
-**You do not need Redis for one server.** The memory of the server is faster, and there is nothing to run. With several servers, `memory` also works, but a new
-price can take 30 seconds to show on the others. With Redis, all of them show it at once. To use the one in the Compose file, write this into `.env`:
+**One server** needs no Redis. Its own memory is faster, and there is nothing to run. You do not have to write anything. This is the default:
+
+```ini
+CACHE=memory
+CACHE_MAX_SIZE=64mb
+```
+
+64 MB is enough for about 8,000 pages with 12 products. When it is full, the cache forgets what was not used for the longest time. An answer that is larger than all of
+it is not kept. The size is a guess from the length of the answers, because Node cannot say what something takes in memory. It is more often too high than too low.
+
+**Several servers** also work with `memory`, but a new price can take 30 seconds to show on the others. With Redis, all of them show it at once. To use the one in the
+Compose file, write this into `.env`, and then run `docker compose up -d --wait`:
 
 ```ini
 CACHE=redis
 COMPOSE_PROFILES=redis
 ```
 
-Then run `docker compose up -d --wait`. It has no volume and needs no backup. It holds at most 128 MB, and forgets what was not used for the longest time. For
-a Redis of your own, set `REDIS_URL` and leave `COMPOSE_PROFILES` out. Give it a limit too, with `maxmemory` and `maxmemory-policy allkeys-lru`, because visitors can ask
-for any range of prices, and each one is an entry until its time is over.
+It has no volume and needs no backup. It holds at most 128 MB, and forgets what was not used for the longest time. It needs no password, because it has no open port. If you
+set `REDIS_PASSWORD`, it takes that one.
+
+**A Redis of your own**, with TLS and a password. Leave `COMPOSE_PROFILES` out:
+
+```ini
+CACHE=redis
+REDIS_URL=rediss://shop@redis.example.com:6380
+REDIS_PASSWORD='a#b$c@d'
+REDIS_PREFIX=my-shop
+```
+
+Leave `shop@` out if Redis only has a password and no users. Give it a limit too, with `maxmemory` and `maxmemory-policy allkeys-lru`, because visitors can ask for any
+range of prices, and each one is an entry until its time is over.
 
 - When Redis is away, the shop goes on and reads from the database. The log has one line when it goes, "Redis is away", and one when it is back. `/health/ready` stays as it is.
-- A price that an admin changes while Redis is away or hangs can still show the old value after Redis is back, until `CACHE_CATALOG_LIFETIME` is over. Keep that time short.
-- Shops with different addresses can share one Redis. The host in `PUBLIC_URL` keeps them apart, so do not let a copy for tests use the same Redis with the same address.
+- When an admin changes a product while Redis is away, hangs or is full, the server that made the change does not read from the cache until it could clear it, and does that as
+  soon as Redis is back. Until then, other servers can show the old product, for `CACHE_CATALOG_LIFETIME` at the longest. The same goes for all servers when that one stops
+  before it could clear. The log says "The cache could not be cleared".
+- During the update from a version without a cache, a change through a server that still runs the old one shows after `CACHE_CATALOG_LIFETIME` at the latest.
+- Leave `readPreference` out of `MONGODB_URI`. With one that reads from secondaries, the server can load an old product right after a change, and keep it for that time.
+- Shops with different addresses can share one Redis. The host in `PUBLIC_URL` keeps them apart. A copy for tests with the same address needs a `REDIS_PREFIX` of its own. Two shops
+  with the same one would show each other's products. All servers of one shop need the same one.
 - Nothing personal gets into it: no accounts, orders or reviews, and not what somebody searches for.
 
 ## Updating
@@ -377,7 +406,7 @@ versions of the files in the bucket. Without one, a picture that is deleted by m
 - The log is JSON, one line for each request and event. Every error answer has a `requestId`, which is `req.id` in the log.
 - When customers say that they cannot register, look for "An email could not be sent". New accounts need the link in it. [`test-email`](#email) tries the mail
   server out.
-- "Redis is away" and "Redis did not do what the cache asked for" are warnings. The shop works, only without its [cache](#cache).
+- "Redis is away", "Redis did not do what the cache asked for" and "The cache could not be cleared" are warnings. The shop works, only without its [cache](#cache).
 - Look for `"level":50`: a refund that Stripe refused, an email that was given up, or a picture that the storage did not return.
 
 ```bash

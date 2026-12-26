@@ -23,8 +23,8 @@ export interface Cache {
 
 /** The cache of the settings. The package for Redis is only loaded when it is needed. Redis itself does not have to be there. */
 export async function openCache({ cache, publicUrl }: Pick<Config, 'cache' | 'publicUrl'>, log: Logger): Promise<Cache> {
-  if (cache.redisUrl === null || cache.catalogLifetime === 0) return new MemoryCache()
+  if (cache.redis === null || cache.catalogLifetime === 0) return new MemoryCache(cache.maxSize)
   const { RedisCache } = await import('./redisCache.ts')
   // Shops can share one Redis. The address is what two of them never have in common.
-  return new RedisCache(cache.redisUrl, `webshop:${publicUrl.host}:`, log)
+  return new RedisCache(cache.redis.url, `${cache.redis.prefix ?? `webshop:${publicUrl.host}`}:`, log)
 }

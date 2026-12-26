@@ -2,18 +2,20 @@ import { execFile } from 'node:child_process'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
+import { createClient } from '@redis/client'
 import { api, productDTO } from '@webshop/shared'
 import { ObjectId } from 'mongodb'
-import { createClient } from 'redis'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { openCache, type Cache } from '../src/cache/cache.ts'
 import { CatalogCache } from '../src/catalog/catalogCache.ts'
+import { readConfig } from '../src/config.ts'
 import { createLog } from '../src/log.ts'
 import { RedisLine, startRedis } from './support/redis.ts'
 import { TestShop } from './support/shop.ts'
 
 const MINUTE = 60_000
+const MEGABYTE = 1024 * 1024
 const [WARN, INFO] = [40, 30]
 
 let redis: Awaited<ReturnType<typeof startRedis>>
@@ -42,15 +44,15 @@ beforeEach(() => {
   lines = []
 })
 /** A cache as the server opens it. Its log is in `lines`. */
-const open = async (redisUrl: string | null, host = `${crypto.randomUUID()}.example`): Promise<Cache> => {
+const open = async (redisUrl: string | null, host = `${crypto.randomUUID()}.example`, { prefix = null as string | null, maxSize = MEGABYTE } = {}): Promise<Cache> => {
   const log = createLog({ logLevel: 'info', isProduction: true }, { write: (line) => void lines.push(JSON.parse(line) as (typeof lines)[number]) })
-  const cache = await openCache({ cache: { redisUrl, catalogLifetime: MINUTE }, publicUrl: new URL(`https://${host}`) }, log)
+  const cache = await openCache({ cache: { maxSize, redis: redisUrl === null ? null : { url: redisUrl, prefix }, catalogLifetime: MINUTE }, publicUrl: new URL(`https://${host}`) }, log)
   opened.push(cache)
   return cache
 }
 /** The same, as soon as Redis answers it. */
-const openReady = async (redisUrl: string | null, host?: string): Promise<Cache> => {
-  const cache = await open(redisUrl, host)
+const openReady = async (redisUrl: string | null, host?: string, prefix?: string): Promise<Cache> => {
+  const cache = await open(redisUrl, host, { prefix })
   await vi.waitUntil(() => isKept(cache), { timeout: 10_000 })
   return cache
 }
@@ -128,25 +130,62 @@ describe('the cache in memory', testCache(() => open(null)))
 describe('the cache in Redis', testCache(() => openReady(redis.url)))
 
 describe('the cache in memory', () => {
-  it('holds a thousand entries, and gives up the one that was not used for the longest time', async () => {
-    const cache = await open(null)
-    const load = vi.fn(async () => 'value')
-    const read = (key: number) => cache.read('group', String(key), MINUTE, load)
-    for (let key = 0; key < 1_000; key++) await read(key)
-    await read(0)
-    await read(1_000)
-    load.mockClear()
-    await read(0)
-    expect(load).not.toHaveBeenCalled()
-    await read(1)
-    expect(load).toHaveBeenCalledTimes(1)
+  /** Which of these entries are still there. Reading them changes nothing else, because nothing that is loaded here is kept. */
+  const keptOf = async (cache: Cache, keys: string[], group = 'group') => {
+    const kept: string[] = []
+    for (const key of keys) {
+      await cache.read(group, key, MINUTE, () => Promise.reject(new Error('gone'))).then(() => kept.push(key), () => {})
+    }
+    return kept
+  }
+  /** Takes about 200 KB, as two bytes for each character. */
+  const large = async () => 'x'.repeat(100_000)
+
+  it('gives up the entry that was not used for the longest time when it is full, in whatever group', async () => {
+    const cache = await open(null, undefined, { maxSize: MEGABYTE })
+    for (const key of ['a', 'b', 'c', 'd', 'e']) await cache.read('group', key, MINUTE, large)
+    await cache.read('group', 'a', MINUTE, large)
+    await cache.read('other', 'f', MINUTE, large)
+    expect(await keptOf(cache, ['a', 'b', 'c', 'd', 'e'])).toEqual(['a', 'c', 'd', 'e'])
+    expect(await keptOf(cache, ['f'], 'other')).toEqual(['f'])
+  })
+
+  it('has room again after a clear, and after the time of an entry is over', async () => {
+    const cache = await open(null, undefined, { maxSize: MEGABYTE })
+    for (let round = 0; round < 3; round++) {
+      for (const key of ['a', 'b', 'c', 'd']) await cache.read('group', key, MINUTE, large)
+      await cache.clear('group')
+    }
+    for (let round = 0; round < 6; round++) {
+      await cache.read('group', 'short', 1, large)
+      await sleep(5)
+    }
+    for (const key of ['a', 'b', 'c', 'd']) await cache.read('group', key, MINUTE, large)
+    expect(await keptOf(cache, ['a', 'b', 'c', 'd'])).toEqual(['a', 'b', 'c', 'd'])
+  })
+
+  it('does not keep an answer that is larger than all of it, and keeps the others', async () => {
+    const cache = await open(null, undefined, { maxSize: MEGABYTE })
+    await cache.read('group', 'small', MINUTE, async () => 'value')
+    expect(await cache.read('group', 'huge', MINUTE, async () => 'x'.repeat(MEGABYTE))).toHaveLength(MEGABYTE)
+    expect(await keptOf(cache, ['small', 'huge'])).toEqual(['small'])
+  })
+
+  it('counts what an entry takes next to its text, so that many empty pages do not fill the memory', async () => {
+    const cache = await open(null, undefined, { maxSize: MEGABYTE })
+    const keys = Array.from({ length: 10_000 }, (_, index) => String(index))
+    for (const key of keys) await cache.read('group', key, MINUTE, async () => [])
+    const kept = await keptOf(cache, keys)
+    expect(kept.length).toBeGreaterThan(1_000)
+    expect(kept.length).toBeLessThan(5_000)
+    expect(kept.at(-1)).toBe('9999')
   })
 
   it('does not load the package for Redis', async () => {
     const script = (redisUrl: string | null) => `
       import { createRequire } from 'node:module'
       const { openCache } = await import(${JSON.stringify(new URL('../src/cache/cache.ts', import.meta.url).href)})
-      const cache = await openCache({ cache: { redisUrl: ${JSON.stringify(redisUrl)}, catalogLifetime: 1 }, publicUrl: new URL('https://a.example') }, { warn() {}, info() {} })
+      const cache = await openCache({ cache: { maxSize: 1, redis: ${JSON.stringify(redisUrl && { url: redisUrl, prefix: null })}, catalogLifetime: 1 }, publicUrl: new URL('https://a.example') }, { warn() {}, info() {} })
       console.log(Object.keys(createRequire(import.meta.url).cache).some((file) => /[\\\\/]@redis[\\\\/]/.test(file)))
       cache.close()`
     const run = async (redisUrl: string | null) => (await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script(redisUrl)])).stdout.trim()
@@ -169,6 +208,44 @@ describe('Redis', () => {
     expect(await two.read('group', 'key', MINUTE, async () => 'two')).toBe('two')
     await two.clear('group')
     expect(await one.read('group', 'key', MINUTE, async () => 'changed')).toBe('one')
+  })
+
+  it('starts every key with REDIS_PREFIX, so that shops with the same address stay apart, and the same prefix is one shop', async () => {
+    const [one, two, again] = [
+      await openReady(redis.url, 'same.example', 'one'), await openReady(redis.url, 'same.example', 'two'), await openReady(redis.url, 'other.example', 'one'),
+    ]
+    await one.read('group', 'key', MINUTE, async () => 'one')
+    expect(await two.read('group', 'key', MINUTE, async () => 'two')).toBe('two')
+    expect(await again.read('group', 'key', MINUTE, async () => 'again')).toBe('one')
+    expect(await inspector.keys('*same.example*')).toEqual([])
+    expect(await inspector.keys('one:group:*')).toHaveLength(2)
+  })
+
+  it('takes a password with special characters from REDIS_PASSWORD, with and without a user, and never logs it', async () => {
+    const password = "p@ss:w/o?r#d%41 'x'"
+    const { url } = redis
+    const cacheWith = (user: string, given: string) => {
+      const { cache } = readConfig({
+        STRIPE_SECRET_KEY: 'sk_test_1', STRIPE_PUBLISHABLE_KEY: 'pk_test_1', STRIPE_WEBHOOK_SECRET: 'whsec_1',
+        CACHE: 'redis', REDIS_URL: url.replace('//', `//${user}`), REDIS_PASSWORD: given,
+      })
+      return cache.redis?.url ?? null
+    }
+    await inspector.aclSetUser('shop', ['on', `>${password}`, '~mine:*', '+@all'])
+    await openReady(cacheWith('shop@', password), undefined, 'mine:probes')
+    const refused = await open(cacheWith('shop@', 'wrong-secret'))
+    await vi.waitUntil(() => lines.length > 0, { timeout: 5_000 })
+    expect(await isKept(refused)).toBe(false)
+    expect(lines).toMatchObject([{ level: WARN, msg: expect.stringContaining('Redis is away') as string }])
+    expect(JSON.stringify(lines)).toContain('WRONGPASS')
+    expect(JSON.stringify(lines)).not.toMatch(/wrong-secret|p@ss|p%40ss/)
+    // Without a user, it is the password of Redis itself. The inspector is signed in already.
+    await inspector.configSet({ requirepass: password })
+    try {
+      await openReady(cacheWith('', password))
+    } finally {
+      await inspector.configSet({ requirepass: '' })
+    }
   })
 
   it('brings nothing old back after it lost the version of a group', async () => {
@@ -198,13 +275,14 @@ describe('Redis', () => {
     await line.cut()
     const cache = await open(line.url)
     expect(await isKept(cache)).toBe(false)
+    await vi.waitUntil(() => lines.length > 0)
     await cache.clear('group')
     // Long enough for several tries to connect.
     await sleep(1_500)
-    expect(lines).toMatchObject([{ level: WARN, msg: expect.stringContaining('Redis is away') as string }])
+    expect(lines).toMatchObject([{ level: WARN, msg: expect.stringContaining('Redis is away') as string }, { level: WARN, msg: expect.stringContaining('could not be cleared') as string }])
     await line.restore()
     await vi.waitUntil(() => isKept(cache), { timeout: 10_000 })
-    expect(lines).toMatchObject([{ level: WARN }, { level: INFO, msg: 'Redis is back' }])
+    expect(lines).toMatchObject([{ level: WARN }, { level: WARN }, { level: INFO, msg: 'Redis is back' }])
   })
 
   it('may go away in the middle and come back', async () => {
@@ -219,10 +297,61 @@ describe('Redis', () => {
     // Nobody waits for it to come back, not even for the half second that a command may take.
     expect(performance.now() - start).toBeLessThan(400)
     await sleep(1_500)
-    expect(lines).toMatchObject([{ level: WARN, msg: expect.stringContaining('Redis is away') as string }])
+    expect(lines).toMatchObject([{ level: WARN, msg: expect.stringContaining('Redis is away') as string }, { level: WARN, msg: expect.stringContaining('could not be cleared') as string }])
     await line.restore()
     await vi.waitUntil(() => isKept(cache), { timeout: 10_000 })
-    expect(lines).toMatchObject([{ level: WARN }, { level: INFO }])
+    expect(lines).toMatchObject([{ level: WARN }, { level: WARN }, { level: INFO }])
+  })
+
+  it('that answers nothing from the start on is reported too, once', async () => {
+    const line = await openLine()
+    line.freeze()
+    const cache = await open(line.url)
+    expect(await isKept(cache)).toBe(false)
+    expect(lines).toEqual([])
+    await vi.waitUntil(() => lines.length > 0, { timeout: 5_000 })
+    await line.cut()
+    await line.restore()
+    await vi.waitUntil(() => isKept(cache), { timeout: 10_000 })
+    expect(lines).toMatchObject([{ level: WARN, msg: expect.stringContaining('Redis is away') as string }, { level: INFO, msg: 'Redis is back' }])
+  })
+
+  it('gets a clear that failed as soon as it is back, for all servers', async () => {
+    const line = await openLine()
+    const [cache, other] = [await openReady(line.url, 'missed.example'), await openReady(redis.url, 'missed.example')]
+    await cache.read('group', 'key', MINUTE, async () => 'old')
+    await vi.waitUntil(async () => (await other.read('group', 'key', 1, async () => 'not yet')) === 'old')
+    await line.cut()
+    await cache.clear('group')
+    expect(await other.read('group', 'key', MINUTE, async () => 'new')).toBe('old')
+    await line.restore()
+    // Nobody visits the first server meanwhile.
+    await vi.waitUntil(async () => (await other.read('group', 'key', 1, async () => 'new')) === 'new', { timeout: 10_000 })
+  })
+
+  it('that refuses a clear is not read until the clear got through', async () => {
+    const cache = await openReady(redis.url, 'full.example')
+    const settings = async (memory: string) => inspector.configSet({ maxmemory: memory, 'maxmemory-policy': 'noeviction' })
+    const now = vi.spyOn(Date, 'now')
+    // As if the pause after a failure was over.
+    const skipPause = (count: number) => now.mockReturnValue(performance.timeOrigin + performance.now() + count * MINUTE)
+    await cache.read('group', 'key', 10 * MINUTE, async () => 'old')
+    // It is sent, but not awaited.
+    await vi.waitUntil(async () => (await inspector.keys('webshop:full.example:group:*:key')).length > 0)
+    await settings('1')
+    try {
+      await cache.clear('group')
+      for (let count = 1; count < 4; count++) {
+        skipPause(count)
+        expect(await cache.read('group', 'key', 10 * MINUTE, async () => `new ${count}`)).toBe(`new ${count}`)
+      }
+    } finally {
+      await settings('0')
+    }
+    skipPause(5)
+    expect(await cache.read('group', 'key', 10 * MINUTE, async () => 'last')).toBe('last')
+    expect(await cache.read('group', 'key', 10 * MINUTE, async () => 'unused')).toBe('last')
+    expect(lines.map(({ msg }) => msg)).toEqual([expect.stringContaining('did not do what the cache asked for'), expect.stringContaining('could not be cleared')])
   })
 
   it('that hangs delays one request a little, and the next ones not at all', async () => {
@@ -278,7 +407,7 @@ describe('Redis', () => {
 describe('the answers of the catalog', () => {
   it('are not kept with a lifetime of 0, and then nothing connects to Redis', async () => {
     const log = createLog({ logLevel: 'info', isProduction: true }, { write: (line) => void lines.push(JSON.parse(line) as (typeof lines)[number]) })
-    const cache = await openCache({ cache: { redisUrl: 'redis://127.0.0.1:1', catalogLifetime: 0 }, publicUrl: new URL('https://a.example') }, log)
+    const cache = await openCache({ cache: { maxSize: 1, redis: { url: 'redis://127.0.0.1:1', prefix: null }, catalogLifetime: 0 }, publicUrl: new URL('https://a.example') }, log)
     opened.push(cache)
     const answers = new CatalogCache(cache, 0)
     expect([await answers.read(['x'], async () => 'first'), await answers.read(['x'], async () => 'second')]).toEqual(['first', 'second'])
@@ -367,6 +496,35 @@ describe.each(['memory', 'redis'])('a shop with CACHE=%s', (kind) => {
     await admin.call(api.admin.deleteReview, { params: { id: String(review?._id) } })
     expect(await visit(product.slug)).toMatchObject({ rating: null, reviewCount: 0 })
     expect(committed).toEqual([1, 0])
+  })
+
+  it('is cleared by a review only when the rating of the product changes', async () => {
+    const customer = await shop.customer()
+    const product = await shop.product()
+    const { intentId } = await shop.placeOrder(customer, [{ productId: product.id, quantity: 1 }])
+    await shop.pay(intentId)
+    const clear = vi.spyOn(shop.cache, 'clear')
+    const save = (rating: number, comment: string) => customer.call(api.catalog.saveReview, { params: { id: product.id }, body: { rating, comment } })
+    await save(4, 'Good')
+    expect(clear).toHaveBeenCalledTimes(1)
+    for (const comment of ['Better', 'Best']) await save(4, comment)
+    expect(clear).toHaveBeenCalledTimes(1)
+    await save(5, 'Best')
+    expect(clear).toHaveBeenCalledTimes(2)
+    expect(await visit(product.slug)).toMatchObject({ rating: 5, reviewCount: 1 })
+  })
+
+  it('shows a stock change that is sent again, when the server stopped before the first one cleared', async () => {
+    const admin = await shop.admin()
+    const product = await shop.product({ stock: 5 })
+    await visit(product.slug)
+    const send = () => admin.call(api.admin.adjustStock, { params: { id: product.id }, body: { adjustmentId, change: 2 } })
+    const adjustmentId = crypto.randomUUID()
+    vi.spyOn(shop.cache, 'clear').mockImplementationOnce(async () => {})
+    await send()
+    expect((await visit(product.slug)).stock).toBe(5)
+    expect((await send()).data.stock).toBe(7)
+    expect((await visit(product.slug)).stock).toBe(7)
   })
 
   it('never charges an old price, and never sells what is only in stock in the cache', async () => {

@@ -63,7 +63,8 @@ services:
     profiles: [redis]
     restart: unless-stopped
     # When it is full, it forgets what was not used for the longest time. No port is open to the outside, so only the shop reaches it.
-    command: ["redis-server", "--save", "", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    # Without REDIS_PASSWORD, it has no password.
+    command: ["redis-server", "--save", "", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru", "--requirepass", "${REDIS_PASSWORD:-}"]
     read_only: true
     tmpfs: [/data]
     security_opt: ["no-new-privileges:true"]

@@ -10,7 +10,7 @@ import { toReviewDTO } from './product.mapper.ts'
 
 /**
  * Reviews of customers who bought the product, one for each customer and product. They are never cached, because they hold names. The
- * rating of a product is, so every change of a review clears the catalog.
+ * rating of a product is, so a change of it clears the catalog.
  */
 export class ReviewService {
   private readonly database: Database
@@ -45,15 +45,16 @@ export class ReviewService {
   async save(productId: ObjectId, caller: SignedInUser, input: SaveReviewDTO): Promise<ReviewDTO> {
     await this.checkForSale(productId)
     if (!(await this.hasBought(productId, caller))) throw Errors.purchaseNeeded()
-    const saved = await this.database.transaction(async (session) => {
+    const { saved, changesRating } = await this.database.transaction(async (session) => {
       await this.users.lock(caller.id, session)
       const before = await this.database.reviews.findOne({ productId, userId: caller.id }, { session })
       const review = { _id: before?._id ?? new ObjectId(), productId, userId: caller.id, author: caller.name, ...input, updatedAt: new Date() }
       await this.database.reviews.replaceOne({ _id: review._id }, review, { upsert: true, session })
       await this.changeRating(productId, before ? 0 : 1, input.rating - (before?.rating ?? 0), session)
-      return toReviewDTO(review)
+      return { saved: toReviewDTO(review), changesRating: before?.rating !== input.rating }
     })
-    await this.cache.clear()
+    // Not for every new comment, or one customer could keep the cache empty.
+    if (changesRating) await this.cache.clear()
     return saved
   }
 
