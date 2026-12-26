@@ -13,6 +13,10 @@ The shop is new. It shares its name and its idea with the version of 2021, but n
 - An admin area with an overview, orders, refunds, products, pictures and accounts.
 - A look with color, light and dark: every state of an order has its own color and icon, categories are buttons with icons, and an order shows
   how far it is.
+- Pictures are kept in a folder, in S3 or in Azure Blob Storage, as `STORAGE` says, and no longer in the database. The first start moves those
+  that are there. If you already run the shop: make a backup of the database, and follow
+  [Updating](docs/deployment.md#updating), because the first start copies every picture. From then on, the files need a
+  [backup](docs/deployment.md#backup) too.
 - Emails about orders, payments, parcels and refunds.
 - Docker image and Compose file, health checks, migrations, tests with a real database.
 

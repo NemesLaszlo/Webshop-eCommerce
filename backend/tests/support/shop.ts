@@ -1,5 +1,8 @@
+import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { api, type AddressDTO, type CreateProductDTO, type Endpoint, type ErrorDTO, type RequestOf, type ResponseOf } from '@webshop/shared'
 import { inject } from 'vitest'
 import { readConfig, type Config } from '../../src/config.ts'
@@ -8,6 +11,7 @@ import { migrate } from '../../src/database/migrations.ts'
 import { createApp } from '../../src/http/app.ts'
 import { createLog } from '../../src/log.ts'
 import { createServices, type Services } from '../../src/services.ts'
+import { openFileStore, type FileStore } from '../../src/storage/fileStore.ts'
 import { StripeStandIn, WEBHOOK_SECRET } from './stripeStandIn.ts'
 
 export const ADDRESS: AddressDTO = { name: 'Anna Kiss', line1: 'Fő utca 1.', line2: '', postalCode: '1011', city: 'Budapest', state: '', country: 'HU' }
@@ -48,9 +52,12 @@ export class TestClient {
   }
 }
 
-/** A whole shop with its own database and its own stand-in for Stripe, on a free port. */
+/** A whole shop with its own database, its own folder for files and its own stand-in for Stripe, on a free port. */
 export class TestShop {
   readonly database: Database
+  readonly files: FileStore
+  /** Where `files` keeps them. */
+  readonly folder: string
   readonly config: Config
   readonly services: Services
   readonly stripe: StripeStandIn
@@ -58,8 +65,13 @@ export class TestShop {
   private readonly close: () => Promise<void>
   private people = 0
 
-  private constructor(parts: { database: Database; config: Config; services: Services; stripe: StripeStandIn; url: string; close: () => Promise<void> }) {
+  private constructor(parts: {
+    database: Database; files: FileStore; folder: string; config: Config; services: Services; stripe: StripeStandIn; url: string
+    close: () => Promise<void>
+  }) {
     this.database = parts.database
+    this.files = parts.files
+    this.folder = parts.folder
     this.config = parts.config
     this.services = parts.services
     this.stripe = parts.stripe
@@ -71,20 +83,22 @@ export class TestShop {
     const stripe = new StripeStandIn()
     const mongoUri = new URL(inject('mongoUri'))
     mongoUri.pathname = `/test-${crypto.randomUUID()}`
+    const folder = await mkdtemp(join(tmpdir(), 'webshop-files-'))
     const config = readConfig({
       NODE_ENV: 'test', LOG_LEVEL: 'silent', MONGODB_URI: mongoUri.href, STRIPE_API_URL: await stripe.start(),
       // Nothing listens there, also when a mailbox runs on this computer.
-      SMTP_URL: 'smtp://127.0.0.1:1',
+      SMTP_URL: 'smtp://127.0.0.1:1', STORAGE_FOLDER: folder,
       STRIPE_SECRET_KEY: 'sk_test_stand_in', STRIPE_PUBLISHABLE_KEY: 'pk_test_stand_in', STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET, ...env,
     })
     const log = createLog(config)
+    const files = await openFileStore(config.storage)
     const database = await Database.connect(config.mongoUri)
-    await migrate(database, log)
-    const services = createServices(database, config, log)
+    await migrate(database, files, log)
+    const services = createServices({ database, files, config, log })
     const server = createServer(createApp({ database, config, services, log }))
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     return new TestShop({
-      database, config, services, stripe,
+      database, files, folder, config, services, stripe,
       url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
       close: async () => {
         server.closeAllConnections()
@@ -92,12 +106,19 @@ export class TestShop {
         await stripe.stop()
         await database.db.dropDatabase()
         await database.close()
+        await rm(folder, { recursive: true })
       },
     })
   }
 
   async [Symbol.asyncDispose](): Promise<void> {
     await this.close()
+  }
+
+  /** The files of the shop, but with something else in place of some steps, for example a failure. */
+  filesWith(changes: Partial<FileStore>): FileStore {
+    const { files } = this
+    return { save: (name, content) => files.save(name, content), read: (name) => files.read(name), delete: (name) => files.delete(name), ...changes }
   }
 
   visitor(): TestClient {

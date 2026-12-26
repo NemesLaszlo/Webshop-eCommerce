@@ -1,5 +1,5 @@
 import type { AddressDTO, CancelReason, Currency, OrderEventType, OrderStatus, RefundStatus, TotalsDTO, UserRole } from '@webshop/shared'
-import type { Binary, ObjectId } from 'mongodb'
+import type { ObjectId } from 'mongodb'
 
 /** What is stored. Fields that can be empty are null and not missing, so that a query for them finds every document. */
 
@@ -55,12 +55,13 @@ export interface ProductDocument {
   lastAdjustmentIds: string[]
 }
 
+/** A picture whose files are in the storage. See `ImageService`. */
 export interface ImageDocument {
   _id: ObjectId
-  small: Binary
-  large: Binary
-  /** When it was uploaded, or last saved with a product. */
+  /** When it was uploaded, or when a product was last saved that showed it before or after. */
   usedAt: Date
+  /** From then on no product can use it, because its files disappear. */
+  isDeleting: boolean
 }
 
 export interface ReviewDocument {

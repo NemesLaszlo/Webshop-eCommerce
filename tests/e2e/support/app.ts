@@ -6,6 +6,7 @@ export { Database } from '../../../backend/src/database/database.ts'
 export type { OrderDocument } from '../../../backend/src/database/documents.ts'
 export { createLog } from '../../../backend/src/log.ts'
 export { createServices, type Services } from '../../../backend/src/services.ts'
+export { openFileStore } from '../../../backend/src/storage/fileStore.ts'
 export { startMongo } from '../../../backend/tests/support/mongo.ts'
 export { StripeStandIn, WEBHOOK_SECRET } from '../../../backend/tests/support/stripeStandIn.ts'
 

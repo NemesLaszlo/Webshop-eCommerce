@@ -6,6 +6,9 @@ test-results/
 *.tsbuildinfo
 *.log
 
+# The pictures of the shop during development
+backend/files/
+
 # Settings with secrets. .env.example shows what goes in.
 .env
 .env.*

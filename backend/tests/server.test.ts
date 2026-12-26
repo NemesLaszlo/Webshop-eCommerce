@@ -229,6 +229,29 @@ describe('settings', () => {
     expect(() => readConfig({ ...stripe, ...env })).toThrow(message)
   })
 
+  it('keep files in a folder, or where STORAGE says', () => {
+    const storageOf = (env: Record<string, string>) => readConfig({ ...stripe, ...env }).storage
+    expect(storageOf({})).toEqual({ kind: 'folder', folder: 'files' })
+    // Docker Compose passes what is not set as empty text.
+    expect(storageOf({ STORAGE: '', STORAGE_FOLDER: '', S3_BUCKET: '' })).toEqual({ kind: 'folder', folder: 'files' })
+    expect(storageOf({ STORAGE: 's3', S3_BUCKET: 'b', S3_REGION: 'eu-central-1', S3_ENDPOINT: '' }))
+      .toEqual({ kind: 's3', bucket: 'b', region: 'eu-central-1', endpoint: null })
+    expect(storageOf({ STORAGE: 'azure', AZURE_STORAGE_CONTAINER: 'c', AZURE_STORAGE_CONNECTION_STRING: 'text' }))
+      .toEqual({ kind: 'azure', container: 'c', connectionString: 'text' })
+    // A storage that is not chosen can have wrong settings.
+    expect(storageOf({ STORAGE: 'folder', STORAGE_FOLDER: '/data/files', S3_ENDPOINT: 'nonsense' })).toEqual({ kind: 'folder', folder: '/data/files' })
+  })
+
+  it.each([
+    [{ STORAGE: 'ftp' }, /STORAGE:/],
+    [{ STORAGE: 's3', S3_BUCKET: '' }, /S3_BUCKET: It is needed.*\n.*S3_REGION: It is needed/],
+    [{ STORAGE: 's3', S3_BUCKET: 'my-secret', S3_REGION: 'my-secret', S3_ENDPOINT: 'my-secret' }, /S3_ENDPOINT:/],
+    [{ STORAGE: 'azure', AZURE_STORAGE_CONNECTION_STRING: 'my-secret' }, /AZURE_STORAGE_CONTAINER: It is needed/],
+  ])('refuse the storage %j without repeating a value', (env, message) => {
+    expect(() => readConfig({ ...stripe, ...env })).toThrow(message)
+    expect(() => readConfig({ ...stripe, ...env })).toThrow(/^(?!.*my-secret)/s)
+  })
+
   it('take a made-up secret of the webhook with test keys, and a real one with live keys', () => {
     expect(readConfig({ ...stripe, STRIPE_WEBHOOK_SECRET: 'whsec_none' }).stripe.webhookSecret).toBe('whsec_none')
     const live = { STRIPE_SECRET_KEY: 'sk_live_1', STRIPE_PUBLISHABLE_KEY: 'pk_live_1', STRIPE_WEBHOOK_SECRET: `whsec_${'a'.repeat(32)}` }

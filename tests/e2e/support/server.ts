@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process'
+import { rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { MongoClient } from 'mongodb'
 import { SERVER, startMongo, StripeStandIn, WEBHOOK_SECRET } from './app.ts'
-import { CONTROL_PORT, shopSettings } from './settings.ts'
+import { CONTROL_PORT, shopSettings, STORAGE_FOLDER } from './settings.ts'
 
 /**
  * Runs the built shop for the tests, with an empty database and a stand-in for Stripe. The tests run in other processes, so they
@@ -14,6 +15,7 @@ mongoUri.pathname = '/e2e'
 const client = await new MongoClient(mongoUri.href).connect()
 await client.db().dropDatabase()
 await client.close()
+await rm(STORAGE_FOLDER, { recursive: true, force: true })
 
 const stripe = new StripeStandIn()
 const stripeUrl = await stripe.start()
