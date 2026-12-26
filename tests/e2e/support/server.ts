@@ -23,6 +23,11 @@ const control = createServer((req, res) => {
   void (async () => {
     let text = ''
     for await (const chunk of req) text += String(chunk)
+    if (req.method === 'POST' && req.url === '/disputes') {
+      const { id, paymentId, status } = JSON.parse(text) as { id: string; paymentId: string; status: string }
+      res.setHeader('content-type', 'application/json').end(JSON.stringify(stripe.setDispute(id, paymentId, status)))
+      return
+    }
     const id = /^\/payments\/(\w+)$/.exec(req.url ?? '')?.[1] ?? ''
     if (req.method === 'POST') {
       const { status, error, refundStatus } = JSON.parse(text) as { status?: Parameters<typeof stripe.setIntent>[1]; error?: string; refundStatus?: string }

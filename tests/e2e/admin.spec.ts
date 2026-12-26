@@ -1,7 +1,7 @@
 import { PICTURE } from './support/app.ts'
 import { api } from '@webshop/shared'
 import { call, payOrder, placeOrder, placePaidOrder, unique } from './support/shop.ts'
-import { readPayment, setPayment, setRefunds, tellShop } from './support/stripe.ts'
+import { readPayment, setDispute, setPayment, setRefunds, tellShop } from './support/stripe.ts'
 import { expect, signIn, signUp, signUpAdmin, test } from './support/test.ts'
 
 test('an admin adds a product with a picture, and customers see it', async ({ page, openOther, shop }) => {
@@ -114,8 +114,9 @@ test('an admin sees on the overview that a payment is disputed, and finds the or
   const disputed = await placePaidOrder(customer.request, [{ productId: id, quantity: 1 }])
   const { paymentIntentId } = await shop.orderOf(email)
   const ordinary = await placePaidOrder(customer.request, [{ productId: id, quantity: 1 }])
-  const dispute = { id: `dp_${unique()}`, payment_intent: paymentIntentId, reason: 'fraudulent', status: 'needs_response' }
-  await tellShop('charge.dispute.created', dispute)
+  const disputeId = `dp_${unique()}`
+  await setDispute(disputeId, paymentIntentId ?? '', 'needs_response')
+  await tellShop('charge.dispute.created', { id: disputeId })
 
   await signUpAdmin(page, shop)
   await page.goto('/admin')

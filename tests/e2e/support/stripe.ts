@@ -43,6 +43,12 @@ export const setPayment = (id: string, status: PaymentStatus, error?: string) =>
 /** What became of the refunds of a payment, also of those that follow. */
 export const setRefunds = (id: string, refundStatus: 'pending' | 'succeeded' | 'failed') => change(id, { refundStatus })
 
+/** A customer disputes a payment. The shop reads it from Stripe, so the event alone is not enough. */
+export async function setDispute(id: string, paymentId: string, status: string): Promise<void> {
+  const response = await fetch(`${CONTROL_URL}/disputes`, { method: 'POST', body: JSON.stringify({ id, paymentId, status }) })
+  if (!response.ok) throw new Error(await response.text())
+}
+
 /** Stripe tells the shop that something happened. */
 export async function tellShop(type: string, object: object): Promise<void> {
   const status = await new StripeStandIn().sendEvent(SHOP_URL, type, object)
