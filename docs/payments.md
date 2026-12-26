@@ -19,7 +19,7 @@ So it makes no difference when a webhook is lost, late, repeated or in the wrong
 
 | | Stripe | The shop |
 |---|---|---|
-| Card number, expiry date, CVC | gets them directly from the browser, in a form that is a page of Stripe inside of the shop's page | never sees them |
+| Card number and security code | gets them directly from the browser, in a form that is a page of Stripe inside of the shop's page | never sees them. Of the card, it keeps only the brand and the last four digits |
 | Approval by the bank (3-D Secure), wallets, checks for fraud | does all of it | waits for the result |
 | Which ways to pay are offered | decides by your settings in the Dashboard, the currency and the country | shows what Stripe offers |
 | The amount | takes what the server says | calculates it on the server; what the browser sends is only compared |

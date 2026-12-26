@@ -105,7 +105,7 @@ database only knows that a picture exists and when it was last used.
 
 | Risk | What the shop does |
 |---|---|
-| Card data | is typed into a frame of Stripe and never reaches the server. Of a card that was used, the shop keeps only the brand and the last four digits |
+| Card data | is typed into a frame of Stripe. The number and the security code never reach the server. The shop keeps only the brand and the last four digits |
 | Somebody else's order | every query of a customer includes their id; an order of another person does not exist for them |
 | Changed prices | the browser sends only products, quantities and the total it showed; the server calculates and compares |
 | Forged webhooks | the signature is checked, and the state is read from Stripe anyway |

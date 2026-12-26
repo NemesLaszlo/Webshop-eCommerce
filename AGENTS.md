@@ -139,7 +139,8 @@ Settings come from `.env` in the main folder; `.env.example` explains each one. 
 - An order keeps names, prices and tax as they were. A later change of the product never changes it.
 - Codes in `errors.ts` are never renamed or used for something else. Endpoints and fields are only added.
 - A migration that has run is never edited; a new one follows, and works while the version before still runs.
-- Card data never reaches the server. Logs hold no passwords, tokens, email bodies or addresses.
+- Card numbers and security codes never reach the server; the shop keeps only the brand and the last four digits.
+- Logs hold no passwords, tokens, email bodies or addresses.
 - No control has the look of the browser: use those in `frontend/src/ui/`.
 - Everything works with the keyboard, on a phone 360 pixels wide, and in light and dark.
 - Dependencies stay few. Another one needs a reason in the pull request.
