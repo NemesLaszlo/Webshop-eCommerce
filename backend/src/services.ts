@@ -18,11 +18,19 @@ import { PaymentService } from './orders/payment.service.ts'
 import { RefundService } from './orders/refund.service.ts'
 import { StripeGateway } from './orders/stripe.gateway.ts'
 import { RateLimiter } from './shop/rateLimiter.ts'
+import type { FileStore } from './storage/fileStore.ts'
+
+interface Parts {
+  database: Database
+  files: FileStore
+  config: Config
+  log: Logger
+}
 
 export type Services = ReturnType<typeof createServices>
 
 /** Builds every service once and hands each one what it needs. This is the only place that knows how they fit together. */
-export function createServices(database: Database, config: Config, log: Logger) {
+export function createServices({ database, files, config, log }: Parts) {
   const limiter = new RateLimiter(database)
   const templates = new MailTemplates(config)
   const mails = new MailService(database, config, log)
@@ -39,7 +47,7 @@ export function createServices(database: Database, config: Config, log: Logger) 
 
   const accounts = new AccountService({ database, sessions, users, payments, mails, templates, limiter })
 
-  const images = new ImageService(database)
+  const images = new ImageService(database, files)
   const products = new ProductService(database, images)
   const catalog = new CatalogService(database)
   const reviews = new ReviewService(database, users)

@@ -15,10 +15,15 @@ services:
       PORT: "8080"
       MONGODB_URI: ${MONGODB_URI:-mongodb://mongo:27017/webshop?replicaSet=rs0}
       SMTP_URL: ${SMTP_URL:-smtp://mailbox:1025}
+      # Inside the container. To keep the files somewhere else, change the volume.
+      STORAGE_FOLDER: /data/files
+    volumes: ["files:/data/files"]
     # Only for this computer: the proxy reaches it, the internet does not.
     ports: ["127.0.0.1:8080:8080"]
     depends_on:
       mongo: { condition: service_healthy }
+    # What is running may finish. The server gives up after 8 seconds, but without this line Docker 29.10.1 waits for less than 4.
+    stop_grace_period: 10s
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -51,3 +56,4 @@ services:
 
 volumes:
   mongo:
+  files:

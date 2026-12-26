@@ -1,6 +1,6 @@
 # Server
 
-Express 5 on Node.js, which runs the TypeScript as it is; esbuild joins it into two files for production. Read `docs/architecture.md` for the whole
+Express 5 on Node.js, which runs the TypeScript as it is; esbuild bundles it for production. Read `docs/architecture.md` for the whole
 picture and `docs/payments.md` before touching `orders/`. Commands and invariants are in the `AGENTS.md` of the repository.
 
 ## The way of a request
@@ -17,6 +17,7 @@ check and the session, the upload of pictures (raw body, admins only), the JSON 
 | `mail/` | the texts and the sending |
 | `jobs/` | the schedule. What runs is listed in `createJobs` (`services.ts`) |
 | `database/` | documents, transactions, leases, migrations, search helpers |
+| `storage/` | files, in a folder, S3 or Azure Blob Storage. Nothing else knows which one it is |
 | `shop/` | limits against guessing and flooding |
 | `http/` | the router, errors, security headers, OpenAPI |
 
@@ -31,6 +32,8 @@ check and the session, the upload of pictures (raw body, admins only), the JSON 
 - **Something outside the database** (Stripe, an email, a file) never happens in a transaction. Write down what is to be done, commit, do it, and let a job finish what was
   interrupted. The refunds are the example: `refund.service.ts`.
 - **Stripe** is only called in `stripe.gateway.ts`. "Not there", "refused" and "no answer" are three different things; a caller has to handle each.
+- **A file** never goes into the database. Its document comes first and says that the file may be there, then the file; deleting marks the document, removes the file, then the
+  document. So nothing is left behind that no document knows. See `image.service.ts`.
 - **A limit** is a line in `RULES` (`rateLimiter.ts`). `check` throws, `allows` stays silent where an error would tell a secret.
 - **A person** only ever sees their own: every query of a customer has their id in it.
 

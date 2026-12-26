@@ -1,0 +1,98 @@
+import { readdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { imageUrl } from '@webshop/shared'
+import { Binary, ObjectId } from 'mongodb'
+import sharp from 'sharp'
+import { afterAll, beforeEach, expect, it } from 'vitest'
+import { withLease } from '../src/database/lease.ts'
+import { migrate } from '../src/database/migrations.ts'
+import { createLog } from '../src/log.ts'
+import { TestShop } from './support/shop.ts'
+
+const shop = await TestShop.open()
+afterAll(() => shop[Symbol.asyncDispose]())
+const log = createLog(shop.config)
+
+/** As the version before stored them. */
+const images = shop.database.db.collection<{ _id: ObjectId; small?: Binary; large?: Binary; usedAt: Date; isDeleting?: boolean }>('images')
+const usedAt = new Date('2026-12-25')
+const createOldImage = () => {
+  const _id = new ObjectId()
+  return { _id, small: new Binary(Buffer.from(`small ${_id.toHexString()}`)), large: new Binary(Buffer.from(`large ${_id.toHexString()}`)), usedAt }
+}
+const stored = () => images.find().sort({ _id: 1 }).toArray()
+const forgetMigration = () => shop.database.migrations.deleteOne({ _id: '2026-12-26-move-images-to-storage' })
+
+beforeEach(async () => {
+  await images.deleteMany({})
+  await forgetMigration()
+})
+
+it('moves pictures out of the database, and they keep their addresses', async () => {
+  // More than one batch.
+  const old = Array.from({ length: 25 }, createOldImage)
+  await images.insertMany(old)
+  await migrate(shop.database, shop.files, log)
+
+  expect(await stored()).toEqual(old.map(({ _id }) => ({ _id, usedAt, isDeleting: false })))
+  for (const { _id } of old) {
+    for (const size of ['small', 'large'] as const) {
+      expect(await (await shop.visitor().fetch(imageUrl(_id.toHexString(), size))).text()).toBe(`${size} ${_id.toHexString()}`)
+    }
+  }
+})
+
+it('goes on where it was interrupted', async () => {
+  const [first, second] = [createOldImage(), createOldImage()]
+  await images.insertMany([first, second])
+  const failing = shop.filesWith({
+    save: async (name, content) => {
+      if (name === `images/${second._id.toHexString()}-large.webp`) throw new Error('The server stopped')
+      await shop.files.save(name, content)
+    },
+  })
+  await expect(migrate(shop.database, failing, log)).rejects.toThrow('The server stopped')
+  // Nothing is gone from the database that is not in the storage.
+  expect(await stored()).toMatchObject([{ _id: first._id }, { _id: second._id, small: second.small, large: second.large }])
+
+  await migrate(shop.database, shop.files, log)
+  expect(await stored()).toEqual([first, second].map(({ _id }) => ({ _id, usedAt, isDeleting: false })))
+  expect(String(await shop.files.read(`images/${second._id.toHexString()}-large.webp`))).toBe(`large ${second._id.toHexString()}`)
+})
+
+it('changes nothing when it runs again', async () => {
+  await images.insertOne(createOldImage())
+  await migrate(shop.database, shop.files, log)
+  // A picture of the new version, and one that is just being deleted.
+  await shop.services.images.add(await sharp({ create: { width: 5, height: 5, channels: 3, background: 'red' } }).png().toBuffer())
+  await images.insertOne({ _id: new ObjectId(), usedAt, isDeleting: true })
+
+  const state = async () => ({ documents: await stored(), files: await readdir(join(shop.folder, 'images')) })
+  const afterFirstRun = await state()
+  await forgetMigration()
+  await migrate(shop.database, shop.files, log)
+  expect(await state()).toEqual(afterFirstRun)
+})
+
+it('says once in the log that it waits for another server', async () => {
+  const lines: string[] = []
+  const { promise: hasWarned, resolve: warned } = Promise.withResolvers<void>()
+  const waitingLog = createLog({ logLevel: 'warn', isProduction: true }, { write: (line) => {
+    lines.push(line)
+    warned()
+  } })
+  const { promise: otherIsDone, resolve: finishOther } = Promise.withResolvers<void>()
+  const { promise: otherHasStarted, resolve: startOther } = Promise.withResolvers<void>()
+  const other = withLease(shop.database, 'migrations', () => {
+    startOther()
+    return otherIsDone
+  })
+  await otherHasStarted
+  const waiting = migrate(shop.database, shop.files, waitingLog)
+  await hasWarned
+  // Long enough to try a second time.
+  await new Promise((resolve) => setTimeout(resolve, 700))
+  finishOther()
+  await Promise.all([other, waiting])
+  expect(lines.map((line) => JSON.parse(line) as object)).toMatchObject([{ level: 40, msg: expect.stringContaining('Another server is migrating') as string }])
+})

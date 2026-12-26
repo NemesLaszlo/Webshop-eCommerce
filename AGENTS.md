@@ -63,7 +63,7 @@ How code is written in `backend/` and `frontend/`, with the patterns to follow, 
 | Path | What |
 |---|---|
 | `shared/` | Every endpoint with who may call it, what it takes and what it returns; the error codes; how money is counted. The server and the web client both use it |
-| `backend/src/` | The server: `accounts/`, `catalog/`, `orders/` (with payments and refunds), `mail/`, `jobs/`, `database/`, `http/`. `services.ts` puts them together |
+| `backend/src/` | The server: `accounts/`, `catalog/`, `orders/` (with payments and refunds), `mail/`, `jobs/`, `database/`, `storage/` (files in a folder, S3 or Azure), `http/`. `services.ts` puts them together |
 | `backend/tests/` | Tests against a real MongoDB, with a stand-in for Stripe; `stripe-contract.test.ts` sends the requests of the shop to `stripe-mock`, or to a test account when a key is set |
 | `frontend/src/` | The pages: `shop/`, `orders/`, `account/`, `admin/`, with `ui/` (own controls), `api/` (typed calls), `layout/` and `lib/` |
 | `frontend/tests/` | Tests of what the pages decide without a browser |
@@ -96,12 +96,14 @@ npm run test:e2e                              # needs Docker too, and once: npx 
 ```
 
 With `STRIPE_MOCK_URL` or `STRIPE_TEST_SECRET_KEY` set, `npm test` also checks the requests against `stripe-mock` or a test
-account. A part of the tests runs with `npx vitest run --project backend orders` or `npx playwright test account --project chromium`.
+account. With `S3_TEST_ENDPOINT` or `AZURE_TEST_CONNECTION_STRING` set, it also runs the tests of the storage against a stand-in: see
+`storage.test.ts`, and `ci.yml` for the Docker images of the stand-ins. A part of the tests runs with `npx vitest run --project backend orders` or `npx playwright test account --project chromium`.
 
 | Changed | Also run or update |
 |---|---|
 | Something people see | all browsers, and the pictures of the guide: `node scripts/screenshots.ts`, which says at its top what it needs |
 | `backend/src/orders/` | the tests against Stripe, and `docs/payments.md` |
+| `backend/src/storage/` | `storage.test.ts` against all three stores |
 | A setting | `.env.example` and the table in `docs/deployment.md` |
 | A collection, a job, an endpoint | `docs/architecture.md`, and the diagram when its boxes change: `bash scripts/diagrams.sh` |
 

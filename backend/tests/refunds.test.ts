@@ -106,7 +106,8 @@ describe('refunds', () => {
     const stored = () => shop.services.store.get(new ObjectId(order.id))
     const stripeRefundId = (await stored()).refunds[0]?.stripeRefundId ?? ''
     const lines: string[] = []
-    const { refunds } = createServices(shop.database, shop.config, createLog({ logLevel: 'info', isProduction: true }, { write: (line) => void lines.push(line) }))
+    const log = createLog({ logLevel: 'info', isProduction: true }, { write: (line) => void lines.push(line) })
+    const { refunds } = createServices({ ...shop, log })
     const logged = () => lines.filter((line) => line.includes(order.id))
 
     // Only a clear answer counts, not a wrong key or an outage.

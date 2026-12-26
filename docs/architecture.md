@@ -1,9 +1,9 @@
 # Architecture
 
-One Node.js process serves the pages and the API. It needs MongoDB, Stripe and a mail server, and nothing else: no Redis, no queue, no
-storage for files. Several processes can run side by side, because everything they share is in the database.
+One Node.js process serves the pages and the API. It needs MongoDB, Stripe, a mail server and a place for pictures, which can be a folder. No
+Redis, no queue. Several processes can run side by side, because everything they share is in the database and in that place.
 
-![The browser, the server with its modules, and Stripe, the mail server and MongoDB around it](diagrams/architecture.png)
+![The browser, the server with its modules, and Stripe, the mail server, MongoDB and the storage for files around it](diagrams/architecture.png)
 
 ## One description of the API
 
@@ -31,6 +31,7 @@ cancel: defineEndpoint({
 | Shipping cost and tax | `shared/src/money.ts` |
 | A collection or an index | a new migration in `backend/src/database/migrations.ts` |
 | An email | `backend/src/mail/templates.ts` |
+| Where files are kept | `backend/src/storage/` |
 | A setting | `backend/src/config.ts` and `.env.example` |
 | A page | `frontend/src/routes.tsx` |
 | A control or a color | `frontend/src/ui/`, `frontend/src/index.css` |
@@ -53,7 +54,7 @@ and a job finishes what was interrupted.
 | `send-mails` | 5 seconds | sends emails that wait, and waits longer after each failure |
 | `close-expired-orders` | 1 minute | cancels orders that were not paid in time, and finds payments whose webhook never came |
 | `finish-refunds` | 1 minute | sends refunds that did not get to Stripe, and asks about those on their way |
-| `delete-unused-images` | 6 hours | removes pictures that no product and no order uses |
+| `delete-unused-images` | 6 hours | removes pictures that no product and no order has used for a day |
 
 A lease in the database makes sure that only one server runs a job at a time. When a job stops in the middle, the next
 run goes on. Money never moves twice, because Stripe knows the id of each request. An email can arrive twice, if the server stops right after
@@ -90,6 +91,15 @@ stock and a refund above the total, in case the code ever has a bug.
 
 Migrations run when the server starts. Each one runs once, and other servers wait for it.
 
+**Pictures** are files in the storage that `STORAGE` names. `FileStore` has one class for each of them, and all pass the same tests. The
+database only knows that a picture exists and when it was last used.
+
+- A new picture is written to the database first and then to the storage. Deleting goes the other way. So whatever is interrupted, the job
+  finds it and finishes the work.
+- The job marks a picture before it deletes the files, and no product can be saved with a marked one.
+- A request to S3 or Azure ends after six seconds. Then this one picture is missing on the page, the error is in the log, and the shop goes on.
+- The server tries its storage out when it starts, and does not start when it cannot write, read and delete a file there.
+
 ## Security
 
 | Risk | What the shop does |
@@ -116,9 +126,11 @@ Migrations run when the server starts. Each one runs once, and other servers wai
 - **Sessions on the server, no JWT.** A session can be ended at once, for example when an account is blocked.
 - **The payment form in the shop, no redirect to Stripe Checkout.** The customer stays in the shop. The price is the code in
   `payment.service.ts`, which has to handle every state of a payment.
-- **Pictures in the database.** One backup holds everything, and several servers need no shared folder. For tens of thousands of pictures, a
-  storage service would be the better place; `image.service.ts` is the only code to change.
-- **Node.js runs the TypeScript as it is** during development and in tests. For production, esbuild joins it into two files.
+- **Pictures come from the server, also those in S3 or Azure.** So a bucket stays private, the content security policy is the same everywhere, and
+  all storages behave alike. The price is that they pass through the server. Browsers keep them for a year, and a proxy or a CDN in front
+  can do the same.
+- **The packages of Amazon and Microsoft** sign the requests, because that is nothing to write ourselves. Only the one that is needed is loaded.
+- **Node.js runs the TypeScript as it is** during development and in tests. For production, esbuild joins it into a few files.
 
 ## Limits
 
