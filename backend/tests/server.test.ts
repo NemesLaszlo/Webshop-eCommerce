@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { api, type Endpoint, type ErrorDTO } from '@webshop/shared'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { readConfig } from '../src/config.ts'
 import { withLease } from '../src/database/lease.ts'
 import { createApp } from '../src/http/app.ts'
 import { createLog } from '../src/log.ts'
@@ -154,8 +153,7 @@ describe('the server', () => {
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     const lines: string[] = []
     const log = createLog({ logLevel: 'info', isProduction: true }, { write: (line) => void lines.push(line) })
-    const smtpUrl = `smtp://127.0.0.1:${(server.address() as AddressInfo).port}`
-    const mails = new MailService(shop.database, { ...shop.config, mail: { ...shop.config.mail, smtpUrl } }, log)
+    const mails = new MailService(shop.database, { ...shop.config.mail, port: (server.address() as AddressInfo).port }, log)
     await shop.database.mails.deleteMany({})
     await mails.queue('gone@example.com', { subject: 'Hello', text: 'Hello' })
     await mails.sendQueued()
@@ -200,75 +198,5 @@ describe('the network of an address', () => {
     ['', ''],
   ])('of %s is %s', (ip, network) => {
     expect(toNetwork(ip)).toBe(network)
-  })
-})
-
-describe('settings', () => {
-  const stripe = { STRIPE_SECRET_KEY: 'sk_test_1', STRIPE_PUBLISHABLE_KEY: 'pk_test_1', STRIPE_WEBHOOK_SECRET: 'whsec_1' }
-
-  it('have defaults for everything but Stripe', () => {
-    expect(readConfig(stripe).shop).toMatchObject({ currency: 'eur', shippingFee: 990, freeShippingFrom: null, keepOrderDataYears: 8 })
-    expect(() => readConfig({})).toThrow(/STRIPE_SECRET_KEY.*\n.*STRIPE_PUBLISHABLE_KEY.*\n.*STRIPE_WEBHOOK_SECRET/)
-  })
-
-  it.each([
-    ['http in production', { NODE_ENV: 'production', PUBLIC_URL: 'http://shop.example' }, /https/],
-    ['a path in the address', { PUBLIC_URL: 'https://example.com/shop' }, /domain of its own/],
-    ['a password in the address', { PUBLIC_URL: 'https://admin:secret@example.com' }, /user name/],
-    ['a live key next to a test key', { STRIPE_SECRET_KEY: 'sk_live_1' }, /live key/],
-    ['a made-up secret of the webhook next to live keys', { STRIPE_SECRET_KEY: 'sk_live_1', STRIPE_PUBLISHABLE_KEY: 'pk_live_1', STRIPE_WEBHOOK_SECRET: 'whsec_none' }, /real one/],
-    ['the same with a restricted key', { STRIPE_SECRET_KEY: 'rk_live_1', STRIPE_PUBLISHABLE_KEY: 'pk_live_1', STRIPE_WEBHOOK_SECRET: 'whsec_none' }, /real one/],
-    ['the stand-in for Stripe in production', { NODE_ENV: 'production', PUBLIC_URL: 'https://shop.example', STRIPE_API_URL: 'http://x' }, /only for tests/],
-    ['an amount with too many decimals', { SHOP_CURRENCY: 'jpy', SHOP_SHIPPING_FEE: '9.90' }, /decimals/],
-    ['a fee that no payment can have', { SHOP_SHIPPING_FEE: '1000000.00' }, /at most 999999\.99/],
-    ['a limit for free shipping that no order can reach', { SHOP_FREE_SHIPPING_FROM: '1000000' }, /at most 999999\.99/],
-    ['no time at all for the data of old orders', { SHOP_KEEP_ORDER_DATA_YEARS: '0' }, /SHOP_KEEP_ORDER_DATA_YEARS/],
-    ['a part of a year', { SHOP_KEEP_ORDER_DATA_YEARS: '7.5' }, /SHOP_KEEP_ORDER_DATA_YEARS/],
-    ['more than a hundred years', { SHOP_KEEP_ORDER_DATA_YEARS: '101' }, /SHOP_KEEP_ORDER_DATA_YEARS/],
-    ['a country that is no code', { SHOP_COUNTRIES: 'Hungary' }, /two letters/],
-    ['a code that no country has', { SHOP_COUNTRIES: 'HU,AA' }, /ISO/],
-    ['the wrong code of the United Kingdom', { SHOP_COUNTRIES: 'HU,UK' }, /GB/],
-  ])('refuse %s', (_, env, message) => {
-    expect(() => readConfig({ ...stripe, ...env })).toThrow(message)
-  })
-
-  it('keep files in a folder, or where STORAGE says', () => {
-    const storageOf = (env: Record<string, string>) => readConfig({ ...stripe, ...env }).storage
-    expect(storageOf({})).toEqual({ kind: 'folder', folder: 'files' })
-    // Docker Compose passes what is not set as empty text.
-    expect(storageOf({ STORAGE: '', STORAGE_FOLDER: '', S3_BUCKET: '' })).toEqual({ kind: 'folder', folder: 'files' })
-    expect(storageOf({ STORAGE: 's3', S3_BUCKET: 'b', S3_REGION: 'eu-central-1', S3_ENDPOINT: '' }))
-      .toEqual({ kind: 's3', bucket: 'b', region: 'eu-central-1', endpoint: null })
-    expect(storageOf({ STORAGE: 'azure', AZURE_STORAGE_CONTAINER: 'c', AZURE_STORAGE_CONNECTION_STRING: 'text' }))
-      .toEqual({ kind: 'azure', container: 'c', connectionString: 'text' })
-    // A storage that is not chosen can have wrong settings.
-    expect(storageOf({ STORAGE: 'folder', STORAGE_FOLDER: '/data/files', S3_ENDPOINT: 'nonsense' })).toEqual({ kind: 'folder', folder: '/data/files' })
-  })
-
-  it.each([
-    [{ STORAGE: 'ftp' }, /STORAGE:/],
-    [{ STORAGE: 's3', S3_BUCKET: '' }, /S3_BUCKET: It is needed.*\n.*S3_REGION: It is needed/],
-    [{ STORAGE: 's3', S3_BUCKET: 'my-secret', S3_REGION: 'my-secret', S3_ENDPOINT: 'my-secret' }, /S3_ENDPOINT:/],
-    [{ STORAGE: 'azure', AZURE_STORAGE_CONNECTION_STRING: 'my-secret' }, /AZURE_STORAGE_CONTAINER: It is needed/],
-  ])('refuse the storage %j without repeating a value', (env, message) => {
-    expect(() => readConfig({ ...stripe, ...env })).toThrow(message)
-    expect(() => readConfig({ ...stripe, ...env })).toThrow(/^(?!.*my-secret)/s)
-  })
-
-  it('take a made-up secret of the webhook with test keys, and a real one with live keys', () => {
-    expect(readConfig({ ...stripe, STRIPE_WEBHOOK_SECRET: 'whsec_none' }).stripe.webhookSecret).toBe('whsec_none')
-    const live = { STRIPE_SECRET_KEY: 'sk_live_1', STRIPE_PUBLISHABLE_KEY: 'pk_live_1', STRIPE_WEBHOOK_SECRET: `whsec_${'a'.repeat(32)}` }
-    expect(readConfig(live).stripe.secretKey).toBe('sk_live_1')
-  })
-
-  it('know when strangers can open the shop', () => {
-    const isOnline = (NODE_ENV: string, PUBLIC_URL: string) => readConfig({ ...stripe, NODE_ENV, PUBLIC_URL }).isOnline
-    expect(isOnline('production', 'https://shop.example')).toBe(true)
-    for (const host of ['localhost', '127.0.0.1', '[::1]']) expect(isOnline('production', `http://${host}:8080`)).toBe(false)
-    expect(isOnline('development', 'https://shop.example')).toBe(false)
-  })
-
-  it('never repeat a secret in the message', () => {
-    expect(() => readConfig({ ...stripe, STRIPE_SECRET_KEY: 'my-secret' })).toThrow(/^(?!.*my-secret)/s)
   })
 })

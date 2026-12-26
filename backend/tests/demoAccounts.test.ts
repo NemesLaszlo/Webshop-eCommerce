@@ -30,7 +30,7 @@ const isBlocked = async (email: string) => (await shop.database.users.findOne({ 
 const start = async (isOnline: boolean) => {
   const lines: string[] = []
   const log = createLog({ logLevel: 'info', isProduction: true }, { write: (line) => void lines.push(line) })
-  await blockDemoAccounts({ database: shop.database, config: { ...shop.config, isOnline }, sessions: shop.services.sessions, log })
+  await blockDemoAccounts({ database: shop.database, isOnline, sessions: shop.services.sessions, log })
   return lines
 }
 
@@ -73,7 +73,7 @@ it('are blocked by the server before it opens', { timeout: 30_000 }, async () =>
     stdio: ['ignore', 'pipe', 'inherit'],
     env: {
       PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, NODE_ENV: 'production', PORT: '0', PUBLIC_URL: 'https://shop.example',
-      MONGODB_URI: shop.config.mongoUri, SMTP_URL: 'smtp://127.0.0.1:1', STORAGE_FOLDER: shop.folder,
+      MONGODB_URI: shop.config.mongoUri, SMTP_HOST: '127.0.0.1', SMTP_PORT: '1', STORAGE_FOLDER: shop.folder,
       STRIPE_SECRET_KEY: 'sk_test_1', STRIPE_PUBLISHABLE_KEY: 'pk_test_1', STRIPE_WEBHOOK_SECRET: 'whsec_1',
     },
   })

@@ -1,8 +1,9 @@
-import { idSchema, IMAGE_SIZES, MAX_IMAGE_BYTES, type ImageSize } from '@webshop/shared'
+import { idSchema, IMAGE_SIZES, type ImageSize } from '@webshop/shared'
 import { Router, raw, type ErrorRequestHandler } from 'express'
 import { ObjectId } from 'mongodb'
 import { Errors } from '../errors.ts'
 import type { Services } from '../services.ts'
+import type { PictureSettings } from '../settings/pictures.ts'
 
 const isSize = (text: string): text is ImageSize => Object.hasOwn(IMAGE_SIZES, text)
 
@@ -29,14 +30,14 @@ export function createImageRouter({ images }: Services): Router {
 }
 
 /** Stands behind the sessions, because only admins add pictures. */
-export function createImageUploadRouter({ images }: Services): Router {
+export function createImageUploadRouter({ images }: Services, { maxMb }: PictureSettings): Router {
   const router = Router()
 
   router.post(
     '/api/admin/images',
     // Before the body is read, so that a stranger cannot make the server load it.
     (req, _res, next) => next(!req.user ? Errors.notSignedIn() : req.user.role !== 'admin' ? Errors.notAllowed() : undefined),
-    raw({ type: () => true, limit: MAX_IMAGE_BYTES }),
+    raw({ type: () => true, limit: maxMb * 1024 * 1024 }),
     async (req, res) => {
       if (!Buffer.isBuffer(req.body) || req.body.length === 0) throw Errors.imageNotReadable()
       res.json(await images.add(req.body))

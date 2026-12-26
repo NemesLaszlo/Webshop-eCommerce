@@ -87,7 +87,7 @@ export class TestShop {
     const config = readConfig({
       NODE_ENV: 'test', LOG_LEVEL: 'silent', MONGODB_URI: mongoUri.href, STRIPE_API_URL: await stripe.start(),
       // Nothing listens there, also when a mailbox runs on this computer.
-      SMTP_URL: 'smtp://127.0.0.1:1', STORAGE_FOLDER: folder,
+      SMTP_HOST: '127.0.0.1', SMTP_PORT: '1', STORAGE_FOLDER: folder,
       STRIPE_SECRET_KEY: 'sk_test_stand_in', STRIPE_PUBLISHABLE_KEY: 'pk_test_stand_in', STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET, ...env,
     })
     const log = createLog(config)

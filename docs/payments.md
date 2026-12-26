@@ -71,7 +71,7 @@ None of this decides anything in the shop. When Stripe does not answer, or the k
 | The price or the stock changed | the order is refused, and the page shows what is new |
 | The card is declined | the order waits, and the customer can try another card |
 | The customer closes the page | the order can be paid from "Orders" until its time is over |
-| Nobody pays for 30 minutes | the payment is canceled at Stripe, then the goods go back into the stock |
+| Nobody pays for 30 minutes, or as long as `SHOP_RESERVATION_MINUTES` says | the payment is canceled at Stripe, then the goods go back into the stock |
 | The customer pays at the moment the order is canceled | Stripe allows only one of the two; the order follows it |
 | A slow payment, such as a direct debit | the order waits, and the goods stay reserved. The shop never cancels it |
 | The total is below what Stripe takes, about 0.50 EUR | the order is canceled and the customer is told |

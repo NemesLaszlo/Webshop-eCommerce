@@ -20,6 +20,7 @@ check and the session, the upload of pictures (raw body, admins only), the JSON 
 | `storage/` | files, in a folder, S3 or Azure Blob Storage. Nothing else knows which one it is |
 | `shop/` | limits against guessing and flooding |
 | `http/` | the router, errors, security headers, OpenAPI |
+| `settings/` | one file for each topic: the settings, their defaults and what they may be. `config.ts` puts them together |
 
 ## Patterns
 
@@ -34,7 +35,9 @@ check and the session, the upload of pictures (raw body, admins only), the JSON 
 - **Stripe** is only called in `stripe.gateway.ts`. "Not there", "refused" and "no answer" are three different things; a caller has to handle each.
 - **A file** never goes into the database. Its document comes first and says that the file may be there, then the file; deleting marks the document, removes the file, then the
   document. So nothing is left behind that no document knows. See `image.service.ts`.
-- **A limit** is a line in `RULES` (`rateLimiter.ts`). `check` throws, `allows` stays silent where an error would tell a secret.
+- **A setting** is a line in the file of its topic in `settings/`, with a sentence that says what to write when it is wrong, never with the value. A service gets its topic, not
+  the whole config. What the pages need goes into `shopConfigDTO`.
+- **A limit** is a setting in `settings/limits.ts`, with a fixed maximum. `check` throws, `allows` stays silent where an error would tell a secret.
 - **A person** only ever sees their own: every query of a customer has their id in it.
 
 ## Stored data

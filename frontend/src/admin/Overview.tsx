@@ -1,6 +1,7 @@
-import { LOW_STOCK, MAX_LOW_STOCK_NAMED, type OverviewDTO } from '@webshop/shared'
+import { MAX_LOW_STOCK_NAMED, type OverviewDTO } from '@webshop/shared'
 import { Banknote, ChartColumn, CircleAlert, Package, PackageMinus, ShoppingBag } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
+import { useConfig } from '../api/queries.ts'
 import { count, formatNumber, useMoney } from '../lib/format.ts'
 import { TextLink } from '../ui/controls.tsx'
 import { Section } from '../ui/page.tsx'
@@ -13,6 +14,7 @@ import { RevenueChart } from './RevenueChart.tsx'
 /** What needs somebody first, then the money. */
 export function Overview({ overview: { openDisputeCount, owedRefundCount, toShipCount, lowStock, revenue, orderCount, days } }: { overview: OverviewDTO }) {
   const money = useMoney()
+  const config = useConfig()
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       {(openDisputeCount > 0 || owedRefundCount > 0) && (
@@ -34,7 +36,7 @@ export function Overview({ overview: { openDisputeCount, owedRefundCount, toShip
           {toShipCount > 0 ? <TextLink to="/admin/orders?toShip=true">Orders to ship</TextLink> : 'No order waits to be shipped.'}
         </Tile>
         <Tile look={{ tone: 'amber', icon: PackageMinus }} name="Running out" value={lowStock.length < MAX_LOW_STOCK_NAMED ? formatNumber(lowStock.length) : `${MAX_LOW_STOCK_NAMED}+`}>
-          {lowStock.length > 0 ? `${LOW_STOCK} or fewer left.` : 'There is enough of every product.'}
+          {lowStock.length > 0 ? `${config.lowStock} or fewer left.` : 'There is enough of every product.'}
         </Tile>
         <Tile look={{ tone: 'teal', icon: ShoppingBag }} name="Orders" value={formatNumber(orderCount)}>Paid in the last 30 days.</Tile>
         <Tile look={{ tone: 'green', icon: Banknote }} name="Revenue" value={money(revenue)}>In the last 30 days, after refunds.</Tile>

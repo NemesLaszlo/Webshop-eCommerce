@@ -17,14 +17,16 @@ fill in `.env`. Besides the [three values from Stripe](payments.md#setting-up-st
 ```bash
 PUBLIC_URL=https://shop.example.com
 TRUST_PROXY=1
-SMTP_URL=smtps://user:password@mail.example.com
+SMTP_HOST=smtp.example.com
+SMTP_USER=shop@example.com
+SMTP_PASSWORD='the password'
 MAIL_FROM=My shop <shop@example.com>
 ```
 
 - With a wrong `PUBLIC_URL`, the shop refuses to sign anybody in, because the requests seem to come from another site.
 - `TRUST_PROXY` is the number of proxies in front of the shop. With 0 behind a proxy, all visitors share one address and block each other when
   they sign in. With a number that is too high, somebody can invent addresses and get around the limits.
-- Without `SMTP_URL`, no email leaves the shop, and nobody can register: an account needs the link from an email.
+- Without `SMTP_HOST`, no email leaves the shop, and nobody can register: an account needs the link from an email. [Email](#email) explains the mail settings.
 - Leave out `PORT`, `MONGODB_URI` and `STORAGE_FOLDER`. The Compose file sets them.
 
 ```bash
@@ -40,6 +42,12 @@ shop.example.com {
 }
 ```
 
+Try out the mail server. The command says what is wrong when it does not work:
+
+```bash
+docker compose exec shop node backend/dist/cli.js test-email you@example.com
+```
+
 Register in the shop, open the link in the email, and choose a name and a password. Then make your account an admin:
 
 ```bash
@@ -47,7 +55,7 @@ docker compose exec shop node backend/dist/cli.js admin you@example.com
 ```
 
 If the email does not arrive, look into the spam folder, and then into the [log](#watching-it): it says why the mail server refused an email, and the shop
-tries again. The link works for 24 hours.
+tries again. The link works for 24 hours, or as long as `EMAIL_LINK_LIFETIME` says.
 
 After a change in `.env`, run `docker compose up -d --wait`. `docker compose restart` keeps the old values.
 
@@ -57,33 +65,130 @@ a real address, and a shop that starts with one blocks the demo accounts and all
 
 ## Settings
 
-All settings are environment variables. The server checks them when it starts and says which one is wrong.
+All settings are environment variables. The server checks them when it starts. When some are wrong, it does not start and names all of them, each with
+what to write instead. The groups here are in the same order as in `.env.example`. A change needs a new start.
+
+### Stripe
 
 | Name | Default | What |
 |---|---|---|
 | `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` | none, needed | see [Payments](payments.md#setting-up-stripe) |
+
+### Email
+
+The shop sends links to register and to set a new password, and news about orders. It hands them to the mail server of your email provider. Look there for
+"SMTP". Most of them give you a server, a user and a password, and these lines are all you need:
+
+```ini
+SMTP_HOST=smtp.example.com
+SMTP_USER=shop@example.com
+SMTP_PASSWORD='the password'
+MAIL_FROM=My shop <shop@example.com>
+```
+
+Then send yourself an email. The command says in one sentence what is wrong, for example that the server refuses the password:
+
+```bash
+docker compose up -d --wait
+docker compose exec shop node backend/dist/cli.js test-email you@example.com
+```
+
+| Name | Default | What |
+|---|---|---|
+| `SMTP_HOST` | `localhost`, in Compose `mailbox`: the test mailbox | the name of the mail server, without a port. In the test mailbox, nobody gets an email |
+| `SMTP_PORT` | `587`, with `tls` `465`, with `none` `25`, for the test mailbox `1025` | set it only when your provider names another one |
+| `SMTP_SECURITY` | `starttls`, for port 465 `tls`, for the test mailbox `none` | how the connection is encrypted. `starttls` begins without encryption and switches it on, and sends nothing when the server cannot. `tls` is encrypted from the start; providers also call it SSL. `none` is never encrypted, and is refused together with a password |
+| `SMTP_USER`, `SMTP_PASSWORD` | none | both or neither. Some providers want a password that is only for programs |
+| `SMTP_TIMEOUT` | `30s` | how long the server may take to answer, from `5s` to `5m`. An email that fails is tried again later |
+| `MAIL_FROM` | `Webshop <shop@example.com>` | the sender of all emails: an address, or a name and an address. Most providers refuse an address that is not yours |
+
+- **Copy the password as it is**, in single quotes. Then `#`, `$`, `%` and `\` need no special care. When it has a single quote in it, put it in double
+  quotes. A password with both kinds, or with a single quote next to `$` or `\`, does not fit into the file; ask for another one.
+- The server needs a certificate that is valid for the name in `SMTP_HOST`. When it comes from an authority of your own, for example in a company, tell Node.js
+  about it: `NODE_EXTRA_CA_CERTS=/path/to/authority.pem`. In Docker, the file has to be in the container, so mount it as a volume.
+- `localhost`, `127.0.0.1`, `::1` and `mailbox` count as a test mailbox. For a real mail server on the same computer, set `SMTP_PORT` and `SMTP_SECURITY` too.
+
+### Server
+
+| Name | Default | What |
+|---|---|---|
 | `PUBLIC_URL` | `http://localhost:5173`, in Compose `http://localhost:8080` | the address that customers open, without a path. It must be `https` in production |
 | `PORT` | `5000`, in Docker `8080` | |
 | `TRUST_PROXY` | `0` | how many proxies stand in front |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` or `silent` |
 | `MONGODB_URI` | the database of the Compose file | it must be a replica set, because of the transactions |
-| `STORAGE` | `folder` | where the pictures are kept: `folder`, `s3` or `azure`. See [Pictures](#pictures) |
-| `STORAGE_FOLDER` | `files`, in Docker `/data/files` | for `folder`: the path. Without a slash in front, it is inside `backend/` with `npm start` |
-| `S3_BUCKET`, `S3_REGION` | none, needed for `s3` | |
-| `S3_ENDPOINT` | empty: Amazon | the address of another provider with the API of S3 |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | none | the keys for `s3`. On a server at Amazon, a role can take their place |
-| `AZURE_STORAGE_CONTAINER`, `AZURE_STORAGE_CONNECTION_STRING` | none, needed for `azure` | |
-| `SMTP_URL` | `smtp://localhost:1025`, in Compose the test mailbox | for example `smtps://user:password@mail.example.com` |
-| `MAIL_FROM` | `Webshop <shop@example.com>` | the sender of all emails |
+
+### Shop
+
+| Name | Default | What |
+|---|---|---|
 | `SHOP_NAME` | `Webshop` | |
 | `SHOP_CURRENCY` | `eur` | set it once. Prices are numbers without a currency, so a change would turn 10 EUR into 10 USD |
 | `SHOP_COUNTRIES` | eleven countries of the EU | where the shop ships to, as two-letter codes |
 | `SHOP_SHIPPING_FEE` | `9.90` | |
 | `SHOP_FREE_SHIPPING_FROM` | empty: never | the value of the goods from which shipping is free |
 | `SHOP_TAX_PERCENT` | `27` | the tax that all prices include |
+| `SHOP_RESERVATION_MINUTES` | `30` | how long an order holds its goods while it waits for the payment, from 5 to 120 minutes. With more, one customer who never pays could keep goods out of the shop without end |
+| `SHOP_LOW_STOCK` | `5` | with this many pieces or fewer, a product is running out, from 0 to 1000. With 0, only products that are sold out count |
 | `SHOP_KEEP_ORDER_DATA_YEARS` | `8` | how long orders of deleted accounts keep the name and the address, from 1 to 100. See [Old orders](#old-orders) |
 
-Orders keep the fee and the tax they were made with.
+Orders keep the fee, the tax and the end of their reservation they were made with.
+
+### Files
+
+| Name | Default | What |
+|---|---|---|
+| `STORAGE` | `folder` | where the pictures are kept: `folder`, `s3` or `azure`. See [Pictures](#pictures) |
+| `STORAGE_FOLDER` | `files`, in Docker `/data/files` | for `folder`: the path. Without a slash in front, it is inside `backend/` with `npm start` |
+| `S3_BUCKET`, `S3_REGION` | none, needed for `s3` | |
+| `S3_ENDPOINT` | empty: Amazon | the address of another provider with the API of S3 |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | none | the keys for `s3`. On a server at Amazon, a role can take their place |
+| `AZURE_STORAGE_CONTAINER`, `AZURE_STORAGE_CONNECTION_STRING` | none, needed for `azure` | |
+
+### Pictures of products
+
+| Name | Default | What |
+|---|---|---|
+| `PICTURE_MAX_MB` | `8` | the largest file that admins can upload, from 1 to 50 MB |
+| `PICTURE_MAX_MEGAPIXELS` | `50` | the largest picture, from 1 to 100 million pixels. A PNG of 100 megapixels can take 600 MB of memory while the shop makes it smaller |
+| `PICTURES_PER_PRODUCT` | `8` | from 1 to 30. A product that has more from before can keep them, but gets no new ones |
+
+A proxy in front of the shop can refuse large files itself. Caddy does not. nginx stops at 1 MB, so raise `client_max_body_size` there to at least `PICTURE_MAX_MB`.
+
+### Accounts
+
+A time is a number with `s`, `m`, `h` or `d` right behind it, such as `90m`.
+
+| Name | Default | What |
+|---|---|---|
+| `SESSION_LIFETIME` | `30d` | how long somebody stays signed in after the last visit, from `1h` to `365d`. A shorter time also shortens the sessions that exist, at their next visit |
+| `RESET_LINK_LIFETIME` | `1h` | how long the link to set a new password works, from `5m` to `24h`. Whoever reads that email can take the account, so keep it short |
+| `EMAIL_LINK_LIFETIME` | `24h` | how long the link to confirm an email address works, from `15m` to `7d` |
+
+A link that is sent already keeps the end it had.
+
+### Limits
+
+`10/15m` means ten times in 15 minutes. The time can be `1m` to `24h`. The defaults fit most shops. Raise those for one network when many customers share one, such as a
+school or a company. The limits protect accounts against guessing and mailboxes against flooding, so most of them can be 100 at most.
+
+| Name | Default | At most | What it counts |
+|---|---|---|---|
+| `LIMIT_LOGIN` | `10/15m` | 100 | signing in to one account from one network |
+| `LIMIT_LOGIN_ADDRESS` | `100/15m` | 100 | signing in to any account from one network |
+| `LIMIT_LOGIN_ACCOUNT` | `100/1h` | 100 | signing in to one account from anywhere |
+| `LIMIT_PASSWORD` | `10/15m` | 100 | typing the password again, to change the account |
+| `LIMIT_EMAIL_LINK` | `20/1h` | 100 | asking for a link to confirm an address, from one network |
+| `LIMIT_EMAIL_LINK_MAILBOX` | `3/1h` | 100 | emails with such a link to one mailbox |
+| `LIMIT_EMAIL_TOKEN` | `20/1h` | 100 | opening such links, from one network |
+| `LIMIT_PASSWORD_RESET` | `5/1h` | 100 | asking for a new password for one address, from one network |
+| `LIMIT_PASSWORD_RESET_ADDRESS` | `20/1h` | 100 | asking for a new password for any address, from one network |
+| `LIMIT_PASSWORD_RESET_ACCOUNT` | `3/1h` | 100 | emails for a new password to one account |
+| `LIMIT_RESET_TOKEN` | `20/1h` | 100 | setting a new password with a link, from one network |
+| `LIMIT_ORDER` | `30/1h` | 100000 | orders of one customer |
+| `LIMIT_PAYMENT` | `60/1m` | 100000 | how often one customer or admin can make the shop ask Stripe |
+
+After a change of the number, what was counted still counts. After a change of the time, counting starts from zero.
 
 ## Old orders
 
@@ -162,6 +267,21 @@ docker compose up -d --build --wait
 The new server brings the database up to date before it opens. The old one finishes its requests first. With a single server, the shop is
 closed for some seconds in between.
 
+**From a version with `SMTP_URL`** (before the end of December 2026), change `.env` first. The shop does not start while `SMTP_URL` is there, because
+otherwise all emails would go to the test mailbox without a word. Its parts have lines of their own now:
+
+| Before | Now |
+|---|---|
+| `SMTP_URL=smtps://user:p%40ss@mail.example.com` | `SMTP_HOST=mail.example.com`, `SMTP_PORT=465`, `SMTP_USER=user`, `SMTP_PASSWORD='p@ss'` |
+| `SMTP_URL=smtp://user:p%40ss@mail.example.com:587` | `SMTP_HOST=mail.example.com`, `SMTP_USER=user`, `SMTP_PASSWORD='p@ss'` |
+
+- In the address, special characters of the password were encoded, such as `%40` for `@`. Now write the password as it is.
+- `smtp://` also sent without encryption when the server offered none. The shop refuses that now. For a server in your own network that has none, set
+  `SMTP_SECURITY=none`; then it takes no password.
+- `MAIL_FROM` is checked at the start now, too.
+
+After the update, try it out with [`test-email`](#email).
+
 **From a version with the pictures in the database** (before the end of December 2026), the first start copies every picture to the storage, which can
 take minutes. The shop does not answer until then, and Docker calls it unhealthy. So make a [backup](#backup) of the database, and copy the
 pictures before you start the new version:
@@ -213,7 +333,8 @@ versions of the files in the bucket. Without one, a picture that is deleted by m
 - `/health/live` answers while the process runs. `/health/ready` also needs the database; use it for a load balancer. Neither asks the storage:
   the shop can still sell without its pictures.
 - The log is JSON, one line for each request and event. Every error answer has a `requestId`, which is `req.id` in the log.
-- When customers say that they cannot register, look for "An email could not be sent". New accounts need the link in it.
+- When customers say that they cannot register, look for "An email could not be sent". New accounts need the link in it. [`test-email`](#email) tries the mail
+  server out.
 - Look for `"level":50`: a refund that Stripe refused, an email that was given up, or a picture that the storage did not return.
 
 ```bash

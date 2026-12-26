@@ -25,5 +25,6 @@ export const shopSettings = (mongoUri: string, stripeUrl: string, webhookSecret:
   STRIPE_PUBLISHABLE_KEY: 'pk_test_stand_in',
   STRIPE_WEBHOOK_SECRET: webhookSecret,
   // Nothing listens there, so every email stays in the database, where the tests read it.
-  SMTP_URL: 'smtp://127.0.0.1:1',
+  SMTP_HOST: '127.0.0.1',
+  SMTP_PORT: '1',
 })

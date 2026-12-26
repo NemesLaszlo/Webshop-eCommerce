@@ -1,9 +1,9 @@
 import type { OrderEventType } from '@webshop/shared'
 import type { Document, ObjectId } from 'mongodb'
-import type { Config } from '../config.ts'
 import type { Database } from '../database/database.ts'
 import type { OrderDocument } from '../database/documents.ts'
 import type { Logger } from '../log.ts'
+import type { ShopSettings } from '../settings/shop.ts'
 import { isToBeShipped, type OrderStore } from './order.store.ts'
 import { SHOP_REASONS } from './refund.service.ts'
 
@@ -39,20 +39,20 @@ const isSettled = (order: OrderDocument): boolean =>
  */
 export class OldOrderService {
   private readonly database: Database
-  private readonly config: Config
+  private readonly shop: ShopSettings
   private readonly store: OrderStore
   private readonly log: Logger
 
-  constructor(services: { database: Database; config: Config; store: OrderStore; log: Logger }) {
+  constructor(services: { database: Database; shop: ShopSettings; store: OrderStore; log: Logger }) {
     this.database = services.database
-    this.config = services.config
+    this.shop = services.shop
     this.store = services.store
     this.log = services.log
   }
 
   /** Every order is a step of its own, so a run that stops in the middle leaves the rest to the next one. */
   async removePersonalData(): Promise<void> {
-    const createdBefore = startOfKeptYears(new Date(), this.config.shop.keepOrderDataYears)
+    const createdBefore = startOfKeptYears(new Date(), this.shop.keepOrderDataYears)
     const orders = this.database.orders.aggregate<{ _id: ObjectId }>(oldOrdersWithoutAccount(createdBefore), { batchSize: BATCH })
     let orderCount = 0
     for await (const { _id } of orders) {

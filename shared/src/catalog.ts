@@ -8,10 +8,8 @@ export type ProductOrder = (typeof PRODUCT_ORDERS)[number]
 export const IMAGE_SIZES = { small: 480, large: 1200 } as const
 export type ImageSize = keyof typeof IMAGE_SIZES
 export const MAX_CATEGORY_LENGTH = 60
-export const MAX_IMAGE_BYTES = 8 * 1024 * 1024
-export const MAX_IMAGES_PER_PRODUCT = 8
-/** With this many pieces or fewer, a product is running out. */
-export const LOW_STOCK = 5
+/** What the setting PICTURES_PER_PRODUCT can be at most. How many this shop allows is in its config, and only the server checks that. */
+export const HIGHEST_PICTURES_PER_PRODUCT = 30
 /** The overview names at most this many products that are running out. */
 export const MAX_LOW_STOCK_NAMED = 10
 
@@ -67,7 +65,7 @@ export const saveProductDTO = z.object({
   category: text(MAX_CATEGORY_LENGTH),
   description: longText(5_000),
   price: amountSchema.min(1, 'The price must be more than zero.'),
-  imageIds: z.array(idSchema).max(MAX_IMAGES_PER_PRODUCT).refine((ids) => new Set(ids).size === ids.length, 'Every picture may appear only once.'),
+  imageIds: z.array(idSchema).max(HIGHEST_PICTURES_PER_PRODUCT).refine((ids) => new Set(ids).size === ids.length, 'Every picture may appear only once.'),
   /** Only active products are shown and sold. */
   isActive: z.boolean(),
 }).meta({ id: 'SaveProductDTO' })

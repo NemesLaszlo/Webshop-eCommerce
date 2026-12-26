@@ -1,10 +1,10 @@
 import type { UserRole } from '@webshop/shared'
 import type { CookieOptions, Request, RequestHandler, Response } from 'express'
 import type { ClientSession, ObjectId } from 'mongodb'
-import type { Config } from '../config.ts'
 import type { Database } from '../database/database.ts'
 import type { UserDocument } from '../database/documents.ts'
 import { Errors } from '../errors.ts'
+import type { AccountSettings } from '../settings/accounts.ts'
 import { createToken, hashToken } from './token.ts'
 
 export interface SignedInUser {
@@ -24,7 +24,6 @@ declare global {
 }
 
 const DAY = 24 * 60 * 60_000
-const LIFETIME = 30 * DAY
 
 /**
  * Sessions are stored on the server and not in a signed token. So signing out, a new password and blocking an account work at once,
@@ -34,10 +33,13 @@ export class SessionService {
   readonly cookieName: string
   private readonly database: Database
   private readonly cookie: CookieOptions
+  /** After the last visit, in milliseconds. */
+  private readonly lifetime: number
 
-  constructor(database: Database, config: Config) {
+  constructor(database: Database, publicUrl: URL, { sessionLifetime }: AccountSettings) {
     this.database = database
-    const secure = config.publicUrl.protocol === 'https:'
+    this.lifetime = sessionLifetime
+    const secure = publicUrl.protocol === 'https:'
     // With this prefix, browsers refuse the cookie from any other host, subdomains included.
     this.cookieName = secure ? '__Host-session' : 'session'
     this.cookie = { httpOnly: true, secure, sameSite: 'lax', path: '/' }
@@ -55,9 +57,8 @@ export class SessionService {
       return next()
     }
     req.user = { id: user._id, name: user.name, email: user.email, role: user.role }
-    // Somebody who keeps coming back stays signed in. Once a day is enough to write that down.
-    if (session.expiresAt.getTime() - now.getTime() < LIFETIME - DAY) {
-      const expiresAt = new Date(now.getTime() + LIFETIME)
+    if (this.needsNewEnd(session.expiresAt.getTime() - now.getTime())) {
+      const expiresAt = new Date(now.getTime() + this.lifetime)
       await this.database.sessions.updateOne({ _id: session._id }, { $set: { expiresAt } })
       res.cookie(this.cookieName, token, { ...this.cookie, expires: expiresAt })
     }
@@ -71,7 +72,7 @@ export class SessionService {
   async signIn(user: UserDocument, req: Request, res: Response): Promise<void> {
     await this.deleteCurrent(req)
     const token = createToken()
-    const expiresAt = new Date(Date.now() + LIFETIME)
+    const expiresAt = new Date(Date.now() + this.lifetime)
     await this.database.transaction(async (session) => {
       // The write makes it wait for a change of the password that has begun, like `UserService.lock`.
       const { matchedCount } = await this.database.users.updateOne(
@@ -90,6 +91,14 @@ export class SessionService {
 
   async signOutEverywhere(userId: ObjectId, session?: ClientSession): Promise<void> {
     await this.database.sessions.deleteMany({ userId }, session ? { session } : {})
+  }
+
+  /**
+   * Somebody who keeps coming back stays signed in. Once a day is enough to write that down, or more often when the lifetime is short.
+   * A session can also have too much time left, from before the setting was lowered. Then it is shortened.
+   */
+  private needsNewEnd(timeLeft: number): boolean {
+    return timeLeft < this.lifetime - Math.min(DAY, this.lifetime / 10) || timeLeft > this.lifetime
   }
 
   private async deleteCurrent(req: Request): Promise<void> {

@@ -1,9 +1,10 @@
 import { ObjectId, type ClientSession } from 'mongodb'
-import { createTransport, type Transporter } from 'nodemailer'
-import type { Config } from '../config.ts'
+import type { Transporter } from 'nodemailer'
 import type { Database } from '../database/database.ts'
 import type { Logger } from '../log.ts'
+import type { MailSettings } from '../settings/mail.ts'
 import type { MailContent } from './templates.ts'
+import { openMailServer } from './transport.ts'
 
 const MAX_ATTEMPTS = 10
 const BATCH = 50
@@ -15,15 +16,13 @@ const BATCH = 50
  */
 export class MailService {
   private readonly database: Database
-  private readonly config: Config
   private readonly log: Logger
   private readonly transport: Transporter
 
-  constructor(database: Database, config: Config, log: Logger) {
+  constructor(database: Database, settings: MailSettings, log: Logger) {
     this.database = database
-    this.config = config
     this.log = log
-    this.transport = createTransport(config.mail.smtpUrl, { from: config.mail.from })
+    this.transport = openMailServer(settings)
   }
 
   async queue(to: string, content: MailContent, session?: ClientSession): Promise<void> {
@@ -37,7 +36,7 @@ export class MailService {
       .find({ nextAttemptAt: { $lte: new Date() }, attempts: { $lt: MAX_ATTEMPTS } }).sort({ nextAttemptAt: 1 }).limit(BATCH).toArray()
     for (const mail of due) {
       try {
-        await this.transport.sendMail({ from: this.config.mail.from, to: mail.to, subject: mail.subject, text: mail.text })
+        await this.transport.sendMail({ to: mail.to, subject: mail.subject, text: mail.text })
         await this.database.mails.deleteOne({ _id: mail._id })
       } catch (error) {
         const attempts = mail.attempts + 1

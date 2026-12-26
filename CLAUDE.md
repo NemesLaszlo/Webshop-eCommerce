@@ -18,7 +18,7 @@ its payment stay right when a webhook is lost, a browser is closed, two people b
 | Stored data and indexes | `backend/src/database/` | `backend/CLAUDE.md`, Stored data |
 | A page, a control, a form, a color | `frontend/src/` | `frontend/CLAUDE.md` |
 | The shop as a person uses it, in real browsers | `tests/e2e/` | `AGENTS.md`, Local test infrastructure |
-| Running it, settings, backup | `Dockerfile`, `compose*.yaml`, `backend/src/config.ts` | `docs/deployment.md` |
+| Running it, settings, backup | `Dockerfile`, `compose*.yaml`, `backend/src/settings/` | `docs/deployment.md` |
 | Checks on GitHub | `.github/workflows/` | `.claude/agents/devops-automator.md` |
 
 The `CLAUDE.md` of a folder loads by itself when you work inside it, so its content is not repeated here.
@@ -65,4 +65,4 @@ Research-only agents cannot edit files. Each file says what the agent has to kno
   generated.
 - A payment that went wrong: DeepDive reads the events of the order and the log first, then Clean Code Architect gets its handoff, with a test that
   repeats the case against the stand-in for Stripe.
-- A new setting: Clean Code Architect (`config.ts`, `.env.example`, `docs/deployment.md`), then DevOps Automator when Docker or a workflow needs it.
+- A new setting: Clean Code Architect (`backend/src/settings/`, `.env.example`, `docs/deployment.md`), then DevOps Automator when Docker or a workflow needs it.

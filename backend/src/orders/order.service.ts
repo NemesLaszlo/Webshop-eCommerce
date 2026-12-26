@@ -1,12 +1,11 @@
 import { createHash } from 'node:crypto'
 import {
-  calculateTotals, MAX_AMOUNT, RESERVATION_MINUTES, type AdminOrderSummaryDTO, type CartItemDTO, type CreateOrderDTO, type OrderSummaryDTO, type PageDTO,
+  calculateTotals, MAX_AMOUNT, type AdminOrderSummaryDTO, type CartItemDTO, type CreateOrderDTO, type OrderSummaryDTO, type PageDTO,
   type QueryAdminOrdersDTO, type QueryOrdersDTO, type QuoteDTO, type ShipOrderDTO,
 } from '@webshop/shared'
 import { ObjectId, type ClientSession, type Filter } from 'mongodb'
 import type { SignedInUser } from '../accounts/session.service.ts'
 import type { UserService } from '../accounts/user.service.ts'
-import type { Config } from '../config.ts'
 import type { Database } from '../database/database.ts'
 import type { OrderDocument, OrderLine, ProductDocument } from '../database/documents.ts'
 import { findPage } from '../database/findPage.ts'
@@ -15,12 +14,14 @@ import { AppError, Errors } from '../errors.ts'
 import type { Logger } from '../log.ts'
 import type { MailService } from '../mail/mail.service.ts'
 import type { MailTemplates } from '../mail/templates.ts'
+import type { ShopSettings } from '../settings/shop.ts'
 import type { RateLimiter } from '../shop/rateLimiter.ts'
 import { toAdminOrderSummaryDTO, toOrderSummaryDTO } from './order.mapper.ts'
 import { addEvent, HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_TO_BE_SHIPPED, isToBeShipped, type OrderStore } from './order.store.ts'
 import type { PaymentService } from './payment.service.ts'
 
 const FIRST_NUMBER = 100_000
+/** Together with the window, it decides how long the goods may be held at most: see SHOP_RESERVATION_MINUTES in `settings/shop.ts`. */
 const MAX_UNPAID = 10
 const UNPAID_WINDOW = 24 * 60 * 60_000
 
@@ -39,7 +40,7 @@ export const givenUpOrdersOf = (customerId: ObjectId): Filter<OrderDocument> => 
 /** Carts, orders and the way of the parcel. Money is in `PaymentService` and `RefundService`. */
 export class OrderService {
   private readonly database: Database
-  private readonly config: Config
+  private readonly shop: ShopSettings
   private readonly store: OrderStore
   private readonly payments: PaymentService
   private readonly users: UserService
@@ -50,7 +51,7 @@ export class OrderService {
 
   constructor(services: {
     database: Database
-    config: Config
+    shop: ShopSettings
     store: OrderStore
     payments: PaymentService
     users: UserService
@@ -60,7 +61,7 @@ export class OrderService {
     log: Logger
   }) {
     this.database = services.database
-    this.config = services.config
+    this.shop = services.shop
     this.store = services.store
     this.payments = services.payments
     this.users = services.users
@@ -79,7 +80,7 @@ export class OrderService {
       return [{ ...toLine(product, item.quantity), productId: item.productId, imageId: product.imageIds[0]?.toHexString() ?? null, available: product.stock }]
     })
     const missingProductIds = items.map((item) => item.productId).filter((id) => !products.has(id))
-    const totals = calculateTotals(lines, this.config.shop)
+    const totals = calculateTotals(lines, this.shop)
     const hasEverything = lines.length > 0 && missingProductIds.length === 0 && lines.every((line) => line.quantity <= line.available)
     return { lines, missingProductIds, totals, canOrder: hasEverything && totals.total <= MAX_AMOUNT }
   }
@@ -87,7 +88,7 @@ export class OrderService {
   /** Places an order and takes its goods from the stock, both or neither. */
   async create(customer: SignedInUser, input: CreateOrderDTO): Promise<OrderDocument> {
     await this.limiter.check('order', customer.id.toHexString())
-    if (!this.config.shop.countries.includes(input.shippingAddress.country)) throw Errors.countryNotServed()
+    if (!this.shop.countries.includes(input.shippingAddress.country)) throw Errors.countryNotServed()
 
     const checkoutHash = hashCheckout(input)
     return (await this.findCheckout(customer, input.checkoutId, checkoutHash)) ?? this.place(customer, input, checkoutHash)
@@ -175,8 +176,7 @@ export class OrderService {
       if (!product) throw Errors.productNotAvailable()
       return toLine(product, item.quantity)
     })
-    const { shop } = this.config
-    const totals = calculateTotals(lines, shop)
+    const totals = calculateTotals(lines, this.shop)
     if (totals.total !== input.expectedTotal) throw Errors.totalChanged()
 
     await this.store.takeStock(lines, session)
@@ -190,10 +190,10 @@ export class OrderService {
       checkoutHash,
       lines,
       shippingAddress: input.shippingAddress,
-      currency: shop.currency,
+      currency: this.shop.currency,
       totals,
-      taxPercent: shop.taxPercent,
-      reservedUntil: new Date(now.getTime() + RESERVATION_MINUTES * 60_000),
+      taxPercent: this.shop.taxPercent,
+      reservedUntil: new Date(now.getTime() + this.shop.reservationMinutes * 60_000),
       paymentIntentId: null,
       isPaymentProcessing: false,
       paymentError: null,

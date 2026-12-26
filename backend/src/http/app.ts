@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { api } from '@webshop/shared'
+import { api, type ShopConfigDTO } from '@webshop/shared'
 import express, { type Express } from 'express'
 import helmet from 'helmet'
 import { pinoHttp } from 'pino-http'
@@ -57,27 +57,24 @@ export function createApp({ database, config, services, log, webRoot }: Options)
       res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }),
     },
   }))
-  app.use(createSecurityHeaders(config))
+  app.use(createSecurityHeaders(config.publicUrl))
 
   // Before the check of the origin and the JSON parser: Stripe is no browser, and its signature needs the raw body.
   app.use(createWebhookRouter(services, log))
 
   app.use(createImageRouter(services))
   app.use('/api', createOriginCheck(config.publicUrl), services.sessions.middleware)
-  app.use(createImageUploadRouter(services))
+  app.use(createImageUploadRouter(services, config.pictures))
   app.use('/api', express.json({ limit: '100kb' }))
 
   const router = new ApiRouter()
-  const { name, currency, countries, shippingFee, freeShippingFrom, taxPercent, keepOrderDataYears } = config.shop
-  router.handle(api.shop.config, async () => ({
-    name, currency, countries, shippingFee, freeShippingFrom, taxPercent, keepOrderDataYears, stripePublishableKey: config.stripe.publishableKey,
-  }))
+  router.handle(api.shop.config, async () => toShopConfig(config))
   addAccountEndpoints(router, services)
   addCatalogEndpoints(router, services)
   addOrderEndpoints(router, services)
   app.use(router.router)
 
-  const openApi = createOpenApi(name, services.sessions.cookieName)
+  const openApi = createOpenApi(config.shop.name, services.sessions.cookieName)
   app.get('/api/openapi.json', (_req, res) => void res.json(openApi))
   app.use('/api', () => {
     throw Errors.notFound()
@@ -91,9 +88,22 @@ export function createApp({ database, config, services, log, webRoot }: Options)
   return app
 }
 
+/** What everybody may know about the settings. */
+function toShopConfig({ shop, pictures, accounts, stripe }: Config): ShopConfigDTO {
+  const { name, currency, countries, shippingFee, freeShippingFrom, taxPercent, keepOrderDataYears, reservationMinutes, lowStock } = shop
+  return {
+    name, currency, countries, shippingFee, freeShippingFrom, taxPercent, keepOrderDataYears, reservationMinutes, lowStock,
+    resetLinkMinutes: Math.floor(accounts.resetLinkLifetime / 60_000),
+    pictureMaxMb: pictures.maxMb,
+    pictureMaxMegapixels: pictures.maxMegapixels,
+    picturesPerProduct: pictures.perProduct,
+    stripePublishableKey: stripe.publishableKey,
+  }
+}
+
 /** What the pages may load. Stripe needs its script and its frames, everything else comes from the shop itself. */
-function createSecurityHeaders(config: Config) {
-  const isHttps = config.publicUrl.protocol === 'https:'
+function createSecurityHeaders(publicUrl: URL) {
+  const isHttps = publicUrl.protocol === 'https:'
   return helmet({
     contentSecurityPolicy: {
       useDefaults: false,

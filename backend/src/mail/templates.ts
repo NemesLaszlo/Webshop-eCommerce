@@ -1,11 +1,14 @@
-import { formatMoney } from '@webshop/shared'
-import type { Config } from '../config.ts'
+import { formatMoney, toDurationText } from '@webshop/shared'
 import type { OrderDocument } from '../database/documents.ts'
+import type { AccountSettings } from '../settings/accounts.ts'
 
 export interface MailContent {
   subject: string
   text: string
 }
+
+/** Seconds are left out, so an email never promises more time than there is. */
+const lasts = (lifetime: number): string => toDurationText(Math.floor(lifetime / 60_000))
 
 /**
  * Plain text on purpose: it is readable everywhere, and names of customers and products cannot break out of it. No email that a
@@ -14,10 +17,14 @@ export interface MailContent {
  * emails about an order that was paid.
  */
 export class MailTemplates {
-  private readonly config: Config
+  private readonly publicUrl: URL
+  private readonly shopName: string
+  private readonly settings: AccountSettings
 
-  constructor(config: Config) {
-    this.config = config
+  constructor({ publicUrl, shopName, settings }: { publicUrl: URL; shopName: string; settings: AccountSettings }) {
+    this.publicUrl = publicUrl
+    this.shopName = shopName
+    this.settings = settings
   }
 
   orderPaid(order: OrderDocument): MailContent {
@@ -59,7 +66,7 @@ export class MailTemplates {
 
   passwordReset(token: string): MailContent {
     return this.build('Set a new password', null, [
-      'Open this link within one hour to set a new password:',
+      `Open this link within ${lasts(this.settings.resetLinkLifetime)} to set a new password:`,
       this.tokenLink('/reset-password', token),
       'If you did not ask for it, you can ignore this email. Your password stays as it is.',
     ])
@@ -67,7 +74,7 @@ export class MailTemplates {
 
   confirmRegistration(token: string): MailContent {
     return this.build('Confirm your email address', null, [
-      'Open this link within 24 hours to finish your account:',
+      `Open this link within ${lasts(this.settings.emailLinkLifetime)} to finish your account:`,
       this.tokenLink('/register/confirm', token),
       'If you did not ask for it, you can ignore this email. There is no account without the link.',
     ])
@@ -77,9 +84,9 @@ export class MailTemplates {
   alreadyRegistered(): MailContent {
     return this.build('You already have an account', null, [
       'Somebody asked to use this email address for an account. It already has one, so nothing has changed. If it was you, sign in:',
-      new URL('/login', this.config.publicUrl).href,
+      new URL('/login', this.publicUrl).href,
       'If you forgot your password, set a new one:',
-      new URL('/forgot-password', this.config.publicUrl).href,
+      new URL('/forgot-password', this.publicUrl).href,
       'If it was not you, you can ignore this email.',
     ])
   }
@@ -87,7 +94,7 @@ export class MailTemplates {
   /** To the new address. */
   confirmNewEmail(token: string): MailContent {
     return this.build('Confirm your new email address', null, [
-      'Open this link within 24 hours to use this email address for your account. You need the password of the account:',
+      `Open this link within ${lasts(this.settings.emailLinkLifetime)} to use this email address for your account. You need the password of the account:`,
       this.tokenLink('/confirm-email', token),
       'If you did not ask for it, you can ignore this email. Nothing changes without the link.',
     ])
@@ -98,7 +105,7 @@ export class MailTemplates {
     return this.build('A new email address for your account', null, [
       `Somebody who knows your password asked to change the email address of your account to ${newEmail}. It only changes after it is confirmed there.`,
       'If this was not you, set a new password right away. Then the address stays as it is:',
-      new URL('/forgot-password', this.config.publicUrl).href,
+      new URL('/forgot-password', this.publicUrl).href,
     ])
   }
 
@@ -113,21 +120,21 @@ export class MailTemplates {
   accountChanged(what: string): MailContent {
     return this.build('Your account was changed', null, [
       `${what} If this was not you, set a new password right away:`,
-      new URL('/forgot-password', this.config.publicUrl).href,
+      new URL('/forgot-password', this.publicUrl).href,
     ])
   }
 
   /** Behind the #, the token is not sent to any server and does not get into a log. */
   private tokenLink(path: string, token: string): string {
-    return new URL(`${path}#${token}`, this.config.publicUrl).href
+    return new URL(`${path}#${token}`, this.publicUrl).href
   }
 
   private orderLink(order: OrderDocument): string {
-    return `Your order: ${new URL(`/orders/${order._id.toHexString()}`, this.config.publicUrl).href}`
+    return `Your order: ${new URL(`/orders/${order._id.toHexString()}`, this.publicUrl).href}`
   }
 
   private build(subject: string, name: string | null, paragraphs: string[]): MailContent {
     // A line break in a subject could add headers to the email.
-    return { subject: `${subject} – ${this.config.shop.name}`.replace(/\s+/g, ' '), text: [name ? `Hello ${name},` : 'Hello,', ...paragraphs, this.config.shop.name].join('\n\n') }
+    return { subject: `${subject} – ${this.shopName}`.replace(/\s+/g, ' '), text: [name ? `Hello ${name},` : 'Hello,', ...paragraphs, this.shopName].join('\n\n') }
   }
 }

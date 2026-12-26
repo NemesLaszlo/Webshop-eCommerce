@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { api, RESERVATION_MINUTES, type ShopConfigDTO } from '@webshop/shared'
+import { api, type ShopConfigDTO } from '@webshop/shared'
 import { ADDRESS, call, PASSWORD, payOrder, placeOrder, placePaidOrder, unique } from './support/shop.ts'
 import { CARDS, readPayment, setPayment, setRefunds, tellShop } from './support/stripe.ts'
 import { checkOut, comeBack, expect, fillAddress, fillCart, holdBack, loseNextOrder, menu, pay, signIn, signUp, test } from './support/test.ts'
@@ -598,7 +598,7 @@ test('the page about payment and shipping says what the settings of the shop say
   await page.getByRole('contentinfo').getByRole('link', { name: 'Payment and shipping' }).click()
   await expect(page).toHaveURL('/payment-and-shipping')
   const main = page.getByRole('main')
-  await expect(main.getByText(`We hold the products for ${RESERVATION_MINUTES} minutes after you order.`)).toBeVisible()
+  await expect(main.getByText('We hold the products for 30 minutes after you order.')).toBeVisible()
   await expect(main.getByText(/^Shipping costs €9.90 for each order/)).toBeVisible()
   await expect(main.getByText(/^We ship to Austria, .*Hungary.*\.$/)).toBeVisible()
   await expect(main.getByText('All prices and the shipping cost include 27% tax.')).toBeVisible()

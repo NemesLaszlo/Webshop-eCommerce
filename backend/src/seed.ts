@@ -6,14 +6,14 @@ import { ObjectId } from 'mongodb'
 import { DEMO_PRODUCTS } from '../seed/products.ts'
 import { DEMO_PASSWORD, DEMO_PEOPLE } from './accounts/demoAccounts.ts'
 import type { SignedInUser } from './accounts/session.service.ts'
-import type { Config } from './config.ts'
 import type { Database } from './database/database.ts'
 import type { OrderDocument, UserDocument } from './database/documents.ts'
 import { hashPassword } from './accounts/password.ts'
 import type { Services } from './services.ts'
+import type { ShopSettings } from './settings/shop.ts'
 
 /** Fills an empty shop with products, two accounts and a few old orders. It refuses a shop that has something in it. */
-export async function seed(database: Database, services: Services, config: Config): Promise<void> {
+export async function seed(database: Database, services: Services, shop: ShopSettings): Promise<void> {
   if ((await database.products.countDocuments({}, { limit: 1 })) || (await database.users.countDocuments({}, { limit: 1 }))) {
     throw new Error('The shop is not empty. Demo data is only for a new database.')
   }
@@ -29,7 +29,7 @@ export async function seed(database: Database, services: Services, config: Confi
     const { id: imageId } = await services.images.add(await readFile(join(import.meta.dirname, '../seed/images', image)))
     const { id } = await services.products.create({ ...product, slug: toSlug(product.name), imageIds: [imageId], isActive: true })
     if (!soldTo) continue
-    const order = createOldOrder(config, customer, { id, imageId, ...product }, await database.orders.countDocuments())
+    const order = createOldOrder(shop, customer, { id, imageId, ...product }, await database.orders.countDocuments())
     await database.orders.insertOne(order)
     await services.reviews.save(new ObjectId(id), customer, soldTo)
   }
@@ -37,7 +37,7 @@ export async function seed(database: Database, services: Services, config: Confi
 
 /** An order that was delivered some days ago. It has no payment at Stripe, so it cannot be refunded. */
 function createOldOrder(
-  config: Config, customer: SignedInUser, product: { id: string; imageId: string; name: string; price: number }, index: number,
+  shop: ShopSettings, customer: SignedInUser, product: { id: string; imageId: string; name: string; price: number }, index: number,
 ): OrderDocument {
   const at = (day: number) => new Date(Date.now() - (24 - index * 4 - day) * 24 * 60 * 60_000)
   const lines = [{
@@ -53,9 +53,9 @@ function createOldOrder(
     checkoutHash: '',
     lines,
     shippingAddress: { name: customer.name, line1: 'Fő utca 1.', line2: '', postalCode: '1011', city: 'Budapest', state: '', country: 'HU' },
-    currency: config.shop.currency,
-    totals: calculateTotals(lines, config.shop),
-    taxPercent: config.shop.taxPercent,
+    currency: shop.currency,
+    totals: calculateTotals(lines, shop),
+    taxPercent: shop.taxPercent,
     reservedUntil: null,
     paymentIntentId: null,
     isPaymentProcessing: false,

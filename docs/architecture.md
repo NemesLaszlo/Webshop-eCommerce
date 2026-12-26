@@ -33,7 +33,7 @@ cancel: defineEndpoint({
 | A collection or an index | a new migration in `backend/src/database/migrations.ts` |
 | An email | `backend/src/mail/templates.ts` |
 | Where files are kept | `backend/src/storage/` |
-| A setting | `backend/src/config.ts` and `.env.example` |
+| A setting | the file of its topic in `backend/src/settings/`, `.env.example` and [Settings](deployment.md#settings) |
 | A page | `frontend/src/routes.tsx` |
 | A control or a color | `frontend/src/ui/`, `frontend/src/index.css` |
 
@@ -84,6 +84,15 @@ sending it.
 
 Every page is loaded when it is opened, so customers never load the admin area.
 
+## Settings
+
+`config.ts` reads all settings at the start, and `settings/` has a file for each topic: which settings there are, their defaults, what they may be, and how
+they have to fit together. All problems are told at once, by name and never with a value. A service gets only the topic it needs. What the pages have to know,
+such as how long an order holds its goods, comes from `/api/config`.
+
+Some numbers stay in the code, because a wrong one breaks the shop or its safety: the cost of the password hashes, the length of a password, the
+formats of pictures, and how many unpaid orders are too many.
+
 ## Data
 
 ![The collections and how they refer to each other](diagrams/data-model.png)
@@ -100,7 +109,7 @@ Migrations run when the server starts. Each one runs once, and other servers wai
 ### Accounts
 
 An account belongs to an address whose owner opened a link. `EmailLinkService` sends the links, and `emailLinks` holds the hash of the token, the
-address, the account that wants to have it, or null for a new customer, and the end after 24 hours.
+address, the account that wants to have it, or null for a new customer, and the end after `EMAIL_LINK_LIFETIME`.
 
 1. `POST /api/account/register` takes only the address and answers 204 whether it has an account or not. A free address gets a link, and one with an account an email that
    says so. A blocked account gets nothing.
@@ -146,7 +155,7 @@ database only knows that a picture exists and when it was last used.
 | Guessing passwords | limits for each account and address, counted in the database |
 | Finding out who is a customer | registering and changing the address answer the same for every address; only its mailbox gets to know more. See [Accounts](#accounts) |
 | An account with the address of somebody else | it is made, or gets a new address, only with a link that was sent there |
-| Flooding a mailbox | in an hour, at most three emails for a new password for one account, and three to confirm an address. The last link stays valid |
+| Flooding a mailbox | in an hour, at most three emails for a new password for one account, and three to confirm an address. The last link stays valid. [Settings](deployment.md#limits) change the numbers, up to a fixed maximum |
 | Holding the stock without paying | one unpaid order at a time, except while a bank is still working on the payment or Stripe does not answer; after ten in 24 hours that were given up, the customer has to wait |
 | Many sign-ins at once | two passwords are checked at a time on each server, twenty wait, and the others are told to try again |
 | Dangerous uploads | only for admins; every picture is decoded and written again as WebP |

@@ -1,7 +1,6 @@
-import { MAX_IMAGE_BYTES, MAX_IMAGES_PER_PRODUCT } from '@webshop/shared'
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, hasCode, uploadImage } from '../api/client.ts'
-import { followSession } from '../api/queries.ts'
+import { followSession, useConfig } from '../api/queries.ts'
 
 export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 
@@ -16,10 +15,10 @@ interface Upload {
   canRetry?: boolean
 }
 
-const TOO_MANY = `A product can have ${MAX_IMAGES_PER_PRODUCT} pictures. Remove one first.`
-
 /** Uploads pictures one after the other. They stand in the order in which they were chosen, also one that needs a second try. `value` are the ids that are there. */
 export function useUploads(value: string[], onChange: (value: string[]) => void) {
+  const { pictureMaxMb, picturesPerProduct } = useConfig()
+  const tooMany = `A product can have ${picturesPerProduct} pictures. Remove one first.`
   const [uploads, setUploads] = useState<Upload[]>([])
   const queue = useRef<Upload[]>([])
   const isRunning = useRef(false)
@@ -63,22 +62,22 @@ export function useUploads(value: string[], onChange: (value: string[]) => void)
     void run()
   }
 
-  const countFree = () => MAX_IMAGES_PER_PRODUCT - value.length - uploads.filter(({ state }) => state !== 'failed').length
+  const countFree = () => picturesPerProduct - value.length - uploads.filter(({ state }) => state !== 'failed').length
 
   const add = (files: File[]) => {
     let free = countFree()
     const added = files.map((file): Upload => {
       const error = !IMAGE_TYPES.includes(file.type) ? 'Only JPEG, PNG and WebP can be used.'
-        : file.size > MAX_IMAGE_BYTES ? `Larger than ${MAX_IMAGE_BYTES / 1024 / 1024} MB.`
-          : free <= 0 ? TOO_MANY : undefined
+        : file.size > pictureMaxMb * 1024 * 1024 ? `Larger than ${pictureMaxMb} MB.`
+          : free <= 0 ? tooMany : undefined
       if (!error) free--
-      return { key: crypto.randomUUID(), number: ++count.current, file, state: error ? 'failed' : 'waiting', ...(error && { error, canRetry: error === TOO_MANY }) }
+      return { key: crypto.randomUUID(), number: ++count.current, file, state: error ? 'failed' : 'waiting', ...(error && { error, canRetry: error === tooMany }) }
     })
     setUploads((all) => [...all, ...added])
     start(added.filter(({ state }) => state === 'waiting'))
   }
   const retry = (upload: Upload) => {
-    if (countFree() <= 0) return change(upload.key, { error: TOO_MANY })
+    if (countFree() <= 0) return change(upload.key, { error: tooMany })
     change(upload.key, { state: 'waiting' })
     start([upload])
   }

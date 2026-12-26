@@ -1,4 +1,4 @@
-import { api, RESERVATION_MINUTES } from '@webshop/shared'
+import { api } from '@webshop/shared'
 import { ObjectId } from 'mongodb'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { TestShop } from './support/shop.ts'
@@ -42,7 +42,7 @@ describe('how an order was paid', () => {
     const { customer, order, intentId } = await placeOrder()
     const params = { id: order.id }
     expect(order.paidWith).toBeNull()
-    expect(Date.parse(order.reservedUntil ?? '') - Date.parse(order.createdAt)).toBe(RESERVATION_MINUTES * 60_000)
+    expect(Date.parse(order.reservedUntil ?? '') - Date.parse(order.createdAt)).toBe(30 * 60_000)
     await shop.pay(intentId)
     expect((await customer.call(api.orders.get, { params })).data).toMatchObject({ status: 'paid', paidWith: VISA })
     expect((await admin.call(api.admin.order, { params })).data.paidWith).toEqual(VISA)

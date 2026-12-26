@@ -1,8 +1,8 @@
 import type { CancelReason, PaidWithDTO } from '@webshop/shared'
 import Stripe from 'stripe'
-import type { Config } from '../config.ts'
 import type { OrderDocument } from '../database/documents.ts'
 import { AppError, Errors } from '../errors.ts'
+import type { StripeSettings } from '../settings/stripe.ts'
 
 /** Sent along with a cancel, so that Stripe's report of it, which can be faster than our own write, tells why. */
 const STRIPE_REASONS = { customer: 'requested_by_customer', expired: 'abandoned', newCheckout: 'duplicate' } as const
@@ -45,10 +45,9 @@ export class StripeGateway {
   private readonly webhookSecret: string
   private readonly shopName: string
 
-  constructor(config: Config) {
-    const { secretKey, webhookSecret, apiUrl } = config.stripe
+  constructor({ secretKey, webhookSecret, apiUrl }: StripeSettings, shopName: string) {
     this.webhookSecret = webhookSecret
-    this.shopName = config.shop.name
+    this.shopName = shopName
     this.stripe = new Stripe(secretKey, {
       // The package repeats a request with the same idempotency key, so a lost answer never pays twice.
       maxNetworkRetries: 2,

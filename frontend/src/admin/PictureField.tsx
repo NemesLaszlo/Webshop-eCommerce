@@ -1,6 +1,6 @@
-import { MAX_IMAGE_BYTES, MAX_IMAGES_PER_PRODUCT } from '@webshop/shared'
 import { ArrowLeft, ArrowRight, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { useConfig } from '../api/queries.ts'
 import { Button, IconButton } from '../ui/controls.tsx'
 import { ProductImage } from '../ui/shopParts.tsx'
 import { BUTTON_STYLES } from '../ui/styles.ts'
@@ -16,6 +16,7 @@ const UPLOAD_STATES = { waiting: 'Waiting', uploading: 'Uploading…', failed: '
 
 /** The pictures of a product in their order. The first one is the one in the lists. */
 export function PictureField({ value, onChange, uploads: { uploads, add, retry, dismiss } }: Props) {
+  const { pictureMaxMb, picturesPerProduct } = useConfig()
   const [isOver, setOver] = useState(false)
   const [message, setMessage] = useState('')
   const list = useRef<HTMLUListElement>(null)
@@ -112,7 +113,7 @@ export function PictureField({ value, onChange, uploads: { uploads, add, retry, 
         />
       </label>
       <p id="picture-hint" className="mt-1.5 text-sm text-muted">
-        JPEG, PNG or WebP, at most {MAX_IMAGE_BYTES / 1024 / 1024} MB each and {MAX_IMAGES_PER_PRODUCT} in total. You can also drop files here. The first picture is shown in the lists.
+        JPEG, PNG or WebP, at most {pictureMaxMb} MB each and {picturesPerProduct} in total. You can also drop files here. The first picture is shown in the lists.
       </p>
     </fieldset>
   )

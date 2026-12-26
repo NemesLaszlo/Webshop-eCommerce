@@ -32,8 +32,8 @@ the shop ships to and how much tax is in the prices. Shipping costs, countries a
 
 ![The order with the payment form of Stripe](images/payment.webp)
 
-The goods are held for 30 minutes. The form offers what is switched on in the Stripe Dashboard. When a card is declined, the customer can try
-another one. An order that waits for its payment can also be paid later from "Orders".
+The goods are held for 30 minutes, unless the [settings](deployment.md#shop) say something else. The form offers what is switched on in the Stripe
+Dashboard. When a card is declined, the customer can try another one. An order that waits for its payment can also be paid later from "Orders".
 
 Notes below the form say three things. Stripe handles the payment, and the shop never sees the card number. The customer is charged when they pay, and the bank
 may ask for an approval. An order that is not paid in time is canceled and costs nothing. With test keys, the test cards of Stripe are listed there too.
@@ -46,7 +46,8 @@ The page of the order shows its state, the address and what happened when. When 
 ### The account
 
 Change the name, email address and password, sign out, or delete the account. A forgotten password is replaced with a link that is sent by email,
-works once and is valid for an hour. A new password signs out everywhere else.
+works once and is valid for an hour, unless the [settings](deployment.md#accounts) say something else. A new password signs out everywhere
+else.
 
 ### On a phone
 
