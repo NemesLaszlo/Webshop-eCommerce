@@ -1,7 +1,7 @@
 import { randomInt } from 'node:crypto'
 import { test as base, expect, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { api, type CartItemDTO } from '@webshop/shared'
-import { SHOP_URL } from './settings.ts'
+import { CONTROL_URL, SHOP_URL } from './settings.ts'
 import { ADDRESS, call, PASSWORD, Shop, unique } from './shop.ts'
 import { routeStripe } from './stripe.ts'
 
@@ -65,11 +65,32 @@ async function watch(context: BrowserContext): Promise<string[]> {
 /** The links in the header. The footer has some of them too. */
 export const menu = (page: Page): Locator => page.getByRole('navigation', { name: 'Shop' })
 
+/** The newest link with a token in the emails to an address. The server stores the email before it answers, so there is nothing to wait for. */
+export async function linkTo(email: string): Promise<{ href: string; token: string }> {
+  const mails = (await (await fetch(`${CONTROL_URL}/mails?${new URLSearchParams({ to: email }).toString()}`)).json()) as { text: string }[]
+  const [href, token] = mails.map(({ text }) => /http\S+#(\S+)/.exec(text)).find((found) => found !== null) ?? []
+  if (!href || !token) throw new Error(`${email} got no link`)
+  return { href, token }
+}
+
+/** Asks for a link to register, without a page. */
+export async function askForLink(page: Page, email = `${unique()}@example.com`): Promise<{ email: string; href: string; token: string }> {
+  await call(page.request, api.account.register, { body: { email } })
+  return { email, ...await linkTo(email) }
+}
+
 /** A new account that is signed in on this page. */
 export async function signUp(page: Page, name = ADDRESS.name): Promise<string> {
-  const email = `${unique()}@example.com`
-  await call(page.request, api.account.register, { body: { name, email, password: PASSWORD } })
+  const { email, token } = await askForLink(page)
+  await call(page.request, api.account.confirmRegistration, { body: { token, name, password: PASSWORD } })
   return email
+}
+
+/** On the page behind the link for new customers. */
+export async function finishAccount(page: Page, name = ADDRESS.name): Promise<void> {
+  await page.getByRole('textbox', { name: 'Name' }).fill(name)
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
+  await page.getByRole('button', { name: 'Create account' }).click()
 }
 
 export async function signUpAdmin(page: Page, shop: Shop): Promise<string> {

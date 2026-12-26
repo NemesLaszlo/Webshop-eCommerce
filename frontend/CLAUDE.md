@@ -26,6 +26,8 @@ repository; the look and how to check it are in `.claude/agents/frontend-develop
 - **Money** is formatted by `useMoney`. Prices, stock and totals come from the server; at most a page multiplies the price of a line with its quantity.
 - **Who is signed in** can change at any time, also in another tab. `sessionQuery` asks again when the window gets the focus, and `followSession` reacts to an error that says so. Either way,
   what belonged to the last person is forgotten.
+- **A link from an email** has its token behind the `#`. `useLinkToken` takes it and removes it from the address. `EmailLink` (`account/`) asks the server once whether it
+  still works, because every question counts as a try.
 - **After leaving a page:** `navigate()` is over before the old page is gone. `usePageGone` waits for that.
 - **Payment:** the form of Stripe is a frame that CSS does not reach; `useStripeAppearance` (`orders/stripe.ts`) hands it the tokens of `index.css`. What it answers is never shown as "paid": the page asks the server.
 

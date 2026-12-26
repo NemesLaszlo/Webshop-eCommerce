@@ -42,7 +42,7 @@ shop.example.com {
 }
 ```
 
-Try out the mail server. The command says what is wrong when it does not work:
+The first admin needs a mail server that works, because every new account does. Try it out. The command says what is wrong when it does not work:
 
 ```bash
 docker compose exec shop node backend/dist/cli.js test-email you@example.com
