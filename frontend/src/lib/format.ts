@@ -13,7 +13,7 @@ export const formatDateTime = (iso: string) => dateTimeFormat.format(new Date(is
 export const formatTime = (iso: string) => timeFormat.format(new Date(iso))
 export const countryName = (code: string) => regions.of(code) ?? code
 /** All of them in one sentence, in the order of the alphabet. */
-export const listCountries = (codes: readonly string[]) => listFormat.format(codes.map(countryName).sort((a, b) => a.localeCompare(b)))
+export const listCountries = (codes: readonly string[]) => listFormat.format(codes.map(countryName).sort((a, b) => a.localeCompare(b, LOCALE)))
 export const formatNumber = (number: number) => number.toLocaleString(LOCALE)
 export const count = (number: number, one: string, many = `${one}s`) => `${formatNumber(number)} ${number === 1 ? one : many}`
 

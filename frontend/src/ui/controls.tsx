@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, Info, type LucideIcon } from 'lucide-react'
+import { CircleAlert, CircleCheck, ExternalLink, Info, type LucideIcon } from 'lucide-react'
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import { Link, type LinkProps } from 'react-router'
 import { BUTTON_ICON, BUTTON_STYLES, LINK, type ButtonLook } from './styles.ts'
@@ -23,6 +23,13 @@ export function ButtonLink({ look = 'plain', className = '', ...props }: LinkPro
 }
 
 export const TextLink = ({ className = '', ...props }: LinkProps) => <Link {...props} className={`${LINK} ${className}`} />
+
+/** To a page of somebody else, in a new tab. */
+export const OutsideLink = ({ href, children }: { href: string; children: ReactNode }) => (
+  <a href={href} target="_blank" rel="noreferrer" className={`${LINK} [overflow-wrap:anywhere]`}>
+    {children}<ExternalLink size={14} aria-hidden className="ml-1 inline align-[-0.125em]" /><span className="sr-only">, opens a new tab</span>
+  </a>
+)
 
 export function IconButton({ icon: Icon, label, className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: LucideIcon; label: string }) {
   return (

@@ -22,7 +22,7 @@ export const idOf = (reference: string | { id: string } | null | undefined): str
 /** Whether a call failed because the restricted key of the shop may not do this. Trying again does not help until somebody changes the key. */
 export const isMissingRight = (error: unknown): boolean => error instanceof AppError && error.cause instanceof Stripe.errors.StripePermissionError
 
-/** For the charge and the fee, which are only shown. After a payment, or for a page, nobody waits a minute for them. */
+/** For what is only shown, and decides nothing about money. After a payment, or for a page, nobody waits a minute for it. */
 const DETAIL_OPTIONS: Stripe.RequestOptions = { timeout: 5_000, maxNetworkRetries: 1 }
 
 /** Stripe said no, for a reason that does not go away by trying again. */
@@ -92,6 +92,11 @@ export class StripeGateway {
    */
   getIntent(id: string): Promise<Stripe.PaymentIntent | null> {
     return this.find(() => this.stripe.paymentIntents.retrieve(id))
+  }
+
+  /** Like `getIntent`, but gives up sooner. Only for a page that shows the payment. */
+  getIntentToShow(id: string): Promise<Stripe.PaymentIntent | null> {
+    return this.find(() => this.stripe.paymentIntents.retrieve(id, {}, DETAIL_OPTIONS))
   }
 
   /**

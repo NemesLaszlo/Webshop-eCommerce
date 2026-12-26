@@ -1,4 +1,5 @@
-import { api, RESERVATION_MINUTES } from '@webshop/shared'
+import type { Page } from '@playwright/test'
+import { api, RESERVATION_MINUTES, type ShopConfigDTO } from '@webshop/shared'
 import { ADDRESS, call, PASSWORD, payOrder, placeOrder, placePaidOrder, unique } from './support/shop.ts'
 import { CARDS, readPayment, setPayment, setRefunds, tellShop } from './support/stripe.ts'
 import { checkOut, comeBack, expect, fillAddress, fillCart, holdBack, loseNextOrder, menu, pay, signIn, signUp, test } from './support/test.ts'
@@ -575,15 +576,18 @@ test('of many categories, the first ones are shown and the others on request', a
   await expect(all).toBeInViewport({ ratio: 1 })
 })
 
+/** The shop as it is with other settings, from the next page on. */
+const changeSettings = (page: Page, settings: Partial<ShopConfigDTO>) => page.route('**/api/config', async (route) => {
+  const response = await route.fetch()
+  await route.fulfill({ response, json: { ...await response.json() as ShopConfigDTO, ...settings } })
+})
+
 test('the footer says what the settings of the shop say', async ({ page }) => {
   const footer = page.getByRole('contentinfo')
   await page.goto('/')
   await expect(footer.getByText('All prices include tax.')).toBeVisible()
   await expect(footer.getByText(/^Shipping costs €9.90 for each order/)).toBeVisible()
-  await page.route('**/api/config', async (route) => {
-    const response = await route.fetch()
-    await route.fulfill({ response, json: { ...await response.json() as object, freeShippingFrom: 0, taxPercent: 0 } })
-  })
+  await changeSettings(page, { freeShippingFrom: 0, taxPercent: 0 })
   await page.reload()
   await expect(footer.getByText('Shipping is free.')).toBeVisible()
   await expect(footer.getByText('All prices include tax.')).toHaveCount(0)
@@ -598,10 +602,7 @@ test('the page about payment and shipping says what the settings of the shop say
   await expect(main.getByText(/^Shipping costs €9.90 for each order/)).toBeVisible()
   await expect(main.getByText(/^We ship to Austria, .*Hungary.*\.$/)).toBeVisible()
   await expect(main.getByText('All prices and the shipping cost include 27% tax.')).toBeVisible()
-  await page.route('**/api/config', async (route) => {
-    const response = await route.fetch()
-    await route.fulfill({ response, json: { ...await response.json() as object, countries: ['HU'], shippingFee: 1_250, freeShippingFrom: null, taxPercent: 0 } })
-  })
+  await changeSettings(page, { countries: ['HU'], shippingFee: 1_250, freeShippingFrom: null, taxPercent: 0 })
   await page.reload()
   await expect(main.getByText('Shipping costs €12.50 for each order. You see the total before you order.')).toBeVisible()
   await expect(main.getByText('We ship to Hungary.')).toBeVisible()
@@ -614,17 +615,14 @@ test('the payment form says what happens, and shows test cards only with test ke
   const order = await placeOrder(page.request, [{ productId: id, quantity: 1 }])
   const testCards = page.getByRole('note', { name: 'Test cards' })
   await page.goto(`/orders/${order.id}`)
-  await expect(page.getByText('This shop never sees your card number.')).toBeVisible()
-  await expect(page.getByText(`We hold the products for ${RESERVATION_MINUTES} minutes after you order.`)).toBeVisible()
+  await expect(page.getByText('We never see your card number.')).toBeVisible()
+  await expect(page.getByText('If you do not pay in time, we cancel the order and you are not charged.')).toBeVisible()
   await expect(page.getByText('Paid with')).toHaveCount(0)
   for (const card of [CARDS.good, CARDS.redirect, CARDS.declined]) await expect(testCards.getByText(card)).toBeVisible()
 
-  await page.route('**/api/config', async (route) => {
-    const response = await route.fetch()
-    await route.fulfill({ response, json: { ...await response.json() as object, stripePublishableKey: 'pk_live_stand_in' } })
-  })
+  await changeSettings(page, { stripePublishableKey: 'pk_live_stand_in' })
   await page.reload()
-  await expect(page.getByText('This shop never sees your card number.')).toBeVisible()
+  await expect(page.getByText('We never see your card number.')).toBeVisible()
   await expect(testCards).toHaveCount(0)
 })
 

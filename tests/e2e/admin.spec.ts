@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test'
 import { PICTURE } from './support/app.ts'
 import { api, type AdminPaymentDTO } from '@webshop/shared'
 import { call, payOrder, placeOrder, placePaidOrder, unique } from './support/shop.ts'
@@ -394,12 +395,12 @@ test('an admin sees the payment as Stripe has it, and again after a refund', asy
   const payment = page.getByRole('region', { name: 'Payment' })
   /** The definition behind a term, as a screen reader finds it. */
   const row = (name: string) => payment.locator('dl > div').filter({ has: page.getByRole('term').getByText(name, { exact: true }) }).getByRole('definition')
-  await expect(row('State')).toHaveText('Paid')
-  await expect(row('Way to pay')).toHaveText('Visa ending in 4242')
+  await expect(row('Status')).toHaveText('Paid')
+  await expect(row('Payment method')).toHaveText('Visa ending in 4242')
   await expect(row('Charged')).toHaveText('€34.90')
   await expect(row('Refunded')).toHaveText('€0.00')
-  await expect(row('Fee of Stripe')).toHaveText('€1.13')
-  await expect(row('What is left')).toHaveText('€33.77')
+  await expect(row('Stripe fee')).toHaveText('€1.13')
+  await expect(row('Net')).toHaveText('€33.77')
   await expect(row('Risk')).toHaveText('Normal')
   await expect(payment.getByRole('link', { name: 'Open the receipt' })).toHaveAttribute('href', `https://pay.stripe.com/receipts/${paymentId}`)
   await expect(payment.getByRole('link', { name: 'Open in the Stripe Dashboard' })).toHaveAttribute('href', `https://dashboard.stripe.com/test/payments/${paymentId}`)
@@ -410,8 +411,16 @@ test('an admin sees the payment as Stripe has it, and again after a refund', asy
   await dialog.getByRole('button', { name: 'Refund €34.90' }).click()
   await expect(row('Refunded')).toHaveText('€34.90')
   // Stripe keeps its fee.
-  await expect(row('What is left')).toHaveText('-€1.13')
+  await expect(row('Net')).toHaveText('-€1.13')
 })
+
+// The stand-in could only fail for all tests at once, so these two change the next answer on its way.
+const changePayment = (page: Page, orderId: string, change: Partial<AdminPaymentDTO>) => page.route(`**/api/admin/orders/${orderId}/payment`, async (route) => {
+  const response = await route.fetch()
+  await route.fulfill({ response, json: { ...await response.json() as AdminPaymentDTO, ...change } })
+}, { times: 1 })
+const failPayment = (page: Page, orderId: string) => page.route(`**/api/admin/orders/${orderId}/payment`, (route) =>
+  route.fulfill({ status: 502, json: { code: 'payment.unavailable', message: 'The payment service does not answer. Please try again in a minute.' } }), { times: 1 })
 
 test('an admin sees where a payment is that has not arrived', async ({ page, openOther, shop }) => {
   const customer = await openOther()
@@ -421,19 +430,37 @@ test('an admin sees where a payment is that has not arrived', async ({ page, ope
   const order = await placeOrder(customer.request, items)
   await signUpAdmin(page, shop)
   const payment = page.getByRole('region', { name: 'Payment' })
+  const refresh = payment.getByRole('button', { name: 'Refresh' })
   await page.goto(`/admin/orders/${order.id}`)
-  await expect(payment.getByText('There is no payment at Stripe for this order.')).toBeVisible()
+  await expect(payment.getByText('This order has no payment at Stripe.')).toBeVisible()
   await expect(payment.getByRole('link')).toHaveCount(0)
+  // Also without a payment, an error can be tried again.
+  await failPayment(page, order.id)
+  await page.reload()
+  await expect(payment.getByRole('alert')).toBeVisible()
+  await expect(payment.getByRole('link')).toHaveCount(0)
+  await refresh.focus()
+  await page.keyboard.press('Enter')
+  await expect(payment.getByText('This order has no payment at Stripe.')).toBeVisible()
+  await expect(refresh).toBeFocused()
 
   await call(customer.request, api.orders.startPayment, { params: { id: order.id } })
   await page.reload()
-  await expect(payment.getByText('Nobody has tried to pay.')).toBeVisible()
+  await expect(payment.getByText('The customer has not tried to pay.')).toBeVisible()
 
   await setPayment((await shop.orderOf(email)).paymentIntentId ?? '', 'requires_payment_method', 'Your card was declined.')
-  await payment.getByRole('button', { name: 'Ask Stripe again' }).click()
+  await refresh.click()
   await expect(payment.getByText('Visa ending in 4242')).toBeVisible()
   await expect(payment.getByText('€0.00')).toBeVisible()
-  await expect(payment.getByText('Fee of Stripe')).toHaveCount(0)
+  await expect(payment.getByText('Stripe fee')).toHaveCount(0)
+
+  // When the approval of the bank fails, Stripe knows an error but no charge.
+  await call(customer.request, api.orders.refreshPayment, { params: { id: order.id } })
+  await changePayment(page, order.id, { charge: null })
+  await page.reload()
+  await expect(payment.getByText('The last payment attempt failed: Your card was declined.')).toBeVisible()
+  await expect(payment.getByText('Waiting for payment')).toBeVisible()
+  await expect(payment.getByText('The customer has not tried to pay.')).toHaveCount(0)
 
   await payOrder(customer.request, order.id, 'processing')
   await page.reload()
@@ -449,41 +476,71 @@ test('what Stripe does not tell about a payment is named, and the order works wi
   const order = await placePaidOrder(customer.request, [{ productId: id, quantity: 1 }])
   await signUpAdmin(page, shop)
   const payment = page.getByRole('region', { name: 'Payment' })
-  const again = payment.getByRole('button', { name: 'Ask Stripe again' })
-  // The stand-in could only fail for all tests at once, so the answer is changed on its way.
-  const answer = (change: Partial<AdminPaymentDTO>) => page.route(`**/api/admin/orders/${order.id}/payment`, async (route) => {
-    const response = await route.fetch()
-    await route.fulfill({ response, json: { ...await response.json() as AdminPaymentDTO, ...change } })
-  }, { times: 1 })
+  const refresh = payment.getByRole('button', { name: 'Refresh' })
+  const heard = payment.getByRole('status').filter({ hasText: 'The payment is up to date.' })
 
-  await page.route(`**/api/admin/orders/${order.id}/payment`, (route) =>
-    route.fulfill({ status: 502, json: { code: 'payment.unavailable', message: 'The payment service does not answer. Please try again in a minute.' } }), { times: 1 })
+  await failPayment(page, order.id)
   await page.goto(`/admin/orders/${order.id}`)
   await expect(payment.getByRole('alert')).toHaveText('The payment service does not answer. Please try again in a minute.')
+  // The shop knows it without Stripe.
+  await expect(payment.getByText('Visa ending in 4242')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Mark as shipped' })).toBeVisible()
-  await again.focus()
+  await expect(heard).toHaveCount(0)
+  await refresh.focus()
   await page.keyboard.press('Enter')
   await expect(payment.getByText('€33.77')).toBeVisible()
+  await expect(heard).toHaveCount(1)
   await expect(payment.getByRole('alert')).toHaveCount(0)
-  await expect(again).toBeFocused()
+  await expect(refresh).toBeFocused()
 
-  const cases: [Partial<AdminPaymentDTO>, string, string[]][] = [
-    [{ charge: null, fee: null, left: null, notRead: { part: 'charge', reason: 'notAllowed' } }, 'Give the key the right to Charges and Refunds.', ['Charged', 'Fee of Stripe', 'What is left']],
-    [{ charge: null, fee: null, left: null, notRead: { part: 'charge', reason: 'noAnswer' } }, 'Stripe did not send the amounts, the fee, the risk and the receipt.', ['Charged', 'Fee of Stripe', 'What is left']],
-    [{ fee: null, left: null, notRead: { part: 'fee', reason: 'notAllowed' } }, 'Give the key the right to read the Balance.', ['Fee of Stripe', 'What is left']],
-    [{ fee: null, left: null, notRead: { part: 'fee', reason: 'noAnswer' } }, 'Stripe did not send the fee, so what is left is missing too.', ['Fee of Stripe', 'What is left']],
-    [{ fee: null, left: null }, 'Not known yet. Stripe can take an hour to write it down.', ['What is left']],
-    [{ fee: { amount: 45_000, currency: 'isk' }, left: null }, 'Not known, because the fee is in ISK', []],
-    [{ left: null }, 'Not known, because the customer disputed the payment', []],
-    [{ state: 'unknown', charge: null, fee: null, left: null }, 'Stripe does not know this payment.', ['Charged']],
+  const cases: { answer: Partial<AdminPaymentDTO>; text: string; missing: string[] }[] = [
+    {
+      answer: { charge: null, fee: null, left: null, notRead: { part: 'charge', reason: 'notAllowed' } },
+      text: 'give the key write access to Charges and Refunds.',
+      missing: ['Charged', 'Stripe fee', 'Net'],
+    },
+    {
+      answer: { charge: null, fee: null, left: null, notRead: { part: 'charge', reason: 'noAnswer' } },
+      text: 'Stripe did not send the amounts, fee, risk and receipt.',
+      missing: ['Charged', 'Stripe fee', 'Net'],
+    },
+    {
+      answer: { fee: null, left: null, notRead: { part: 'fee', reason: 'notAllowed' } },
+      text: 'give the key read access to Balance.',
+      missing: ['Stripe fee', 'Net'],
+    },
+    {
+      answer: { fee: null, left: null, notRead: { part: 'fee', reason: 'noAnswer' } },
+      text: 'Stripe did not send the fee, so the net amount is missing too.',
+      missing: ['Stripe fee', 'Net'],
+    },
+    {
+      answer: { fee: null, left: null },
+      text: 'Not available yet. Stripe can take up to an hour to report it.',
+      missing: ['Net'],
+    },
+    {
+      answer: { fee: { amount: 132, currency: 'usd' }, left: null },
+      text: 'Unknown, because the fee is in USD',
+      missing: [],
+    },
+    {
+      answer: { left: null },
+      text: 'Unknown, because the customer disputed the payment',
+      missing: [],
+    },
+    {
+      answer: { state: 'unknown', charge: null, fee: null, left: null },
+      text: 'Stripe does not know this payment.',
+      missing: ['Charged'],
+    },
   ]
-  for (const [change, text, missing] of cases) {
+  for (const { answer, text, missing } of cases) {
     await test.step(text, async () => {
-      await answer(change)
-      await again.click()
+      await changePayment(page, order.id, answer)
+      await refresh.click()
       await expect(payment.getByText(text)).toBeVisible()
       for (const name of missing) await expect(payment.getByRole('term').getByText(name, { exact: true })).toHaveCount(0)
-      // The shop knows it without Stripe.
       await expect(payment.getByText('Visa ending in 4242')).toBeVisible()
     })
   }
@@ -510,6 +567,7 @@ test('a customer never gets what admins see of a payment', async ({ page, shop }
 
   // Neither the page of the admins nor the endpoint behind it.
   await page.goto(`/admin/orders/${order.id}`)
+  await expect(page.getByRole('heading', { name: 'There is nothing here' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Payment' })).toHaveCount(0)
   expect((await page.request.get(`/api/admin/orders/${order.id}/payment`)).status()).toBe(403)
 })

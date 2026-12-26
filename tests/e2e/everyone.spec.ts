@@ -117,7 +117,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       ])
       await check(admin, [
         { path: '/admin/orders', ready: (on) => on.getByRole('link', { name: refunded.number }) },
-        { path: `/admin/orders/${refunded.id}`, ready: (on) => on.getByText('What is left') },
+        { path: `/admin/orders/${refunded.id}`, ready: (on) => on.getByText('Stripe fee') },
       ])
     })
 
@@ -160,8 +160,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await check(page, [
         { path: '/admin', ready: heading('Overview') },
         { path: '/admin/orders', ready: (on) => on.getByRole('link', { name: order.number }) },
-        { path: `/admin/orders/${order.id}`, ready: (on) => on.getByText('What is left') },
-        { path: `/admin/orders/${risky.id}`, ready: (on) => on.getByText('Stripe sees a higher risk of fraud here.') },
+        { path: `/admin/orders/${order.id}`, ready: (on) => on.getByText('Stripe fee') },
+        { path: `/admin/orders/${risky.id}`, ready: (on) => on.getByText('Stripe rates this payment a higher fraud risk.') },
         { path: `/admin/orders/${order.id}`, ready: heading('History'), open: click('Mark as shipped') },
         { path: `/admin/orders/${order.id}`, ready: heading('History'), open: click('Refund') },
         { path: '/admin/products', ready: (on) => on.getByRole('link', { name: product.name }) },

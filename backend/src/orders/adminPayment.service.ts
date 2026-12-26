@@ -35,7 +35,7 @@ export class AdminPaymentService {
     await this.limiter.check('payment', adminId.toHexString())
     const { paymentIntentId } = await this.store.get(orderId)
     if (!paymentIntentId) return { ...NOTHING_KNOWN, state: 'none' }
-    const intent = await this.gateway.getIntent(paymentIntentId)
+    const intent = await this.gateway.getIntentToShow(paymentIntentId)
     if (!intent) return { ...NOTHING_KNOWN, state: 'unknown' }
 
     const payment: AdminPaymentDTO = { ...NOTHING_KNOWN, state: STATES[intent.status] ?? 'open' }

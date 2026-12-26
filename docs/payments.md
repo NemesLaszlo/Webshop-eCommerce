@@ -28,10 +28,10 @@ So it makes no difference when a webhook is lost, late, repeated or in the wrong
 
 **What Stripe gets:** from the server the amount, the currency, the name of the shop, the number and the id of the order, and the name and address for shipping, which
 help to detect fraud. From the browser, when the customer pays, what is in the payment form; the shop fills in the name, the address and the email address there.
-Stripe does not get the products. Mention this in your privacy policy.
+The form sends the email address only for ways to pay that need it. Stripe does not get the products. Mention this in your privacy policy.
 
-**What the shop keeps:** the id of the payment, and how it was paid, such as "Visa" and the last four digits. Everything else that admins see is read
-from Stripe when they open the order.
+**What the shop keeps:** the id of the payment, how it was paid, such as "Visa" and the last four digits, why the last try failed, and the refunds with their amount, state and
+reason. Everything else that admins see of a payment is read from Stripe when they open the order.
 
 ## States of an order
 
@@ -50,11 +50,12 @@ What Stripe says about a payment, and what it means for the order:
 
 Whoever opens an order as an admin sees its payment as Stripe has it at that moment:
 
-- **State and way to pay**, also for a try that was declined.
+- **Status and payment method**, also for a try that was declined.
 - **Charged and refunded**, in the currency of the order.
-- **Fee of Stripe and what is left.** Stripe writes the fee down some time after the payment, so it can be missing at first. It is in the currency of your Stripe
-  account. When that is another one than the shop's, or the payment is disputed, "what is left" is not shown, because the shop cannot
-  know it. What a payment costs is on the [price list of Stripe](https://stripe.com/pricing); the fee usually does not come back with a refund.
+- **Stripe fee and net.** Net is what is left after the refunds and the fee. Stripe writes the fee down some time after the payment, so it can be
+  missing at first. It is in the currency of your Stripe account. When that is another one than the shop's, or the payment is disputed, the net amount
+  is not shown, because the shop cannot know it. What a payment costs is on the [price list of Stripe](https://stripe.com/pricing); the fee usually
+  does not come back with a refund.
 - **Risk**, as Stripe rates it: normal, elevated or highest. Look at the order again before you ship one that is not normal.
 - **Receipt**, a page of Stripe that you can send to a customer.
 
@@ -94,7 +95,7 @@ A restricted key (`rk_`) is safer than the secret key, because it can only do wh
 | Payment Intents | write | nobody can pay |
 | Charges and Refunds | write | no refunds, and orders do not show how they were paid |
 | Disputes | read | a dispute does not reach the overview |
-| Balance | read | admins do not see the fee of Stripe |
+| Balance | read | admins do not see the Stripe fee |
 
 When a right is missing, the log has a line with the answer of Stripe, which names the key and says that it lacks access or permissions. For what is only shown, it is
 `How an order was paid could not be read` or `A part of a payment could not be read`. An order becomes paid all the same, as long as the first right is there.

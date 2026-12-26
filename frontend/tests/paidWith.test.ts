@@ -18,6 +18,7 @@ describe('how an order was paid', () => {
   })
   it('names everything else, also what is new at Stripe', () => {
     expect(other('sepa_debit')).toBe('SEPA Direct Debit')
+    expect(other('us_bank_account')).toBe('US bank account')
     expect(other('klarna')).toBe('Klarna')
     expect(other('revolut_pay')).toBe('Revolut Pay')
     expect(other('some_new_way')).toBe('Some New Way')

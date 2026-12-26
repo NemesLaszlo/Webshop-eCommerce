@@ -27,6 +27,7 @@ describe.skipIf(!mockUrl)('stripe-mock', () => {
     const gateway = createGateway('sk_test_123', mockUrl)
     expect((await gateway.createIntent(order())).object).toBe('payment_intent')
     expect((await gateway.getIntent('pi_1'))?.object).toBe('payment_intent')
+    expect((await gateway.getIntentToShow('pi_1'))?.object).toBe('payment_intent')
     // A refused cancel reads the payment instead, which would hide that a request is wrong.
     const read = vi.spyOn(gateway, 'getIntent')
     for (const reason of CANCEL_REASONS) expect((await gateway.cancelIntent(`pi_${reason}`, reason))?.object).toBe('payment_intent')
