@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { api, type AddressDTO, type CreateProductDTO, type Endpoint, type ErrorDTO, type RequestOf, type ResponseOf } from '@webshop/shared'
 import { inject, vi } from 'vitest'
+import { openCache, type Cache } from '../../src/cache/cache.ts'
 import { readConfig, type Config } from '../../src/config.ts'
 import { Database } from '../../src/database/database.ts'
 import { migrate } from '../../src/database/migrations.ts'
@@ -58,6 +59,7 @@ export class TestShop {
   readonly files: FileStore
   /** Where `files` keeps them. */
   readonly folder: string
+  readonly cache: Cache
   readonly config: Config
   readonly services: Services
   readonly stripe: StripeStandIn
@@ -66,12 +68,13 @@ export class TestShop {
   private people = 0
 
   private constructor(parts: {
-    database: Database; files: FileStore; folder: string; config: Config; services: Services; stripe: StripeStandIn; url: string
+    database: Database; files: FileStore; folder: string; cache: Cache; config: Config; services: Services; stripe: StripeStandIn; url: string
     close: () => Promise<void>
   }) {
     this.database = parts.database
     this.files = parts.files
     this.folder = parts.folder
+    this.cache = parts.cache
     this.config = parts.config
     this.services = parts.services
     this.stripe = parts.stripe
@@ -88,22 +91,26 @@ export class TestShop {
       NODE_ENV: 'test', LOG_LEVEL: 'silent', MONGODB_URI: mongoUri.href, STRIPE_API_URL: await stripe.start(),
       // Nothing listens there, also when a mailbox runs on this computer.
       SMTP_HOST: '127.0.0.1', SMTP_PORT: '1', STORAGE_FOLDER: folder,
+      // Tests change products in the database directly, and look at the catalog right after it. Those of the cache turn it on.
+      CACHE_CATALOG_LIFETIME: '0s',
       STRIPE_SECRET_KEY: 'sk_test_stand_in', STRIPE_PUBLISHABLE_KEY: 'pk_test_stand_in', STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET, ...env,
     })
     const log = createLog(config)
     const files = await openFileStore(config.storage)
-    const database = await Database.connect(config.mongoUri)
+    const database = await Database.connect(config.mongoUri, log)
     await migrate(database, files, log)
-    const services = createServices({ database, files, config, log })
+    const cache = await openCache(config, log)
+    const services = createServices({ database, files, cache, config, log })
     const server = createServer(createApp({ database, config, services, log }))
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     return new TestShop({
-      database, files, folder, config, services, stripe,
+      database, files, folder, cache, config, services, stripe,
       url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
       close: async () => {
         server.closeAllConnections()
         await new Promise((resolve) => server.close(resolve))
         await stripe.stop()
+        cache.close()
         await database.db.dropDatabase()
         await database.close()
         await rm(folder, { recursive: true })

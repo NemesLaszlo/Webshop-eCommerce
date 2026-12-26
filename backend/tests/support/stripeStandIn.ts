@@ -124,6 +124,8 @@ export class StripeStandIn {
   downMessage = 'Out of order'
   /** Which kinds of objects cannot be read, such as `charges`, and with which status: 403 for a key without the right, 500 for an outage, 0 for no connection. */
   readonly failing = new Map<string, number>()
+  /** Stripe's documentation does not say how it lists the refunds and disputes of a payment that it does not know, so tests try both. */
+  unknownPaymentIsEmpty = false
   /** The status that new refunds get. */
   refundStatus = 'succeeded'
   /** When set, refunds are refused with this message. */
@@ -337,6 +339,10 @@ export class StripeStandIn {
       return transaction ? [200, transaction] : refuse('No such balance_transaction', 404, 'resource_missing')
     }
 
+    const listedFor = searchParams.get('payment_intent')
+    if (['refunds', 'disputes'].includes(resource) && !id && listedFor && !this.intents.has(listedFor) && !this.unknownPaymentIsEmpty) {
+      return refuse('No such payment_intent', 404, 'resource_missing')
+    }
     if (resource === 'refunds') {
       if (method === 'POST') {
         const intent = this.intents.get(input.get('payment_intent') ?? '')
@@ -355,7 +361,7 @@ export class StripeStandIn {
         return [200, refund]
       }
       if (!id) {
-        const data = [...this.refunds.values()].filter((refund) => refund.payment_intent === searchParams.get('payment_intent'))
+        const data = [...this.refunds.values()].filter((refund) => refund.payment_intent === listedFor)
         return [200, { object: 'list', url: '/v1/refunds', has_more: false, data }]
       }
       const refund = this.refunds.get(id)
@@ -370,7 +376,7 @@ export class StripeStandIn {
       return [200, { object: 'list', url: '/v1/events', has_more: end < all.length, data: all.slice(start, end) }]
     }
     if (resource === 'disputes' && !id) {
-      const data = [...this.disputes.values()].filter((dispute) => dispute.payment_intent === searchParams.get('payment_intent'))
+      const data = [...this.disputes.values()].filter((dispute) => dispute.payment_intent === listedFor)
       return [200, { object: 'list', url: '/v1/disputes', has_more: false, data }]
     }
     if (resource === 'disputes') {

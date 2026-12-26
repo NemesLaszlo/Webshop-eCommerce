@@ -31,8 +31,8 @@ const setCaughtUp = (caughtUpTo: Date) => shop.services.stripeStatus.setCaughtUp
 const createServer = ({ isOnline = false } = {}) => {
   const lines: string[] = []
   const log = createLog({ logLevel: 'info', isProduction: true }, { write: (line) => void lines.push(line) })
-  const { database, files, config } = shop
-  const services = createServices({ database, files, log, config: { ...config, isOnline, shop: { ...config.shop, alertEmail: ALERTS } } })
+  const { database, files, cache, config } = shop
+  const services = createServices({ database, files, cache, log, config: { ...config, isOnline, shop: { ...config.shop, alertEmail: ALERTS } } })
   const problems = () => lines.map((line) => JSON.parse(line) as { level: number; msg: string; type?: string }).filter(({ level }) => level >= 40)
   return { services, lines, problems, run: () => services.eventCatchUp.run() }
 }

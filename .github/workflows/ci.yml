@@ -114,5 +114,10 @@ jobs:
           for settings in "$S3" "$AZURE"; do
             docker compose run --rm --no-deps -T shop env $settings node backend/dist/main.js 2>&1 | tee /dev/stderr | grep --quiet ECONNREFUSED
           done
+      # Redis may be away, so the shop would go on for ever. The command ends, and has to say that it got no connection.
+      - name: The image has what Redis needs
+        env:
+          REDIS: CACHE=redis REDIS_URL=redis://127.0.0.1:1
+        run: docker compose run --rm --no-deps -T shop env $REDIS node backend/dist/cli.js migrate 2>&1 | tee /dev/stderr | grep --quiet ECONNREFUSED
       - if: failure()
         run: docker compose logs

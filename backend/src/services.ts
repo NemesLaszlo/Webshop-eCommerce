@@ -2,6 +2,8 @@ import { AccountService } from './accounts/account.service.ts'
 import { EmailLinkService } from './accounts/emailLink.service.ts'
 import { SessionService } from './accounts/session.service.ts'
 import { UserService } from './accounts/user.service.ts'
+import type { Cache } from './cache/cache.ts'
+import { CatalogCache } from './catalog/catalogCache.ts'
 import { CatalogService } from './catalog/catalog.service.ts'
 import { ImageService } from './catalog/image.service.ts'
 import { ProductService } from './catalog/product.service.ts'
@@ -31,6 +33,7 @@ import type { FileStore } from './storage/fileStore.ts'
 interface Parts {
   database: Database
   files: FileStore
+  cache: Cache
   config: Config
   log: Logger
 }
@@ -38,7 +41,7 @@ interface Parts {
 export type Services = ReturnType<typeof createServices>
 
 /** Builds every service once and hands each one what it needs. This is the only place that knows how they fit together. */
-export function createServices({ database, files, config, log }: Parts) {
+export function createServices({ database, files, cache, config, log }: Parts) {
   const { publicUrl, shop, pictures, accounts: accountSettings } = config
   const limiter = new RateLimiter(database, config.limits)
   const templates = new MailTemplates({ publicUrl, shopName: shop.name, settings: accountSettings })
@@ -51,11 +54,11 @@ export function createServices({ database, files, config, log }: Parts) {
 
   const store = new OrderStore(database)
   const gateway = new StripeGateway(config.stripe, shop.name)
-  const disputes = new DisputeService(store, gateway)
+  const disputes = new DisputeService(store, gateway, log)
   const refunds = new RefundService({ database, store, gateway, disputes, alerts, mails, templates, log })
   const payments = new PaymentService({ database, store, gateway, disputes, refunds, alerts, mails, templates, limiter, log })
   const eventCatchUp = new EventCatchUpService({ database, gateway, payments, stripeStatus, alerts, isOnline: config.isOnline, log })
-  const adminPayments = new AdminPaymentService({ store, gateway, limiter, log })
+  const adminPayments = new AdminPaymentService({ store, gateway, disputes, limiter, log })
   const orders = new OrderService({ database, shop, store, payments, users, mails, templates, limiter, log })
   const oldOrders = new OldOrderService({ database, shop, store, log })
   const stripeCheck = new StripeCheck({ gateway, stripeStatus, secretKey: config.stripe.secretKey, publicUrl, currency: shop.currency })
@@ -65,9 +68,10 @@ export function createServices({ database, files, config, log }: Parts) {
   const accounts = new AccountService({ database, sessions, users, emailLinks, payments, mails, templates, limiter, settings: accountSettings })
 
   const images = new ImageService(database, files, pictures)
-  const products = new ProductService({ database, images, shop, pictures })
-  const catalog = new CatalogService(database)
-  const reviews = new ReviewService(database, users)
+  const catalogCache = new CatalogCache(cache, config.cache.catalogLifetime)
+  const products = new ProductService({ database, images, cache: catalogCache, shop, pictures })
+  const catalog = new CatalogService(database, catalogCache)
+  const reviews = new ReviewService(database, users, catalogCache)
 
   return {
     accounts, adminPayments, alerts, catalog, emailLinks, eventCatchUp, gateway, images, mails, oldOrders, orders, overview, payments, products, refunds, reviews,

@@ -17,9 +17,11 @@ export const shopSettings = (mongoUri: string, stripeUrl: string, webhookSecret:
   PUBLIC_URL: SHOP_URL,
   // As behind one proxy. So every test can be a visitor from another address, and the limits stay on.
   TRUST_PROXY: '1',
-  LOG_LEVEL: 'error',
+  LOG_LEVEL: 'warn',
   MONGODB_URI: mongoUri,
   STORAGE_FOLDER,
+  // The tests change products from a process of their own, and look at the pages right after it.
+  CACHE_CATALOG_LIFETIME: '0s',
   STRIPE_API_URL: stripeUrl,
   STRIPE_SECRET_KEY: 'sk_test_stand_in',
   STRIPE_PUBLISHABLE_KEY: 'pk_test_stand_in',

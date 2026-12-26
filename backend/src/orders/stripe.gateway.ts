@@ -2,7 +2,7 @@ import type { CancelReason, Currency, PaidWithDTO } from '@webshop/shared'
 import Stripe from 'stripe'
 import type { OrderDocument } from '../database/documents.ts'
 import { AppError, Errors } from '../errors.ts'
-import type { StripeSettings } from '../settings/stripe.ts'
+import { isLive, type StripeSettings } from '../settings/stripe.ts'
 
 /** Sent along with a cancel, so that Stripe's report of it, which can be faster than our own write, tells why. */
 const STRIPE_REASONS = { customer: 'requested_by_customer', expired: 'abandoned', newCheckout: 'duplicate' } as const
@@ -95,11 +95,13 @@ export class StripeGateway {
   private readonly stripe: Stripe
   private readonly publishableKey: string
   private readonly webhookSecret: string
+  private readonly isLive: boolean
   private readonly shopName: string
 
   constructor({ secretKey, publishableKey, webhookSecret, apiUrl }: StripeSettings, shopName: string) {
     this.publishableKey = publishableKey
     this.webhookSecret = webhookSecret
+    this.isLive = isLive(secretKey)
     this.shopName = shopName
     this.stripe = new Stripe(secretKey, {
       // The package repeats a request with the same idempotency key, so a lost answer never pays twice.
@@ -146,6 +148,17 @@ export class StripeGateway {
     return this.find(() => this.stripe.paymentIntents.retrieve(id))
   }
 
+  /**
+   * False when Stripe says that this account does not have the payment, so when the money can only be in another account. A test key does not
+   * know the live payments of its own account either, so for a test key that is no answer, but `payment.unavailable`. The other way round, a
+   * live key that does not know a test payment, no real money is at stake.
+   */
+  async knowsIntent(id: string): Promise<boolean> {
+    if (await this.getIntent(id)) return true
+    if (!this.isLive) throw Errors.paymentUnavailable(`The test key does not know the payment ${id}, which can be a live one`)
+    return false
+  }
+
   /** Like `getIntent`, but gives up sooner. Only for a page that shows the payment. */
   getIntentToShow(id: string): Promise<Stripe.PaymentIntent | null> {
     return this.find(() => this.stripe.paymentIntents.retrieve(id, {}, DETAIL_OPTIONS))
@@ -186,12 +199,16 @@ export class StripeGateway {
     return this.find(() => this.stripe.refunds.retrieve(id))
   }
 
-  /** Every refund of a payment, also those of the Stripe Dashboard and those that failed. Every failure is `payment.unavailable`. */
-  listRefunds(paymentIntentId: string): Promise<Stripe.Refund[]> {
-    return this.readNamed(paymentIntentId, () => readAll(this.stripe.refunds.list({ payment_intent: paymentIntentId, limit: 100 })))
+  /**
+   * Every refund of a payment, also those of the Stripe Dashboard and those that failed. A payment that Stripe does not know has none: whether
+   * Stripe answers that with an error or with an empty list is not documented. `knowsIntent` tells the two apart. Every other failure is
+   * `payment.unavailable`.
+   */
+  async listRefunds(paymentIntentId: string): Promise<Stripe.Refund[]> {
+    return await this.find(() => readAll(this.stripe.refunds.list({ payment_intent: paymentIntentId, limit: 100 }))) ?? []
   }
 
-  /** Every dispute of a payment, also those that are over. It fails like `listRefunds`. */
+  /** Every dispute of a payment, also those that are over. Every failure is `payment.unavailable`. For an unknown payment it can also be empty. */
   listDisputes(paymentIntentId: string): Promise<Stripe.Dispute[]> {
     return this.readNamed(paymentIntentId, () => readAll(this.stripe.disputes.list({ payment_intent: paymentIntentId, limit: 100 })))
   }

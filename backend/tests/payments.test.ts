@@ -216,6 +216,15 @@ describe('the webhook', () => {
     ])
   })
 
+  it.each([null, 0])('has no date for a dispute that nobody can answer, for which Stripe sends %s', async (dueBy) => {
+    const { order, intentId } = await shop.placeOrder(await shop.customer(), [{ productId: (await shop.product()).id, quantity: 1 }])
+    await shop.pay(intentId)
+    const dispute = shop.stripe.setDispute(`dp_no_date_${order.id}`, intentId, 'needs_response')
+    dispute.evidence_details.due_by = dueBy
+    expect(await shop.stripe.sendEvent(shop.url, 'charge.dispute.created', dispute)).toBe(200)
+    expect((await shop.services.store.get(new ObjectId(order.id))).disputes).toMatchObject([{ status: 'needs_response', dueBy: null }])
+  })
+
   it('believes what Stripe says about a dispute, and not the event', async () => {
     const customer = await shop.customer()
     const { order, intentId } = await shop.placeOrder(customer, [{ productId: (await shop.product()).id, quantity: 1 }])

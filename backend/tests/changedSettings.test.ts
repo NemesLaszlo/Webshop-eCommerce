@@ -25,8 +25,8 @@ afterAll(() => shop[Symbol.asyncDispose]())
 
 /** The same shop after a start with other settings. */
 const servicesWith = (changes: Partial<Config>) => {
-  const { database, files, config } = shop
-  return createServices({ database, files, log: createLog(config), config: { ...config, ...changes } })
+  const { database, files, cache, config } = shop
+  return createServices({ database, files, cache, log: createLog(config), config: { ...config, ...changes } })
 }
 
 it('the pages get what they show from the settings', async () => {

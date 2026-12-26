@@ -21,6 +21,21 @@ export const lifetime = (min: string, max: string) =>
     `Write a number with s, m, h or d right behind it, from ${min} to ${max}.`,
   )
 
+const SIZES: Record<string, number> = { kb: 1024, mb: 1024 ** 2, gb: 1024 ** 3 }
+
+/** "64mb" in bytes. NaN for everything that is not a whole number with a unit. */
+function toBytes(text: string): number {
+  const [, count, unit = ''] = /^(\d+)([kmg]b)$/.exec(text) ?? []
+  return Number(count) * (SIZES[unit] ?? NaN)
+}
+
+/** A size such as "64mb". The settings get it in bytes. */
+export const size = (min: string, max: string) =>
+  z.string().transform(toBytes).refine(
+    (value) => value >= toBytes(min) && value <= toBytes(max),
+    `Write a whole number with kb, mb or gb right behind it, from ${min} to ${max}.`,
+  )
+
 /**
  * For `when` of a check that compares settings. It runs as soon as these ones are right, whatever else is wrong. Without it, zod would
  * leave the check out until everything else is right, and somebody would find the next problem only after the first one is solved.

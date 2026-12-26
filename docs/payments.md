@@ -62,6 +62,7 @@ Whoever opens an order as an admin sees its payment as Stripe has it at that mom
 - **Receipt**, a page of Stripe that you can send to a customer.
 
 None of this decides anything in the shop. When Stripe does not answer, or the key may not read a part, the page says so and the rest works.
+Only a dispute that is open here is read again too, in case Stripe's report that it ended got lost. If the bank decided for you, the order can be paid back again at once.
 
 ## When something goes wrong
 
@@ -78,7 +79,7 @@ None of this decides anything in the shop. When Stripe does not answer, or the k
 | Stripe does not know a payment, for example after the keys changed | the order is canceled, and the log has a warning |
 | A payment arrives for a canceled order | it is paid back, and the order stays canceled |
 | The server stops after a refund was requested | the job finishes it, and looks at Stripe first so that nothing is paid back twice |
-| Somebody makes a refund in the Stripe Dashboard | the order takes it over |
+| Somebody makes a refund in the Stripe Dashboard | the order takes it over. When it is more than what is left of the order, it is not counted but gets a line in the history, and it is counted when a refund that was in its way fails later. An older order where this already went wrong corrects itself when an admin tries "Paid back another way", or when a refund of it fails |
 | A refund fails | the order returns to its state before, and the order and the overview of the admins show what is owed until it is paid back |
 | It fails again, for example because the card is closed | an admin pays the money another way and records it: see [Paid back another way](#paid-back-another-way) |
 | A refund failed here, but Stripe says that it succeeded or is on its way | it stays failed, and the order tells the admins to look at the payment in the Dashboard before they pay anything back |

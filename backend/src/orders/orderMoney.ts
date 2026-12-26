@@ -4,7 +4,8 @@ import type { OrderDispute, OrderDocument, OrderRefund } from '../database/docum
 /**
  * Everything that is decided about the money of an order after it was paid: what went back, what the bank took, what is owed, and what can
  * still be paid back. Nothing else adds up or compares these amounts. Refunds and disputes are only written down, then `settleMoney`
- * calculates again from all of them, so it does not matter in which order Stripe reports them.
+ * calculates again from all of them, so it does not matter in which order Stripe reports them. A refund that does not fit is not written down.
+ * When another one fails and makes room for it, `RefundService` reads it from Stripe again.
  */
 
 /** A status that is not here, also one that Stripe adds later, is open: a mark too many is better than one that is missing. */
@@ -58,6 +59,25 @@ export const refundableOf = (order: OrderDocument): number => (isBlocked(order) 
 
 /** False when the whole amount went back, is on its way, is owed or was taken by the bank. `KEEPS_MONEY` is the same rule for a query. */
 export const keepsMoney = (order: OrderDocument): boolean => owedOf(order) < restOf(order)
+
+/**
+ * The ids of the refunds that failed here but not at Stripe, and that still have to be looked at. What an admin records as paid back another way
+ * settles the oldest ones first. A new refund at Stripe settles none: it can have repeated another one, and a warning too many is better than money
+ * that goes back twice.
+ */
+export function contradictedRefundsOf({ refunds }: OrderDocument): Set<string> {
+  const amounts = new Map<string, number>()
+  for (const { id, amount, status, isSucceededAtStripe, isOutsideStripe } of refunds) {
+    if (status === 'failed' && isSucceededAtStripe) amounts.set(id, amount)
+    let recorded = isOutsideStripe ? amount : 0
+    for (const [contradictedId, left] of amounts) {
+      const settled = Math.min(left, recorded)
+      recorded -= settled
+      amounts.set(contradictedId, left - settled)
+    }
+  }
+  return new Set([...amounts].flatMap(([id, left]) => (left > 0 ? [id] : [])))
+}
 
 /** The same as `restOf`, for the database, with 0 for a `lostAmount` that is missing. */
 export const REST = { $subtract: ['$totals.total', { $add: ['$refundedAmount', { $ifNull: ['$lostAmount', 0] }] }] }
