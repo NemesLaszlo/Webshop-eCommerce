@@ -11,7 +11,8 @@ git clone https://github.com/NemesLaszlo/Webshop-eCommerce.git && cd Webshop-eCo
 cp .env.example .env
 ```
 
-Fill in `.env`. Besides the [three values from Stripe](payments.md#setting-up-stripe), a real shop needs these:
+First add the [webhook](payments.md#the-webhook-online) in the Stripe Dashboard, because the shop needs its secret to start with live keys. Then
+fill in `.env`. Besides the [three values from Stripe](payments.md#setting-up-stripe), a real shop needs these:
 
 ```bash
 PUBLIC_URL=https://shop.example.com
@@ -44,8 +45,6 @@ Register in the shop, and make your account an admin:
 ```bash
 docker compose exec shop node backend/dist/cli.js admin you@example.com
 ```
-
-Last, add the [webhook](payments.md#the-webhook-online) in the Stripe Dashboard and put its secret into `.env`. Until then, write `whsec_none`.
 
 After a change in `.env`, run `docker compose up -d --wait`. `docker compose restart` keeps the old values.
 
