@@ -433,6 +433,30 @@ test('owed money waits while the bank decides, also when the shop did not know o
   await expect(customer.getByText('we still owe you')).toHaveCount(0)
 })
 
+test('a dispute that ended without a report blocks nothing any more when an admin opens the order', async ({ page, openOther, shop }) => {
+  const { order, paymentId } = await openPaidOrder({ page, openOther, shop })
+  const disputeId = `dp_${unique()}`
+  await reportDispute(disputeId, paymentId, 'needs_response')
+  let count = 0
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === `/api/admin/orders/${order.id}`) count++
+  })
+  await page.reload()
+  const payment = page.getByRole('region', { name: 'Payment' })
+  await expect(payment.getByText('€34.90').first()).toBeVisible()
+  await expect(page.getByText('The customer disputes this payment')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Refund' })).toHaveCount(0)
+  // The order is read once more after the payment, and then it is quiet.
+  await expect.poll(() => count).toBe(2)
+  await page.waitForLoadState('networkidle')
+  expect(count).toBe(2)
+
+  await setDispute(disputeId, paymentId, 'won')
+  await payment.getByRole('button', { name: 'Refresh' }).click()
+  await expect(page.getByRole('button', { name: 'Refund' })).toBeVisible()
+  await expect(page.getByText('The customer disputes this payment')).toHaveCount(0)
+})
+
 test('while the bank only asks, an admin is warned before money goes back another way', async ({ page, openOther, shop }) => {
   const { paymentId } = await openOwedOrder({ page, openOther, shop })
   const settle = page.getByRole('button', { name: 'Paid back another way' })

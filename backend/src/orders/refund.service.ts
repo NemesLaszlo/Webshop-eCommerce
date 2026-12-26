@@ -1,4 +1,4 @@
-import { formatMoney, isRefundable, type RefundOrderDTO, type RefundStatus, type SettleRefundDTO } from '@webshop/shared'
+import { formatMoney, isRefundable, NOT_CHECKED_AT_STRIPE, type RefundOrderDTO, type RefundStatus, type SettleRefundDTO } from '@webshop/shared'
 import type { ClientSession, ObjectId } from 'mongodb'
 import type Stripe from 'stripe'
 import type { Database } from '../database/database.ts'
@@ -16,7 +16,7 @@ import { idOf, StripeRefusal, type StripeGateway } from './stripe.gateway.ts'
 export const SHOP_REASONS = {
   latePayment: 'The payment arrived after the order was canceled.',
   dashboard: 'Made in the Stripe Dashboard',
-  unchecked: 'The shop could not check this at Stripe: the account of its keys does not know the payment.',
+  unchecked: NOT_CHECKED_AT_STRIPE,
 }
 
 /** Mostly it takes one. */
@@ -59,7 +59,7 @@ export class RefundService {
 
   async refund(orderId: ObjectId, input: RefundOrderDTO, by: string): Promise<OrderDocument> {
     const before = await this.store.get(orderId)
-    if (isBlocked(before)) await this.refreshDisputes(before)
+    if (isBlocked(before)) await this.disputes.refreshOpen(before)
     const order = await this.store.change(orderId, async (order, session) => {
       // The same request again, for example after the connection was lost.
       if (order.refunds.some((refund) => refund.id === input.refundId)) return false
@@ -165,17 +165,6 @@ export class RefundService {
     this.log.error({ orderId, refundId, stripeRefundId }, 'Stripe does not know a refund. Do the keys belong to another account?')
   }
 
-  /** The report that a dispute ended can get lost, and then nothing else would end it here. Without an answer, the stored one counts. */
-  private async refreshDisputes({ _id: orderId, paymentIntentId }: OrderDocument): Promise<void> {
-    if (!paymentIntentId) return
-    try {
-      await this.disputes.applyAll(orderId, paymentIntentId)
-    } catch (error) {
-      if (!(error instanceof AppError)) throw error
-      this.log.warn({ err: error, orderId }, 'The disputes of an order could not be read from Stripe')
-    }
-  }
-
   private addRefund(order: OrderDocument, id: string, amount: number, reason: string, by: string | null): void {
     order.refunds.push({ id, stripeRefundId: null, amount, status: 'pending', reason, createdAt: new Date() })
     countRefund(order, amount)
@@ -265,8 +254,8 @@ export class RefundService {
       refund.isSucceededAtStripe = isSucceededAtStripe
       if (isSucceededAtStripe) {
         const amount = formatMoney(latest.amount, order.currency)
-        const state = status === 'succeeded' ? 'succeeded' : 'is still on its way'
-        addEventOnce(order, `Stripe says that the refund ${latest.id} of ${amount} ${state}. Look at the payment before you pay anything back.`)
+        const state = status === 'succeeded' ? 'had succeeded' : 'was still on its way'
+        addEventOnce(order, `Stripe said that the refund ${latest.id} of ${amount} ${state}. Look at the payment before you pay anything back.`)
       }
     })
   }
@@ -282,7 +271,7 @@ export class RefundService {
       // An error would only make Stripe send the same report for days.
       if (!fitsPayment(order, report.amount)) {
         const amount = formatMoney(report.amount, order.currency)
-        return addEventOnce(order, `Stripe reports the refund ${report.id} of ${amount}. It is more than what is left of this order, so it is not counted.`)
+        return addEventOnce(order, `Stripe reported the refund ${report.id} of ${amount}. It was more than what was left of this order then, so it was not counted.`)
       }
       refund = this.addForeignRefund(order, refundId, report)
     }

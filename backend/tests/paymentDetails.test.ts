@@ -193,6 +193,36 @@ describe('the payment of an order for admins', () => {
     expect(await read(order.id)).toEqual({ ...nothing, state: 'succeeded', notRead: { part: 'charge', reason } })
   })
 
+  describe('with a dispute that is stored as open', () => {
+    const disputedOrder = async () => {
+      const placed = await paidOrder()
+      const report = shop.stripe.setDispute(`dp_${placed.intentId}`, placed.intentId, 'needs_response')
+      expect(await shop.stripe.sendEvent(shop.url, 'charge.dispute.created', report)).toBe(200)
+      const shown = async () => (await admin.call(api.admin.order, { params: { id: placed.order.id } })).data
+      expect(await shown()).toMatchObject({ isDisputed: true, refundable: 0 })
+      return { ...placed, shown }
+    }
+
+    it('writes down how the dispute ended when the report of it got lost, and asks no more after that', async () => {
+      const { order, intentId, shown } = await disputedOrder()
+      shop.stripe.setDispute(`dp_${intentId}`, intentId, 'won')
+      expect(await read(order.id)).toMatchObject({ state: 'succeeded', charge: { charged: TOTAL } })
+      expect(await shown()).toMatchObject({ isDisputed: false, refundable: TOTAL, disputes: [{ state: 'won' }] })
+      const requests = await requestsOf(() => read(order.id))
+      expect(requests).toHaveLength(3)
+      expect(requests.join()).not.toContain('disputes')
+    })
+
+    it.each([['no answer', 500], ['a key without the right', 403]])('shows the payment as before and keeps the dispute: %s', async (_, status) => {
+      const { order, intentId, shown } = await disputedOrder()
+      const [payment, before] = [await read(order.id), await shown()]
+      shop.stripe.setDispute(`dp_${intentId}`, intentId, 'won')
+      shop.stripe.failing.set('disputes', status)
+      expect(await read(order.id)).toEqual(payment)
+      expect(await shown()).toEqual(before)
+    })
+  })
+
   it('is an error when Stripe does not even tell the state', async () => {
     const { order } = await paidOrder()
     shop.stripe.isDown = true

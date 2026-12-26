@@ -505,6 +505,8 @@ describe('refunds', () => {
       expect(notes).toHaveLength(1)
       expect(notes[0]).toContain(entry.id)
       expect(notes[0]).toContain('€7.00')
+      // It can be counted later, so the line says only what was true then.
+      expect(notes[0]).toContain('It was more than what was left of this order then, so it was not counted.')
       // A second refund that does not fit is another line.
       await shop.stripe.sendEvent(shop.url, 'refund.updated', refundInDashboard(`re_higher_${intentId}`, 800, intentId))
       expect((await stored(order.id)).events.filter(({ type }) => type === 'refundFailed')).toHaveLength(2)
@@ -559,7 +561,7 @@ describe('refunds', () => {
           results.push({
             ...rest, refunds: refunds.map(({ amount, status, reason }) => [amount, status, reason]), stock: await shop.stockOf(product.id),
             // The line that it did not fit stays in the history.
-            events: events.filter(({ note }) => !note.includes('It is more than what is left')).map(({ type, note }) => [type, note]),
+            events: events.filter(({ note }) => !note.includes('It was more than what was left')).map(({ type, note }) => [type, note]),
             mails: (await shop.mailsTo(customer.email)).map((subject) => subject.replace(number, '')).sort(),
           })
         }
@@ -644,7 +646,7 @@ describe('refunds', () => {
       const { data } = await admin.call(api.admin.order, { params: { id: order.id } })
       expect(data).toMatchObject({ refundedAmount: 0, moneyBack: { owed: 1_000 }, refunds: [{ status: 'failed', isSucceededAtStripe: true }] })
       const notes = data.events.filter(({ type }) => type === 'refundFailed').map(({ note }) => note)
-      expect(notes).toEqual(['Stripe does not know the refund.', `Stripe says that the refund ${entry.id} of €10.00 succeeded. Look at the payment before you pay anything back.`])
+      expect(notes).toEqual(['Stripe does not know the refund.', `Stripe said that the refund ${entry.id} of €10.00 had succeeded. Look at the payment before you pay anything back.`])
 
       // The bank sends the money back after all, so it is only a refund that failed.
       entry.status = 'failed'
@@ -659,7 +661,7 @@ describe('refunds', () => {
       expect((await admin.call(api.admin.settleRefund, { params: { id: order.id }, body })).error?.code).toBe('order.wrong_status')
       const { refunds, refundedAmount, events } = await stored(order.id)
       expect([refunds.length, refundedAmount, refunds[0]?.isSucceededAtStripe]).toEqual([1, 0, true])
-      expect(events.at(-1)?.note).toBe(`Stripe says that the refund ${entry.id} of €10.00 is still on its way. Look at the payment before you pay anything back.`)
+      expect(events.at(-1)?.note).toBe(`Stripe said that the refund ${entry.id} of €10.00 was still on its way. Look at the payment before you pay anything back.`)
       entry.status = 'canceled'
       await shop.stripe.sendEvent(shop.url, 'refund.updated', entry)
       expect((await stored(order.id)).refunds).toMatchObject([{ status: 'failed', isSucceededAtStripe: false }])
@@ -689,6 +691,11 @@ describe('refunds', () => {
       expect((await stored(order.id)).refunds).toMatchObject([{ isSucceededAtStripe: true }])
       // They have looked at it now.
       expect((await send()).data).toMatchObject({ refundedAmount: 1_000, moneyBack: { owed: 0, paidOutside: 1_000 } })
+
+      // The next refund just fails. What is owed now has nothing to do with the first one.
+      shop.stripe.refundRefusal = 'The card is closed.'
+      const { data } = await admin.call(api.admin.refundOrder, { params: { id: order.id }, body: refund(500) })
+      expect(data).toMatchObject({ moneyBack: { owed: 500 }, refunds: [{ isSucceededAtStripe: false }, { isOutsideStripe: true }, { status: 'failed', isSucceededAtStripe: false }] })
     })
   })
 

@@ -1,7 +1,7 @@
-import type { AdminOrderDTO, DisputeDTO } from '@webshop/shared'
+import { NOT_CHECKED_AT_STRIPE, type AdminOrderDTO, type DisputeDTO } from '@webshop/shared'
 import { describe, expect, it } from 'vitest'
 import { answerText, disputedAmount } from '../src/admin/disputeTexts.ts'
-import { canRefund, canSettle, remainingOf } from '../src/admin/refundable.ts'
+import { canRefund, canSettle, remainingOf, settledText } from '../src/admin/refundable.ts'
 
 const NOW = Date.UTC(2027, 0, 1)
 const dispute: DisputeDTO = { id: 'dp_1', state: 'open', amount: 3_490, currency: 'usd', dueBy: '2027-01-15T12:00:00.000Z', isRefundable: false }
@@ -35,6 +35,18 @@ describe('what an admin can pay back', () => {
   it('is the rest of the payment when the version before answers', () => {
     const { refundable: _, ...old } = order
     expect(remainingOf(old)).toBe(2_990)
+  })
+  it('is sent after it was recorded, but first somebody looks in the old account when the shop could not check it', () => {
+    const event = (note: string) => ({ type: 'refundSucceeded', at: '', by: null, note }) as const
+    const before = { ...order, personalDataRemovedAt: null, events: [event(NOT_CHECKED_AT_STRIPE)] }
+    // An older record that could not be checked says nothing about this one.
+    expect(settledText(before, { ...before, events: [...before.events, event('Bank transfer')] }, '€5.00'))
+      .toBe('It is recorded. Now send €5.00 to the customer. They get an email that it comes another way.')
+    const unchecked = { ...before, events: [...before.events, event(NOT_CHECKED_AT_STRIPE), event('Bank transfer')] }
+    expect(settledText(before, unchecked, '€5.00')).toBe(
+      'It is recorded, but the shop could not check it: the payment is in another Stripe account. Look there first. If the money did not go back already, send €5.00 to the customer. '
+      + 'They get an email that it comes another way.')
+    expect(settledText({ ...before, personalDataRemovedAt: '2026-12-01' }, unchecked, '€5.00')).not.toContain('email')
   })
   it('can be recorded only when something is owed and no bank decides', () => {
     const owed = { ...order.moneyBack, owed: 500 }
