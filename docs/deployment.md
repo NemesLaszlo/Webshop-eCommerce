@@ -8,7 +8,25 @@ You need Docker, a domain, a Stripe account and a mail server.
 
 ```bash
 git clone https://github.com/NemesLaszlo/Webshop-eCommerce.git && cd Webshop-eCommerce
-cp .env.example .env      # fill it in, see below
+cp .env.example .env
+```
+
+Fill in `.env`. Besides the [three values from Stripe](payments.md#setting-up-stripe), a real shop needs these:
+
+```bash
+PUBLIC_URL=https://shop.example.com
+TRUST_PROXY=1
+SMTP_URL=smtps://user:password@mail.example.com
+MAIL_FROM=My shop <shop@example.com>
+```
+
+- With a wrong `PUBLIC_URL`, the shop refuses to sign anybody in, because the requests seem to come from another site.
+- `TRUST_PROXY` is the number of proxies in front of the shop. With 0 behind a proxy, all visitors share one address and block each other when
+  they sign in. With a number that is too high, somebody can invent addresses and get around the limits.
+- Without `SMTP_URL`, no email leaves the shop.
+- Leave out `PORT` and `MONGODB_URI`. The Compose file sets them.
+
+```bash
 docker compose up -d --build --wait
 ```
 
@@ -21,23 +39,15 @@ shop.example.com {
 }
 ```
 
-Then set in `.env`:
-
-```bash
-PUBLIC_URL=https://shop.example.com
-TRUST_PROXY=1
-```
-
-`TRUST_PROXY` is the number of proxies in front of the shop. With 0 behind a proxy, all visitors share one address and block each other when
-they sign in. With a number that is too high, somebody can invent addresses and get around the limits.
-
 Register in the shop, and make your account an admin:
 
 ```bash
 docker compose exec shop node backend/dist/cli.js admin you@example.com
 ```
 
-Last, add the [webhook](payments.md#the-webhook-online) in the Stripe Dashboard.
+Last, add the [webhook](payments.md#the-webhook-online) in the Stripe Dashboard and put its secret into `.env`. Until then, write `whsec_none`.
+
+After a change in `.env`, run `docker compose up -d --wait`. `docker compose restart` keeps the old values.
 
 To see it with demo products first, follow [Try it](../README.md#try-it). The demo accounts have a public password, so `seed` refuses to run
 for a shop with a real address.
@@ -54,7 +64,7 @@ All settings are environment variables. The server checks them when it starts an
 | `TRUST_PROXY` | `0` | how many proxies stand in front |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` or `silent` |
 | `MONGODB_URI` | the database of the Compose file | it must be a replica set, because of the transactions |
-| `SMTP_URL` | `smtp://localhost:1025` | for example `smtps://user:password@mail.example.com` |
+| `SMTP_URL` | `smtp://localhost:1025`, in Compose the test mailbox | for example `smtps://user:password@mail.example.com` |
 | `MAIL_FROM` | `Webshop <shop@example.com>` | the sender of all emails |
 | `SHOP_NAME` | `Webshop` | |
 | `SHOP_CURRENCY` | `eur` | set it once. Prices are numbers without a currency, so a change would turn 10 EUR into 10 USD |
