@@ -188,6 +188,8 @@ describe('what is removed', () => {
     const { customer, id, intentId } = await oldOrder()
     shop.stripe.refundRefusal = 'The card is closed.'
     await refund(id, 1_000)
+    // It was paid with the live keys of another account.
+    await shop.database.orders.updateOne({ _id: id }, { $set: { isLive: true } })
     shop.stripe.intents.delete(intentId)
     const { stripe } = shop.config
     const { refunds } = createServices({ ...shop, config: { ...shop.config, stripe: { ...stripe, secretKey: 'sk_live_other' } }, log: createLog(shop.config) })

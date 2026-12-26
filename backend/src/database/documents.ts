@@ -175,8 +175,15 @@ export interface OrderDocument {
   /** Null as soon as the order is no longer waiting for the payment. */
   reservedUntil: Date | null
   paymentIntentId: string | null
+  /**
+   * Whether the payment is about real money, as Stripe said when it was opened. Null or missing means that the shop does not know it: there is no
+   * payment, or it is older than this field. The next time that Stripe tells something about the payment fills it in, and so does `delete-test-orders`.
+   */
+  isLive?: boolean | null
   isPaymentProcessing: boolean
   paymentError: string | null
+  /** The charges at Stripe that failed, one for each try to pay. Missing in an order that the version before made while both ran. */
+  failedChargeIds?: string[]
   paidAt: Date | null
   /** Saved together with "paid". Null when Stripe did not tell it at that moment; nobody asks again. */
   paidWith: PaidWithDTO | null
@@ -253,6 +260,7 @@ export interface JobLeaseDocument {
  * for the first time.
  */
 export interface StripeStatusDocument {
+  /** `live` or `test`, for the keys it is about. The version before had one for both, `webhook`. */
   _id: string
   /** The last event that the shop took. */
   accepted?: {

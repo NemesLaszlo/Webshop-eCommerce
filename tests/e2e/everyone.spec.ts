@@ -312,6 +312,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
         { path: '/admin', ready: heading('Sold-out products') },
         { path: `/admin/products/${full.id}`, ready: (on) => on.getByText('To add another, remove one first.') },
       ])
+      await changeSettings(page, { stripePublishableKey: 'pk_live_browser_tests' })
+      await check(page, [
+        { path: '/admin/orders', ready: (on) => on.getByText('Test', { exact: true }) },
+        { path: `/admin/orders/${owed.id}`, ready: (on) => on.getByText('This is a test order') },
+      ])
     })
   })
 }

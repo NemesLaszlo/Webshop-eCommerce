@@ -2,6 +2,7 @@ import { NOT_CHECKED_AT_STRIPE, type AdminOrderDTO, type DisputeDTO } from '@web
 import { describe, expect, it } from 'vitest'
 import { answerText, disputedAmount } from '../src/admin/disputeTexts.ts'
 import { canRefund, canSettle, remainingOf, settledText } from '../src/admin/refundable.ts'
+import { dashboardUrl, isTestAmongReal } from '../src/admin/testOrder.ts'
 
 const NOW = Date.UTC(2027, 0, 1)
 const dispute: DisputeDTO = { id: 'dp_1', state: 'open', amount: 3_490, currency: 'usd', dueBy: '2027-01-15T12:00:00.000Z', isRefundable: false }
@@ -53,5 +54,21 @@ describe('what an admin can pay back', () => {
     expect(canSettle(order)).toBe(false)
     expect(canSettle({ ...order, moneyBack: owed })).toBe(true)
     expect(canSettle({ ...order, moneyBack: { ...owed, isWaitingForBank: true } })).toBe(false)
+  })
+})
+
+describe('an order without real money', () => {
+  const [live, test] = ['pk_live_1', 'pk_test_1']
+
+  it('is one to point out only among real orders', () => {
+    expect([isTestAmongReal({ isTest: true }, live), isTestAmongReal({ isTest: false }, live), isTestAmongReal({ isTest: true }, test)]).toEqual([true, false, false])
+  })
+  it('counts as a real one when the version before answers, which does not say it', () => {
+    expect(isTestAmongReal({}, live)).toBe(false)
+  })
+  it('has its payment among the tests of the Dashboard, whatever the keys are now', () => {
+    expect(dashboardUrl('pi_1', { isTest: true }, live)).toBe('https://dashboard.stripe.com/test/payments/pi_1')
+    expect(dashboardUrl('pi_1', { isTest: false }, live)).toBe('https://dashboard.stripe.com/payments/pi_1')
+    expect(dashboardUrl('pi_1', {}, test)).toBe('https://dashboard.stripe.com/test/payments/pi_1')
   })
 })

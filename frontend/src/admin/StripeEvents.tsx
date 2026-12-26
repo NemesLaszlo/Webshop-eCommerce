@@ -1,7 +1,7 @@
 import type { OverviewDTO } from '@webshop/shared'
 import { Unplug } from 'lucide-react'
 import { formatDateTime } from '../lib/format.ts'
-import { Notice } from '../ui/controls.tsx'
+import { Code, Notice } from '../ui/controls.tsx'
 import { HEADING } from '../ui/styles.ts'
 
 /** Says when the events of Stripe do not reach the shop, and what to do. A shop that never got one is no reason: it may be new. */
@@ -41,6 +41,3 @@ export function StripeEvents({ webhook }: {
     </Notice>
   )
 }
-
-/** Something to type or to look for, as it is written. */
-const Code = ({ children }: { children: string }) => <code className="font-mono text-[0.92em]">{children}</code>

@@ -50,9 +50,13 @@ export class DisputeService {
     for (const { id } of await this.gateway.listDisputes(paymentIntentId)) await this.apply(orderId, id)
   }
 
-  /** The report that a dispute ended can get lost, and then nothing else would end it here. Without an answer of Stripe, the stored one stays. */
-  async refreshOpen({ _id: orderId, paymentIntentId, disputes }: OrderDocument): Promise<void> {
-    if (!paymentIntentId || !disputes.some(({ isOpen }) => isOpen)) return
+  /**
+   * The report that a dispute ended can get lost, and then nothing else would end it here. Without an answer of Stripe, the stored one stays, as
+   * for an order of the other mode, which Stripe does not know with these keys.
+   */
+  async refreshOpen(order: OrderDocument): Promise<void> {
+    const { _id: orderId, paymentIntentId, disputes } = order
+    if (!paymentIntentId || this.gateway.isOfOtherMode(order) || !disputes.some(({ isOpen }) => isOpen)) return
     try {
       await this.applyAll(orderId, paymentIntentId)
     } catch (error) {

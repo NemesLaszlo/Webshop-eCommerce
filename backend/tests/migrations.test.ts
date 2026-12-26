@@ -146,6 +146,23 @@ it('makes the links to email addresses expire, and leaves accounts as they are',
   expect(await users.findOne({ email })).toEqual(account)
 })
 
+it('gives orders of the version before a mode that is not known, and no failed tries', async () => {
+  const customer = await shop.customer()
+  const items = [{ productId: (await shop.product()).id, quantity: 1 }]
+  const [first, second] = [await shop.placeOrder(customer, items), await shop.placeOrder(await shop.customer(), items)]
+  const { orders, migrations } = shop.database
+  const [old, known] = [new ObjectId(first.order.id), new ObjectId(second.order.id)]
+  await orders.updateOne({ _id: old }, { $unset: { isLive: 1, failedChargeIds: 1 } })
+  await orders.updateOne({ _id: known }, { $set: { failedChargeIds: ['ch_1'] } })
+  const before = await orders.findOne({ _id: old })
+  for (let i = 0; i < 2; i++) {
+    await migrations.deleteOne({ _id: '2026-12-26-order-mode-and-tries' })
+    await migrate(shop.database, shop.files, log)
+    expect(await orders.findOne({ _id: old })).toEqual({ ...before, isLive: null, failedChargeIds: [] })
+    expect(await orders.findOne({ _id: known })).toMatchObject({ isLive: false, failedChargeIds: ['ch_1'] })
+  }
+})
+
 it('makes the collection for the events of Stripe, and keeps what is in it', async () => {
   const { db, stripeStatus, migrations } = shop.database
   await stripeStatus.drop()

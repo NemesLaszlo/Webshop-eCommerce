@@ -8,6 +8,7 @@ import { formatDate, formatDateTime } from '../lib/format.ts'
 import { isDayOver, isReplaced, withdrawnLines } from '../lib/withdrawal.ts'
 import { ConfirmDialog } from '../ui/ConfirmDialog.tsx'
 import { Button, ErrorNote, Note, Notice } from '../ui/controls.tsx'
+import { useIsTestAmongReal } from './testOrder.ts'
 
 /** What the customer stated, until when somebody has to decide, and the statements that were closed before. */
 export function OrderWithdrawal({ order }: { order: AdminOrderDTO }) {
@@ -92,7 +93,10 @@ function whatToDo({ shipment, isRestocked }: AdminOrderDTO, isPart: boolean): st
 
 function OpenWithdrawal({ order, withdrawal, onClose }: { order: AdminOrderDTO; withdrawal: AdminWithdrawalDTO; onClose: () => void }) {
   const { statedAt, isSignedIn, name, email, productIds } = withdrawal
-  const { payBackBy, shipment } = order
+  const { shipment } = order
+  const isTest = useIsTestAmongReal(order)
+  // No real money was paid for a test order, so no day is to be kept.
+  const payBackBy = isTest ? null : order.payBackBy
   const items = withdrawnLines(order.lines, productIds)
   // The days count from the first statement of the request, not from the one that is shown.
   const hasEarlier = hasEarlierStatement(order)
@@ -125,9 +129,9 @@ function OpenWithdrawal({ order, withdrawal, onClose }: { order: AdminOrderDTO; 
             )}
             <p>If the customer has no right to withdraw, close the request and write to them.</p>
           </>
-        ) : <p>Nothing is left to pay back. A refund that is still on its way counts as paid.</p>}
+        ) : <p>{isTest ? 'This is a test order, so there is nothing to pay back.' : 'Nothing is left to pay back. A refund that is still on its way counts as paid.'}</p>}
       </div>
-      {payBackBy && <Button className="mt-3" onClick={onClose}>Close the request</Button>}
+      {order.payBackBy && <Button className="mt-3" onClick={onClose}>Close the request</Button>}
     </Notice>
   )
 }

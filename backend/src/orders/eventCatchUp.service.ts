@@ -65,13 +65,14 @@ export class EventCatchUpService {
     const startedAt = Date.now()
     const oldest = startedAt - KEPT_BY_STRIPE
     const { caughtUpTo, watchedSince } = await this.stripeStatus.read()
+    const lastRun = caughtUpTo ?? await this.stripeStatus.caughtUpBefore()
     const from = caughtUpTo ? Math.max(oldest, Math.min(caughtUpTo.getTime(), startedAt) - OVERLAP) : oldest
     // Before everything else, because it finds out whether the clock is right.
     const found = await this.list(from, startedAt)
-    const isAwayTooLong = caughtUpTo !== undefined && caughtUpTo.getTime() < oldest
+    const isAwayTooLong = lastRun !== undefined && lastRun.getTime() < oldest
     if (isAwayTooLong) {
-      this.log.error({ since: caughtUpTo, until: new Date(oldest) }, 'Stripe was not asked for so long that it has forgotten events. Look at that time in the Stripe Dashboard')
-      await this.alerts.aboutEvents({ kind: 'away', since: caughtUpTo, until: new Date(oldest) })
+      this.log.error({ since: lastRun, until: new Date(oldest) }, 'Stripe was not asked for so long that it has forgotten events. Look at that time in the Stripe Dashboard')
+      await this.alerts.aboutEvents({ kind: 'away', since: lastRun, until: new Date(oldest) })
     }
     if (!found) return
     if (watchedSince && found.newestLate && found.newestLate > watchedSince) await this.checkWebhook(found.newestLate)

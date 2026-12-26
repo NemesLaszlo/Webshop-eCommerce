@@ -30,6 +30,7 @@ cancel: defineEndpoint({
 | What an order may do | `backend/src/orders/order.service.ts` |
 | What happens after a payment | `backend/src/orders/payment.service.ts`, see [Payments](payments.md) |
 | What the shop looks up when an event of Stripe was lost | `backend/src/orders/eventCatchUp.service.ts` |
+| Which orders `delete-test-orders` may delete | `backend/src/orders/testOrder.service.ts` |
 | What `check-stripe` looks at | `backend/src/orders/stripeCheck.ts` |
 | What a refund or a dispute does to the money of an order | `backend/src/orders/orderMoney.ts` |
 | What happens when a customer withdraws | `backend/src/orders/withdrawal.service.ts`, `takesWithdrawal` in `shared/src/orders.ts` |
@@ -114,8 +115,8 @@ There is one exception. Some years after the order, `OldOrderService` removes th
 once, by the index on `createdAt`, and changes each one in a transaction of its own that looks at the order again. So a refund that starts at the same moment wins,
 and a run that was stopped leaves the rest to the next one. `personalDataRemovedAt` says when it happened.
 
-`stripeStatus` has one document. It says when the webhook took an event the last time, when it refused one, since when and until when the events
-of Stripe were looked at, and when the last email about a problem with them was written.
+`stripeStatus` has one document for live keys and one for test keys, so a shop that ran on test keys for a while goes on where its live keys stopped. Each says when the webhook
+took an event the last time, when it refused one, since when and until when the events of Stripe were looked at, and when the last email about a problem with them was written.
 The events themselves are not kept, because every one is only a reason to ask Stripe.
 
 Migrations run when the server starts. Each one runs once, and other servers wait for it.

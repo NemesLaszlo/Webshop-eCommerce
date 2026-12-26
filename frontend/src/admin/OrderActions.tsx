@@ -13,6 +13,7 @@ import { canRefund, canSettle, settledText } from './refundable.ts'
 import { RefundDialog } from './RefundDialog.tsx'
 import { SettleDialog } from './SettleDialog.tsx'
 import { ShipDialog } from './ShipDialog.tsx'
+import { useIsTestAmongReal } from './testOrder.ts'
 
 /** What to say about a refund depends on its status, which can change while the page is open. */
 type Result = { text: string; isError?: boolean } | { refundId: string }
@@ -31,6 +32,9 @@ export function OrderActions({ order }: { order: AdminOrderDTO }) {
   const client = useQueryClient()
   const refresh = useRefresh()
   const money = useMoney(order.currency)
+  const isTest = useIsTestAmongReal(order)
+  // The server refuses both for a test order: no real money was paid.
+  const [hasRefund, hasSettle] = [!isTest && canRefund(order), !isTest && canSettle(order)]
   const [open, setOpen] = useState<'ship' | 'deliver' | 'refund' | 'settle'>()
   const [result, setResult] = useState<Result>()
   const resultPlace = useRef<HTMLDivElement>(null)
@@ -99,13 +103,13 @@ export function OrderActions({ order }: { order: AdminOrderDTO }) {
       <div ref={resultPlace} tabIndex={-1} className="outline-none">
         {shown && <div className="mb-4">{shown.isError ? <ErrorNote>{shown.text}</ErrorNote> : <Note isSuccess>{shown.text}</Note>}</div>}
       </div>
-      {(order.isToBeShipped || order.status === 'shipped' || canRefund(order) || canSettle(order)) && (
+      {(order.isToBeShipped || order.status === 'shipped' || hasRefund || hasSettle) && (
         <div className="mb-6 flex flex-wrap gap-2">
-          {/* During a dispute, a notice above says not to ship it. */}
-          {order.isToBeShipped && <Button look={order.isDisputed ? 'plain' : 'primary'} onClick={() => setOpen('ship')}><Truck size={BUTTON_ICON} aria-hidden />Mark as shipped</Button>}
+          {/* During a dispute and for a test order, a notice above says not to ship it. */}
+          {order.isToBeShipped && <Button look={order.isDisputed || isTest ? 'plain' : 'primary'} onClick={() => setOpen('ship')}><Truck size={BUTTON_ICON} aria-hidden />Mark as shipped</Button>}
           {order.status === 'shipped' && <Button look="primary" onClick={() => setOpen('deliver')}><PackageCheck size={BUTTON_ICON} aria-hidden />Mark as delivered</Button>}
-          {canRefund(order) && <Button onClick={() => openPayback('refund')}><Undo2 size={BUTTON_ICON} aria-hidden />Refund</Button>}
-          {canSettle(order) && <Button onClick={() => openPayback('settle')}><HandCoins size={BUTTON_ICON} aria-hidden />Paid back another way</Button>}
+          {hasRefund && <Button onClick={() => openPayback('refund')}><Undo2 size={BUTTON_ICON} aria-hidden />Refund</Button>}
+          {hasSettle && <Button onClick={() => openPayback('settle')}><HandCoins size={BUTTON_ICON} aria-hidden />Paid back another way</Button>}
         </div>
       )}
       {open === 'ship' && <ShipDialog onShip={ship} onClose={() => setOpen(undefined)} />}

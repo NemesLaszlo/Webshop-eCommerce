@@ -123,6 +123,26 @@ async function admin(browser: Browser): Promise<void> {
   await page.getByRole('link', { name: 'Glazed Mug' }).first().click()
   await page.getByRole('heading', { level: 1 }).waitFor()
   await save('admin-product', await picture(page))
+  await page.goto('/admin/pages/returns')
+  await page.getByRole('heading', { level: 1 }).waitFor()
+  await save('admin-page', await picture(page))
+}
+
+/** What the customer sees and what the admin sees, for the order that was just paid. */
+async function withdrawal(browser: Browser): Promise<void> {
+  const [customer, admin] = [await open(browser, 1280, 860), await open(browser, 1280, 860)]
+  await signIn(customer, 'anna@example.com', '/orders')
+  await customer.getByRole('main').getByRole('link', { name: /\d{6}/ }).first().click()
+  await customer.getByRole('link', { name: 'Withdraw from contract here' }).first().click()
+  await customer.getByRole('checkbox').first().uncheck()
+  await save('withdraw', await picture(customer))
+  await customer.getByRole('button', { name: 'Confirm withdrawal' }).click()
+  await customer.getByText('You withdrew from a part of this order').waitFor()
+
+  await signIn(admin, 'admin@example.com', '/admin/orders')
+  await admin.getByRole('main').getByRole('link', { name: /\d{6}/ }).first().click()
+  await admin.getByText('The customer withdrew from a part of this order').waitFor()
+  await save('admin-withdrawal', await picture(admin))
 }
 
 await mkdir(FOLDER, { recursive: true })
@@ -130,4 +150,6 @@ await mkdir(FOLDER, { recursive: true })
 const browser = await firefox.launch()
 await shopping(browser)
 await Promise.all([phone(browser), admin(browser)])
+// Last, because the order looks different after it.
+await withdrawal(browser)
 await browser.close()

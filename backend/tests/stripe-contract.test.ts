@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { readConfig } from '../src/config.ts'
 import type { OrderDocument } from '../src/database/documents.ts'
 import { HANDLED_EVENTS } from '../src/orders/payment.service.ts'
-import { idOf, isMissingRight, paidWithOf, StripeGateway } from '../src/orders/stripe.gateway.ts'
+import { idOf, isMissingRight, paidWithOf, statementSuffixOf, StripeGateway } from '../src/orders/stripe.gateway.ts'
 import { ADDRESS } from './support/shop.ts'
 
 /**
@@ -26,7 +26,10 @@ const createGateway = (secretKey: string, apiUrl = '', publishableKey = 'pk_test
 describe.skipIf(!mockUrl)('stripe-mock', () => {
   it('accepts every request that the shop sends', async () => {
     const gateway = createGateway('sk_test_123', mockUrl)
-    expect((await gateway.createIntent(order())).object).toBe('payment_intent')
+    for (const [number, suffix] of [['100001', 'NO 100001'], ['9999999', 'NO 9999999']] as const) {
+      expect(statementSuffixOf(number)).toBe(suffix)
+      expect((await gateway.createIntent({ ...order(), number })).object).toBe('payment_intent')
+    }
     expect((await gateway.getIntent('pi_1'))?.object).toBe('payment_intent')
     expect((await gateway.getIntentToShow('pi_1'))?.object).toBe('payment_intent')
     // A refused cancel reads the payment instead, which would hide that a request is wrong.
@@ -78,7 +81,10 @@ describe.skipIf(!testKey)('a Stripe test account', { timeout: 60_000 }, () => {
     const sample = order()
     const [intent, again] = await Promise.all([gateway.createIntent(sample), gateway.createIntent(sample)])
     expect(again.id).toBe(intent.id)
-    expect(intent).toMatchObject({ amount: 5_990, currency: 'eur', status: 'requires_payment_method', metadata: { orderId: sample._id.toHexString() } })
+    expect(intent).toMatchObject({ amount: 5_990, currency: 'eur', status: 'requires_payment_method', metadata: { orderId: sample._id.toHexString() }, livemode: false, statement_descriptor_suffix: 'NO 100001' })
+    // The same key for something else. `createIntent` tells it by this kind of error.
+    const changed = { ...sample, totals: { ...sample.totals, total: 6_000 } }
+    await expect(gateway.createIntent(changed)).rejects.toMatchObject({ cause: { type: 'StripeIdempotencyError' } })
 
     await pay(intent.id, 'pm_card_visa')
     expect(await gateway.getIntent(intent.id)).toMatchObject({ status: 'succeeded', amount_received: 5_990 })

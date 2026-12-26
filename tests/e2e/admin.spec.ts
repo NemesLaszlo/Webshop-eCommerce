@@ -519,6 +519,44 @@ test('while the bank only asks, an admin is warned before money goes back anothe
   await expect(page.getByText('It is recorded. Now send €34.90 to the customer.')).toBeVisible()
 })
 
+test('an order with test money offers no payback in a shop with live keys', { tag: '@everywhere' }, async ({ page, openOther, shop }) => {
+  const { customer, email, order, paymentId } = await openPaidOrder({ page, openOther, shop })
+  await setRefunds(paymentId, 'failed')
+  const params = { id: order.id }
+  await call(page.request, api.admin.refundOrder, { params, body: { refundId: crypto.randomUUID(), amount: 1_000, reason: 'Broken', restock: false } })
+  await call(customer.request, api.orders.withdraw, { params, body: { productIds: null } })
+
+  // With test keys, all orders are tests. So nothing says it, and all of it can be tried.
+  const paybacks = page.getByRole('button', { name: /^(Refund|Paid back another way)$/ })
+  const badge = page.getByRole('main').getByText('Test', { exact: true })
+  await page.reload()
+  await expect(paybacks).toHaveCount(2)
+  await expect(page.getByText('The customer is still owed €10.00')).toBeVisible()
+  await expect(page.getByText(/^Pay back by/)).toBeVisible()
+  await expect(badge).toHaveCount(0)
+
+  await changeSettings(page, { stripePublishableKey: 'pk_live_browser_tests' })
+  await page.reload()
+  await expect(page.getByText('This is a test order', { exact: true })).toBeVisible()
+  await expect(page.getByText('npm run cli -- delete-test-orders')).toBeVisible()
+  await expect(badge).toBeVisible()
+  await expect(page.getByText('This is a test order, so there is nothing to pay back.')).toBeVisible()
+  await expect(page.getByText(/still owed|Pay back by|Start a new one/)).toHaveCount(0)
+  await expect(paybacks).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Open in the Stripe Dashboard' })).toHaveAttribute('href', `https://dashboard.stripe.com/test/payments/${paymentId}`)
+
+  // The request can still be closed, or the overview would count it until the order is deleted.
+  await expect(page.getByText('Do not ship it.')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Close the request' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Close the request' }).click()
+  await expect(page.getByText('The request is closed.')).toBeVisible()
+  await expect(page.getByText('Do not ship it.')).toBeVisible()
+  await expect(paybacks).toHaveCount(0)
+
+  await page.goto(`/admin/orders?search=${encodeURIComponent(email)}`)
+  await expect(page.getByRole('row').filter({ hasText: order.number }).getByText('Test', { exact: true })).toBeVisible()
+})
+
 test('nothing is recorded while Stripe does not answer', async ({ page, openOther, shop }) => {
   const { order } = await openOwedOrder({ page, openOther, shop })
   await page.route(`**/api/admin/orders/${order.id}/refunds/outside`, (route) =>

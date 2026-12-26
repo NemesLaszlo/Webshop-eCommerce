@@ -63,7 +63,7 @@ export function OrderPayment({ order }: { order: AdminOrderDTO }) {
         {/* Not `payment.error`: that is gone while it is read again, and the focus would go with the button. */}
         {(order.paymentIntentId || payment.errorUpdateCount > 0) && (
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t border-line pt-3">
-            {order.paymentIntentId && <StripeLink paymentIntentId={order.paymentIntentId} />}
+            <StripeLink order={order} />
             <Button isBusy={payment.isFetching} onClick={() => void refresh()}>Refresh</Button>
           </div>
         )}
