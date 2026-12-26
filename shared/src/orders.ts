@@ -4,7 +4,8 @@ import { CURRENCIES } from './money.ts'
 
 /**
  * pendingPayment → paid → shipped → delivered. An order that is not paid in time becomes cancelled, and one whose whole amount went
- * back becomes refunded. Cancelled is final. Refunded is not: when the bank sends the money back, the order is again what it was.
+ * back becomes refunded, also when the bank of the customer took the money. Cancelled is final. Refunded is not: when the bank sends
+ * the money back, the order is again what it was.
  */
 export const ORDER_STATUSES = ['pendingPayment', 'paid', 'shipped', 'delivered', 'cancelled', 'refunded'] as const
 export type OrderStatus = (typeof ORDER_STATUSES)[number]
@@ -22,6 +23,13 @@ export const isRefundable = ({ status, refunds }: { status: OrderStatus; refunds
 
 export const REFUND_STATUSES = ['pending', 'succeeded', 'failed'] as const
 export type RefundStatus = (typeof REFUND_STATUSES)[number]
+
+/**
+ * What a dispute is to the shop. `inquiry`: the bank only asks, and a refund can end it. `open`: the bank decides. `won`: the shop keeps the
+ * money. `lost`: the bank took it. `closed`: an inquiry that ended, or a dispute that the version before stored without its result.
+ */
+export const DISPUTE_STATES = ['inquiry', 'open', 'won', 'lost', 'closed'] as const
+export type DisputeState = (typeof DISPUTE_STATES)[number]
 
 export const ORDER_EVENT_TYPES = [
   'created', 'paymentFailed', 'paymentProcessing', 'paid', 'shipped', 'delivered', 'cancelled',
@@ -143,10 +151,16 @@ export const orderDTO = orderSummaryDTO.omit({ total: true }).extend({
   moneyBack: z.object({
     /** What was paid back. */
     paid: amountSchema,
+    /** The part of `paid` that did not go through the payment, but another way, such as a bank transfer. */
+    paidOutside: amountSchema,
     /** What is on its way. It can still fail. */
     pending: amountSchema,
-    /** What a failed refund should have paid back, and nothing has since then. */
+    /** What a failed refund should have paid back, and nothing has since then. Never more than what is left of the payment. */
     owed: sum,
+    /** What the bank of the customer took back after a dispute. */
+    reversed: amountSchema,
+    /** Something is owed, but a dispute is open, and the bank decides first who gets the money. */
+    isWaitingForBank: z.boolean(),
   }),
 }).meta({ id: 'OrderDTO' })
 export type OrderDTO = z.infer<typeof orderDTO>
@@ -166,8 +180,25 @@ export const refundDTO = z.object({
   status: z.enum(REFUND_STATUSES),
   reason: z.string(),
   createdAt: dateSchema,
+  /** An admin paid it another way and only recorded it here. Stripe knows nothing about it. */
+  isOutsideStripe: z.boolean(),
+  /** It failed here, but Stripe says that it succeeded. Somebody has to look at the payment before anything else is paid back. */
+  isSucceededAtStripe: z.boolean(),
 }).meta({ id: 'RefundDTO' })
 export type RefundDTO = z.infer<typeof refundDTO>
+
+export const disputeDTO = z.object({
+  id: z.string(),
+  state: z.enum(DISPUTE_STATES),
+  /** In `currency`, which can be another one than that of the order. Both are null until Stripe reports a dispute again that the version before stored. */
+  amount: sum.nullable(),
+  currency: z.string().nullable(),
+  /** Until when Stripe takes an answer. Null when there is nothing to answer. */
+  dueBy: dateSchema.nullable(),
+  /** Whether Stripe still pays back while it is open. */
+  isRefundable: z.boolean(),
+}).meta({ id: 'DisputeDTO' })
+export type DisputeDTO = z.infer<typeof disputeDTO>
 
 export const orderEventDTO = z.object({
   type: z.enum(ORDER_EVENT_TYPES),
@@ -181,9 +212,12 @@ export type OrderEventDTO = z.infer<typeof orderEventDTO>
 export const adminOrderDTO = orderDTO.extend({
   customer: z.object({ id: idSchema, name: z.string(), email: z.string() }),
   refunds: z.array(refundDTO),
+  /** The most that can be paid back now. Zero while a dispute is in the way. Whether the status allows a refund is in `isRefundable`. */
+  refundable: amountSchema,
   isRestocked: z.boolean(),
-  /** True while any dispute is open. One that is over is only in the events. */
+  /** True while any dispute is open, an inquiry too. */
   isDisputed: z.boolean(),
+  disputes: z.array(disputeDTO),
   paymentIntentId: z.string().nullable(),
   /** Since then the name, the email and the address are gone, and the texts in their place mean nothing. Only the country is still true. */
   personalDataRemovedAt: dateSchema.nullable(),
@@ -270,15 +304,19 @@ export const refundOrderDTO = z.object({
 }).meta({ id: 'RefundOrderDTO' })
 export type RefundOrderDTO = z.infer<typeof refundOrderDTO>
 
+/** A payback that an admin makes without Stripe. The same `refundId` twice records it once. */
+export const settleRefundDTO = refundOrderDTO.omit({ restock: true }).meta({ id: 'SettleRefundDTO' })
+export type SettleRefundDTO = z.infer<typeof settleRefundDTO>
+
 export const overviewDTO = z.object({
-  /** Paid orders of the last 30 days, minus what was refunded of them. */
+  /** Paid orders of the last 30 days, minus what was refunded of them and what banks took back. */
   revenue: z.int(),
   orderCount: z.int(),
   /** The orders with `isToBeShipped`. */
   toShipCount: z.int(),
   /** Orders with a dispute that is still open. One order can be in this number and in the next. */
   openDisputeCount: z.int(),
-  /** Orders with a refund that failed and was not repeated, so that the customer still waits for the money. */
+  /** Orders with a refund that failed and was not repeated, so that the customer still waits for the money. Not those where the bank took it. */
   owedRefundCount: z.int(),
   lowStock: z.array(z.object({ id: idSchema, name: z.string(), stock: z.int() })),
   /** One entry for each of the last 30 days, the oldest first. */

@@ -20,4 +20,5 @@ export function addOrderEndpoints(router: ApiRouter, { adminPayments, orders, ov
   router.handle(api.admin.shipOrder, async ({ params, body }, { user }) => toAdminOrderDTO(await orders.ship(new ObjectId(params.id), body, user.name)))
   router.handle(api.admin.deliverOrder, async ({ params }, { user }) => toAdminOrderDTO(await orders.deliver(new ObjectId(params.id), user.name)))
   router.handle(api.admin.refundOrder, async ({ params, body }, { user }) => toAdminOrderDTO(await refunds.refund(new ObjectId(params.id), body, user.name)))
+  router.handle(api.admin.settleRefund, async ({ params, body }, { user }) => toAdminOrderDTO(await refunds.recordOutside(new ObjectId(params.id), body, user.name)))
 }

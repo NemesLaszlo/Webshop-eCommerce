@@ -1,7 +1,11 @@
 import { api } from '@webshop/shared'
 import { ObjectId } from 'mongodb'
+import type Stripe from 'stripe'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { createLog } from '../src/log.ts'
+import { createServices } from '../src/services.ts'
 import { ADDRESS, PASSWORD, TestShop } from './support/shop.ts'
+import { DISPUTE_DUE_BY } from './support/stripeStandIn.ts'
 
 let shop: TestShop
 beforeAll(async () => {
@@ -184,9 +188,9 @@ describe('the webhook', () => {
     // The end is reported before the start.
     expect(await report('closed', 'dp_third', 'won')).toBe(false)
     expect(await report('created', 'dp_third', 'won')).toBe(false)
-    // An answer of Stripe that was on its way for a long time.
-    expect(await report('created', 'dp_second', 'needs_response')).toBe(false)
-    const { events } = await shop.services.store.get(new ObjectId(order.id))
+    const { events, lostAmount } = await shop.services.store.get(new ObjectId(order.id))
+    // Only the second one was lost.
+    expect(lostAmount).toBe(order.totals.total)
     expect(events.slice(2).map(({ type, note }) => [type, note])).toEqual([
       ['disputeOpened', 'fraudulent'], ['disputeOpened', 'fraudulent'], ['disputeClosed', 'won'], ['disputeClosed', 'lost'], ['disputeClosed', 'won'],
     ])
@@ -197,9 +201,13 @@ describe('the webhook', () => {
     const { order, intentId } = await shop.placeOrder(customer, [{ productId: (await shop.product()).id, quantity: 1 }])
     await shop.pay(intentId)
     await shop.stripe.sendEvent(shop.url, 'charge.dispute.created', shop.stripe.setDispute('dp_1', intentId, 'needs_response'))
-    expect((await shop.services.store.get(new ObjectId(order.id))).disputes).toEqual([{ id: 'dp_1', isOpen: true }])
+    expect((await shop.services.store.get(new ObjectId(order.id))).disputes).toEqual([
+      { id: 'dp_1', isOpen: true, status: 'needs_response', amount: order.totals.total, currency: 'eur', dueBy: new Date(DISPUTE_DUE_BY * 1_000), isRefundable: false },
+    ])
     await shop.stripe.sendEvent(shop.url, 'charge.dispute.closed', shop.stripe.setDispute('dp_1', intentId, 'won'))
-    expect((await shop.services.store.get(new ObjectId(order.id))).disputes).toEqual([{ id: 'dp_1', isOpen: false }])
+    expect((await shop.services.store.get(new ObjectId(order.id))).disputes).toEqual([
+      { id: 'dp_1', isOpen: false, status: 'won', amount: order.totals.total, currency: 'eur', dueBy: null, isRefundable: false },
+    ])
   })
 
   it('believes what Stripe says about a dispute, and not the event', async () => {
@@ -212,7 +220,217 @@ describe('the webhook', () => {
     expect(await disputes()).toEqual([])
     shop.stripe.setDispute('dp_open', intentId, 'under_review')
     await shop.stripe.sendEvent(shop.url, 'charge.dispute.closed', { ...event, id: 'dp_open', status: 'won' })
-    expect(await disputes()).toEqual([{ id: 'dp_open', isOpen: true }])
+    expect(await disputes()).toEqual([
+      { id: 'dp_open', isOpen: true, status: 'under_review', amount: order.totals.total, currency: 'eur', dueBy: null, isRefundable: false },
+    ])
+  })
+})
+
+describe('a dispute', () => {
+  const placedOrder = async () => {
+    const customer = await shop.customer()
+    const product = await shop.product({ stock: 5 })
+    const { order, intentId } = await shop.placeOrder(customer, [{ productId: product.id, quantity: 1 }])
+    const { total } = order.totals
+    const id = new ObjectId(order.id)
+    const stored = () => shop.services.store.get(id)
+    /** Stripe changes the dispute, and tells the shop with this event. */
+    const report = async (status: string, { type = 'updated', dispute = `dp_${order.id}`, ...details }: DisputeReport = {}) => {
+      expect(await shop.stripe.sendEvent(shop.url, `charge.dispute.${type}`, shop.stripe.setDispute(dispute, intentId, status, details))).toBe(200)
+      return stored()
+    }
+    const history = async () => (await stored()).events.filter(({ type }) => type.startsWith('dispute')).map(({ type, note }) => [type, note])
+    return { customer, product, order, total, id, intentId, stored, report, history }
+  }
+  interface DisputeReport { type?: string; dispute?: string; amount?: number; currency?: string; is_charge_refundable?: boolean }
+  const paidOrder = async () => {
+    const placed = await placedOrder()
+    await shop.pay(placed.intentId)
+    return placed
+  }
+
+  it.each(['created', 'updated', 'closed', 'funds_withdrawn', 'funds_reinstated'])('is read when Stripe sends charge.dispute.%s', async (type) => {
+    const { report, total } = await paidOrder()
+    expect(await report('lost', { type })).toMatchObject({ status: 'refunded', lostAmount: total, disputes: [{ status: 'lost', isOpen: false }] })
+  })
+
+  it('about a part takes only that out of the revenue and out of what can be paid back', async () => {
+    await using other = await TestShop.open()
+    const admin = await other.admin()
+    const { order, intentId } = await other.placeOrder(await other.customer(), [{ productId: (await other.product({ price: 5_000 })).id, quantity: 1 }])
+    const { total } = order.totals
+    await other.pay(intentId)
+    const report = async (status: string) => {
+      await other.stripe.sendEvent(other.url, 'charge.dispute.updated', other.stripe.setDispute('dp_part', intentId, status, { amount: 2_000 }))
+      const { data } = await admin.call(api.admin.order, { params: { id: order.id } })
+      const { revenue, toShipCount, openDisputeCount } = (await admin.call(api.admin.overview, {})).data
+      return { status: data.status, refundable: data.refundable, revenue, toShipCount, openDisputeCount }
+    }
+    expect(await report('needs_response')).toEqual({ status: 'paid', refundable: 0, revenue: total, toShipCount: 1, openDisputeCount: 1 })
+    expect(await report('lost')).toEqual({ status: 'paid', refundable: total - 2_000, revenue: total - 2_000, toShipCount: 1, openDisputeCount: 0 })
+    expect(await report('won')).toEqual({ status: 'paid', refundable: total, revenue: total, toShipCount: 1, openDisputeCount: 0 })
+  })
+
+  it.each([['an appeal', ['appeal_needs_response', 'appeal_under_review', 'won'], 'updated'], ['a late win', ['won'], 'funds_reinstated']])(
+    'that was lost and is won by %s gives the order its money and its status back', async (_, statuses, type) => {
+      const { customer, id, total, report, history } = await paidOrder()
+      const admin = await shop.admin()
+      const params = { id: id.toHexString() }
+      await admin.call(api.admin.shipOrder, { params, body: { carrier: 'GLS' } })
+      const mails = await shop.mailsTo(customer.email)
+      await report('needs_response', { type: 'created' })
+      expect(await report('lost', { type: 'closed' })).toMatchObject({ status: 'refunded', lostAmount: total })
+      for (const status of statuses) await report(status, { type })
+      expect((await admin.call(api.admin.order, { params })).data).toMatchObject({ status: 'shipped', refundable: total, moneyBack: { reversed: 0 } })
+      expect(await history()).toEqual([
+        ['disputeOpened', 'fraudulent'], ['disputeClosed', 'lost'], ...(statuses.length > 1 ? [['disputeOpened', 'appeal_needs_response']] : []), ['disputeClosed', 'won'],
+      ])
+      // They started it at their bank, which writes to them.
+      expect(await shop.mailsTo(customer.email)).toEqual(mails)
+    })
+
+  it('that was prevented counts like a lost one, and is over (S8)', async () => {
+    const { report, total } = await paidOrder()
+    expect(await report('prevented', { type: 'closed' })).toMatchObject({ status: 'refunded', lostAmount: total, disputes: [{ isOpen: false, status: 'prevented' }] })
+  })
+
+  it('in another currency counts for the whole payment when it is lost', async () => {
+    const { report, total } = await paidOrder()
+    expect(await report('lost', { amount: 100, currency: 'huf' })).toMatchObject({ status: 'refunded', lostAmount: total, disputes: [{ amount: 100, currency: 'huf' }] })
+  })
+
+  it.each([['the same id', false], ['a new id', true]])('blocks refunds from the moment an inquiry becomes a chargeback with %s', async (_, isNew) => {
+    const { id, report, total, history } = await paidOrder()
+    const admin = await shop.admin()
+    const refundable = async () => (await admin.call(api.admin.order, { params: { id: id.toHexString() } })).data.refundable
+    await report('warning_needs_response', { type: 'created' })
+    await report('warning_under_review')
+    expect(await refundable()).toBe(total)
+    if (isNew) await report('needs_response', { type: 'created', dispute: `dp_new_${id.toHexString()}` })
+    else await report('needs_response')
+    expect(await refundable()).toBe(0)
+    expect(await history()).toEqual([['disputeOpened', 'fraudulent'], ['disputeOpened', isNew ? 'fraudulent' : 'needs_response']])
+  })
+
+  it('ends as Stripe has it now when an answer from before the end arrives after it', async () => {
+    const { stored, report, intentId, total, history } = await paidOrder()
+    await report('needs_response', { type: 'created' })
+    const [{ id: disputeId = '' } = {}] = (await stored()).disputes
+    let reads = 0
+    shop.stripe.beforeAnswer = async (request) => {
+      // The first read only finds the order. The second one is what would be written.
+      if (request !== `GET /v1/disputes/${disputeId}` || ++reads !== 2) return
+      shop.stripe.beforeAnswer = null
+      // Nobody tells the shop about this. The answer that is held back still says that it is under review.
+      shop.stripe.setDispute(disputeId, intentId, 'lost')
+    }
+    await shop.stripe.sendEvent(shop.url, 'charge.dispute.updated', shop.stripe.setDispute(disputeId, intentId, 'under_review'))
+    expect(reads).toBe(2)
+    expect(await stored()).toMatchObject({ status: 'refunded', lostAmount: total, disputes: [{ status: 'lost' }] })
+    expect(await history()).toEqual([['disputeOpened', 'fraudulent'], ['disputeClosed', 'lost']])
+  })
+
+  it('is never written back to what it was, not even for a moment, when another server knew more', async () => {
+    const { stored, report, intentId, history } = await paidOrder()
+    await report('needs_response', { type: 'created' })
+    const [{ id: disputeId = '' } = {}] = (await stored()).disputes
+    const statuses: unknown[] = []
+    const { store, payments } = createServices({ ...shop, log: createLog(shop.config) })
+    const change = store.change.bind(store)
+    store.change = async (id, edit) => {
+      const order = await change(id, edit)
+      statuses.push(order.disputes[0]?.status)
+      return order
+    }
+    let reads = 0
+    shop.stripe.beforeAnswer = async (request) => {
+      if (request !== `GET /v1/disputes/${disputeId}` || ++reads !== 2) return
+      shop.stripe.beforeAnswer = null
+      await report('lost', { type: 'closed' })
+    }
+    const event = { type: 'charge.dispute.updated', data: { object: shop.stripe.setDispute(disputeId, intentId, 'under_review') } }
+    await payments.handleEvent(event as unknown as Stripe.Event)
+    expect(statuses).toEqual(['lost', 'lost'])
+    expect(await stored()).toMatchObject({ status: 'refunded', disputes: [{ status: 'lost' }] })
+    expect(await history()).toEqual([['disputeOpened', 'fraudulent'], ['disputeClosed', 'lost']])
+  })
+
+  it('that changes each time it is read is refused, so that Stripe sends the event again', async () => {
+    const { intentId, order } = await paidOrder()
+    const disputeId = `dp_${order.id}`
+    let isWon = false
+    shop.stripe.beforeAnswer = (request) => {
+      isWon = !isWon
+      if (request === `GET /v1/disputes/${disputeId}`) shop.stripe.setDispute(disputeId, intentId, isWon ? 'won' : 'lost')
+      return Promise.resolve()
+    }
+    expect(await shop.stripe.sendEvent(shop.url, 'charge.dispute.updated', shop.stripe.setDispute(disputeId, intentId, 'lost'))).toBe(502)
+  })
+
+  it('is booked once when two servers hear of it many times at once', async () => {
+    const { intentId, id, total, stored, history } = await paidOrder()
+    const second = createServices({ ...shop, log: createLog(shop.config) })
+    const event = { type: 'charge.dispute.closed', data: { object: shop.stripe.setDispute(`dp_${id.toHexString()}`, intentId, 'lost') } } as unknown as Stripe.Event
+    await Promise.all([1, 2, 3].flatMap(() => [shop.services.payments.handleEvent(event), second.payments.handleEvent(event)]))
+    expect(await stored()).toMatchObject({ status: 'refunded', lostAmount: total })
+    expect((await stored()).disputes).toHaveLength(1)
+    expect(await history()).toEqual([['disputeClosed', 'lost']])
+  })
+
+  it.each([['open', 'needs_response', 'paid'], ['lost', 'lost', 'refunded']])('that is %s and reported before the payment makes the order paid first (S5)', async (_, disputeStatus, status) => {
+    const { customer, product, intentId, report, total } = await placedOrder()
+    shop.stripe.setIntent(intentId, 'succeeded')
+    const reported = await report(disputeStatus, { type: 'created' })
+    expect(reported).toMatchObject({ status, paidAt: expect.any(Date) as Date, reservedUntil: null, isRestocked: false, lostAmount: disputeStatus === 'lost' ? total : 0 })
+    expect(reported.events.map(({ type }) => type)).toEqual(['created', 'paid', disputeStatus === 'lost' ? 'disputeClosed' : 'disputeOpened'])
+    expect(await shop.mailsTo(customer.email)).toHaveLength(1)
+    // The report of the payment comes later, and nothing happens twice.
+    await shop.pay(intentId)
+    await shop.services.payments.closeExpired()
+    expect((await shop.services.store.get(reported._id))).toEqual(reported)
+    expect(await shop.stockOf(product.id)).toBe(4)
+  })
+
+  it('and its payment that two servers hear of at once make the order paid once, then refunded', async () => {
+    const { customer, product, intentId, id, total, stored } = await placedOrder()
+    const second = createServices({ ...shop, log: createLog(shop.config) })
+    const paid = { type: 'payment_intent.succeeded', data: { object: shop.stripe.setIntent(intentId, 'succeeded') } } as unknown as Stripe.Event
+    const lost = { type: 'charge.dispute.closed', data: { object: shop.stripe.setDispute(`dp_${id.toHexString()}`, intentId, 'lost') } } as unknown as Stripe.Event
+    await Promise.all([lost, paid, lost, paid].flatMap((event) => [shop.services.payments.handleEvent(event), second.payments.handleEvent(event)]))
+    expect(await stored()).toMatchObject({ status: 'refunded', lostAmount: total, refundedAmount: 0, refunds: [] })
+    expect((await stored()).events.map(({ type }) => type)).toEqual(['created', 'paid', 'disputeClosed'])
+    expect(await shop.mailsTo(customer.email)).toHaveLength(1)
+    expect(await shop.stockOf(product.id)).toBe(4)
+  })
+
+  it('that Stripe reports while the bank still works on the payment waits for it, and counts as soon as the order is paid', async () => {
+    const { customer, intentId, report, stored, total } = await placedOrder()
+    shop.stripe.setIntent(intentId, 'processing')
+    expect(await report('lost')).toMatchObject({ status: 'pendingPayment', isPaymentProcessing: true, paidAt: null })
+    await shop.pay(intentId)
+    expect(await stored()).toMatchObject({ status: 'refunded', lostAmount: total, paidAt: expect.any(Date) as Date, reservedUntil: null })
+    expect(await shop.mailsTo(customer.email)).toHaveLength(1)
+  })
+
+  it('is not booked while the payment cannot be read, so that Stripe sends the event again', async () => {
+    const { intentId, order, stored } = await placedOrder()
+    shop.stripe.setIntent(intentId, 'succeeded')
+    shop.stripe.failing.set('payment_intents', 500)
+    try {
+      expect(await shop.stripe.sendEvent(shop.url, 'charge.dispute.created', shop.stripe.setDispute(`dp_${order.id}`, intentId, 'lost'))).toBe(502)
+    } finally {
+      shop.stripe.failing.clear()
+    }
+    expect(await stored()).toMatchObject({ status: 'pendingPayment', disputes: [] })
+  })
+
+  it.each(['won', 'lost'])('that an old version stored without details gets them with the next report, here %s', async (status) => {
+    const { id, report, total, history } = await paidOrder()
+    await report('needs_response', { type: 'created' })
+    await shop.database.orders.updateOne({ _id: id }, { $set: { disputes: [{ id: `dp_${id.toHexString()}`, isOpen: true }] }, $unset: { lostAmount: 1 } })
+    expect(await report('under_review')).toMatchObject({ disputes: [{ isOpen: true, status: 'under_review' }], lostAmount: 0 })
+    expect(await history()).toEqual([['disputeOpened', 'fraudulent']])
+    expect(await report(status, { type: 'closed' })).toMatchObject({ lostAmount: status === 'lost' ? total : 0 })
   })
 })
 

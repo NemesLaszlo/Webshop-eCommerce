@@ -2,6 +2,7 @@ import { MAX_LOW_STOCK_NAMED, type OverviewDTO } from '@webshop/shared'
 import type { Database } from '../database/database.ts'
 import type { ShopSettings } from '../settings/shop.ts'
 import { HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_TO_BE_SHIPPED } from './order.store.ts'
+import { REST } from './orderMoney.ts'
 
 const DAYS = 30
 const DAY = 24 * 60 * 60_000
@@ -25,7 +26,7 @@ export class OverviewService {
         {
           $group: {
             _id: { $dateToString: { date: '$paidAt', format: '%Y-%m-%d' } },
-            revenue: { $sum: { $subtract: ['$totals.total', '$refundedAmount'] } },
+            revenue: { $sum: REST },
             orderCount: { $sum: 1 },
           },
         },

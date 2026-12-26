@@ -25,6 +25,13 @@ export const isMissingRight = (error: unknown): boolean => error instanceof AppE
 /** For what is only shown, and decides nothing about money. After a payment, or for a page, nobody waits a minute for it. */
 const DETAIL_OPTIONS: Stripe.RequestOptions = { timeout: 5_000, maxNetworkRetries: 1 }
 
+/** Stripe sends a list in pages, and the package asks for the next one by itself. */
+async function readAll<T>(list: AsyncIterable<T>): Promise<T[]> {
+  const items: T[] = []
+  for await (const item of list) items.push(item)
+  return items
+}
+
 /** Stripe said no, for a reason that does not go away by trying again. */
 export class StripeRefusal extends Error {
   /** Stripe's own code, such as `amount_too_small`. */
@@ -133,6 +140,16 @@ export class StripeGateway {
     return this.find(() => this.stripe.refunds.retrieve(id))
   }
 
+  /** Every refund of a payment, also those of the Stripe Dashboard and those that failed. Every failure is `payment.unavailable`. */
+  listRefunds(paymentIntentId: string): Promise<Stripe.Refund[]> {
+    return this.readNamed(paymentIntentId, () => readAll(this.stripe.refunds.list({ payment_intent: paymentIntentId, limit: 100 })))
+  }
+
+  /** Every dispute of a payment, also those that are over. It fails like `listRefunds`. */
+  listDisputes(paymentIntentId: string): Promise<Stripe.Dispute[]> {
+    return this.readNamed(paymentIntentId, () => readAll(this.stripe.disputes.list({ payment_intent: paymentIntentId, limit: 100 })))
+  }
+
   /** Null under the same conditions as with `getIntent`. */
   getDispute(id: string): Promise<Stripe.Dispute | null> {
     return this.find(() => this.stripe.disputes.retrieve(id))
@@ -171,7 +188,7 @@ export class StripeGateway {
     }
   }
 
-  /** For an id that Stripe has just named itself. So "not there" is no case that a caller could handle, but a fault like no answer. */
+  /** For an id that came from Stripe itself. So "not there" is no case that a caller could handle, but a fault like no answer. */
   private async readNamed<T>(id: string, request: () => Promise<T>): Promise<T> {
     const found = await this.find(request)
     if (!found) throw Errors.paymentUnavailable(`Stripe named ${id}, but does not know it`)

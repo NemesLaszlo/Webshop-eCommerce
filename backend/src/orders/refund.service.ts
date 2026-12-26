@@ -1,4 +1,4 @@
-import { isRefundable, type RefundOrderDTO, type RefundStatus } from '@webshop/shared'
+import { formatMoney, isRefundable, type RefundOrderDTO, type RefundStatus, type SettleRefundDTO } from '@webshop/shared'
 import type { ObjectId } from 'mongodb'
 import type Stripe from 'stripe'
 import type { Database } from '../database/database.ts'
@@ -7,11 +7,17 @@ import { AppError, Errors } from '../errors.ts'
 import type { Logger } from '../log.ts'
 import type { MailService } from '../mail/mail.service.ts'
 import type { MailTemplates } from '../mail/templates.ts'
+import type { DisputeService } from './dispute.service.ts'
 import { addEvent, type OrderStore } from './order.store.ts'
+import { countFailedRefund, countRefund, fitsPayment, isBlocked, owedOf, refundableOf, restOf, settleMoney } from './orderMoney.ts'
 import { idOf, StripeRefusal, type StripeGateway } from './stripe.gateway.ts'
 
 /** The reasons that the shop writes itself. Every other one was typed by an admin. */
 export const SHOP_REASONS = { latePayment: 'The payment arrived after the order was canceled.', dashboard: 'Made in the Stripe Dashboard' }
+
+const STATUSES: Partial<Record<string, RefundStatus>> = { succeeded: 'succeeded', failed: 'failed', canceled: 'failed' }
+/** What Stripe's word means for the shop. Every other one, also one that Stripe adds later, is on its way. */
+const statusOf = ({ status }: Stripe.Refund): RefundStatus => STATUSES[status ?? ''] ?? 'pending'
 
 /**
  * Pays money back. A refund is written down first and sent to Stripe afterwards, with its own id as the idempotency key. Whatever
@@ -21,14 +27,24 @@ export class RefundService {
   private readonly database: Database
   private readonly store: OrderStore
   private readonly gateway: StripeGateway
+  private readonly disputes: DisputeService
   private readonly mails: MailService
   private readonly templates: MailTemplates
   private readonly log: Logger
 
-  constructor(services: { database: Database; store: OrderStore; gateway: StripeGateway; mails: MailService; templates: MailTemplates; log: Logger }) {
+  constructor(services: {
+    database: Database
+    store: OrderStore
+    gateway: StripeGateway
+    disputes: DisputeService
+    mails: MailService
+    templates: MailTemplates
+    log: Logger
+  }) {
     this.database = services.database
     this.store = services.store
     this.gateway = services.gateway
+    this.disputes = services.disputes
     this.mails = services.mails
     this.templates = services.templates
     this.log = services.log
@@ -41,7 +57,8 @@ export class RefundService {
       if (!isRefundable(order)) throw Errors.orderWrongStatus()
       // As with the orders of the demo data. The refund could never be sent.
       if (!order.paymentIntentId) throw Errors.orderWrongStatus('This order has no payment at Stripe.')
-      if (input.amount > order.totals.total - order.refundedAmount) throw Errors.refundTooHigh()
+      if (isBlocked(order)) throw Errors.refundDisputed()
+      if (input.amount > refundableOf(order)) throw Errors.refundTooHigh()
       this.addRefund(order, input.refundId, input.amount, input.reason, by)
       if (input.restock && !order.isRestocked) {
         await this.store.returnStock(order.lines, session)
@@ -51,11 +68,49 @@ export class RefundService {
     return this.send(order, input.refundId)
   }
 
-  /** The money for an order that was cancelled goes back, except for what somebody already paid back in the Stripe Dashboard. */
+  /**
+   * Writes down that an admin pays owed money back another way, for example because the card of the customer is closed. From then on the amount
+   * counts as paid back, so Stripe is never asked for it again. An event about a dispute or about a refund from the Dashboard may be late, so
+   * both are read from Stripe first.
+   */
+  async recordOutside(orderId: ObjectId, input: SettleRefundDTO, by: string): Promise<OrderDocument> {
+    const isRecorded = (order: OrderDocument) => order.refunds.some(({ id }) => id === input.refundId)
+    const before = await this.store.get(orderId)
+    if (isRecorded(before)) return before
+    if (before.paymentIntentId) {
+      await this.disputes.applyAll(orderId, before.paymentIntentId)
+      for (const refund of await this.gateway.listRefunds(before.paymentIntentId)) await this.apply(orderId, ourIdOf(refund), refund)
+    }
+    return this.store.change(orderId, async (order, session) => {
+      // The same request again, for example after the connection was lost.
+      if (isRecorded(order)) return false
+      const owed = owedOf(order)
+      if (owed === 0) throw Errors.orderWrongStatus('Nothing of this order is owed to the customer.')
+      if (isBlocked(order)) throw Errors.refundDisputed()
+      // Such as a refund that failed here and succeeded at Stripe. The admin decided without knowing it. The page shows it now, and whoever has
+      // looked at the payment can send this again.
+      if (countFailures(order) > countFailures(before)) {
+        throw Errors.orderWrongStatus('Stripe has news about a refund of this order. Read the history below before you pay anything back.')
+      }
+      if (input.amount > owed) throw Errors.refundTooHigh()
+      const { refundId: id, amount, reason } = input
+      order.refunds.push({ id, stripeRefundId: null, amount, status: 'succeeded', reason, createdAt: new Date(), isOutsideStripe: true })
+      countRefund(order, amount)
+      addEvent(order, 'refundSucceeded', by, reason)
+      settleMoney(order)
+      // As below: the address may be gone.
+      if (order.customer.email) await this.mails.queue(order.customer.email, this.templates.orderRefundedOutside(order, amount), session)
+    })
+  }
+
+  /**
+   * The money for an order that was cancelled goes back, except for what somebody already paid back in the Stripe Dashboard and what the bank
+   * took. An open dispute does not stop it: Stripe refuses then, and the amount is owed. Otherwise nothing would start it after the dispute is won.
+   */
   async refundLatePayment(orderId: ObjectId): Promise<OrderDocument> {
     const refundId = `late-${orderId.toHexString()}`
     const order = await this.store.change(orderId, (order) => {
-      const rest = order.totals.total - order.refundedAmount
+      const rest = restOf(order)
       if (rest === 0 || order.refunds.some((refund) => refund.id === refundId)) return false
       this.addRefund(order, refundId, rest, SHOP_REASONS.latePayment, null)
     })
@@ -70,7 +125,7 @@ export class RefundService {
     const intentId = idOf(refund.payment_intent)
     const order = intentId ? await this.database.orders.findOne({ paymentIntentId: intentId }) : null
     if (!order) return
-    await this.apply(order._id, refund.metadata?.refundId ?? refund.id, refund)
+    await this.apply(order._id, ourIdOf(refund), refund)
   }
 
   /** Finishes refunds that did not get to Stripe, and asks about those that are still on their way. */
@@ -103,6 +158,7 @@ export class RefundService {
     order.refunds.push({ id, stripeRefundId: null, amount, status: 'pending', reason, createdAt: new Date() })
     countRefund(order, amount)
     addEvent(order, 'refundRequested', by, reason)
+    settleMoney(order)
   }
 
   private async send(order: OrderDocument, refundId: string): Promise<OrderDocument> {
@@ -126,9 +182,32 @@ export class RefundService {
     }
   }
 
-  private apply(orderId: ObjectId, refundId: string, refund: Stripe.Refund): Promise<OrderDocument> {
-    const statuses: Record<string, RefundStatus> = { succeeded: 'succeeded', failed: 'failed', canceled: 'failed' }
-    return this.setStatus(orderId, refundId, statuses[refund.status ?? ''] ?? 'pending', refund, refund.failure_reason ?? '')
+  private async apply(orderId: ObjectId, refundId: string, report: Stripe.Refund): Promise<OrderDocument> {
+    const order = await this.setStatus(orderId, refundId, statusOf(report), report, report.failure_reason ?? '')
+    const refund = order.refunds.find(({ id }) => id === refundId)
+    const isContradiction = refund?.status === 'failed' && statusOf(report) === 'succeeded'
+    return isContradiction || refund?.isSucceededAtStripe ? this.checkFailed(orderId, refundId, report.id) : order
+  }
+
+  /**
+   * A refund that failed here stays failed, because at Stripe a failed one never succeeds later. When Stripe still says that it did, the shop
+   * was wrong, for example with the keys of another account. A person has to look at it, so it is only marked. The report itself can be an old
+   * answer from before the refund failed, so Stripe is asked again.
+   */
+  private async checkFailed(orderId: ObjectId, refundId: string, stripeRefundId: string): Promise<OrderDocument> {
+    const latest = await this.gateway.getRefund(stripeRefundId)
+    // Stripe knew it a moment ago. With no clear answer, the mark stays as it is.
+    if (!latest) return this.store.get(orderId)
+    const isSucceededAtStripe = statusOf(latest) === 'succeeded'
+    return this.store.change(orderId, (order) => {
+      const refund = order.refunds.find(({ id }) => id === refundId)
+      if (refund?.status !== 'failed' || (refund.isSucceededAtStripe ?? false) === isSucceededAtStripe) return false
+      refund.isSucceededAtStripe = isSucceededAtStripe
+      if (isSucceededAtStripe) {
+        const amount = formatMoney(latest.amount, order.currency)
+        addEventOnce(order, `Stripe says that the refund ${latest.id} of ${amount} succeeded. Look at the payment before you pay anything back.`)
+      }
+    })
   }
 
   private setStatus(orderId: ObjectId, refundId: string, status: RefundStatus, report: Stripe.Refund | null, note: string): Promise<OrderDocument> {
@@ -137,6 +216,11 @@ export class RefundService {
       const isNew = !refund
       if (!refund) {
         if (!report || status === 'failed') return false
+        // An error would only make Stripe send the same report for days.
+        if (!fitsPayment(order, report.amount)) {
+          const amount = formatMoney(report.amount, order.currency)
+          return addEventOnce(order, `Stripe reports the refund ${report.id} of ${amount}. It is more than what is left of this order, so it is not counted.`)
+        }
         refund = this.addForeignRefund(order, refundId, report)
       }
       if (!isNew && refund.status === status && refund.stripeRefundId === (report?.id ?? null)) return false
@@ -152,12 +236,11 @@ export class RefundService {
         if (order.customer.email) await this.mails.queue(order.customer.email, this.templates.orderRefunded(order, refund.amount), session)
       }
       if (status === 'failed') {
-        order.refundedAmount -= refund.amount
-        order.owedAmount += refund.amount
+        countFailedRefund(order, refund.amount)
         addEvent(order, 'refundFailed', null, note)
       }
       const wasUnpaid = order.status === 'pendingPayment'
-      updateRefundedStatus(order)
+      settleMoney(order)
       if (wasUnpaid && order.status === 'refunded') {
         // The report of the refund was faster than the one of the payment. That one changes nothing any more, so the order ends here.
         order.reservedUntil = null
@@ -177,16 +260,13 @@ export class RefundService {
   }
 }
 
-/** Nobody says whether a refund repeats one that failed. So what is still owed is paid first, and it is owed again when this one fails too. */
-function countRefund(order: OrderDocument, amount: number): void {
-  order.refundedAmount += amount
-  order.owedAmount = Math.max(0, order.owedAmount - amount)
-}
+/** The id that the shop gave the refund, or Stripe's own for one that somebody made in the Dashboard. */
+const ourIdOf = (refund: Stripe.Refund): string => refund.metadata?.refundId ?? refund.id
 
-/** An order is refunded when the whole amount arrived. When the bank sends a refund back, the order is again what it was. */
-function updateRefundedStatus(order: OrderDocument): void {
-  if (order.status === 'cancelled') return
-  const paidBack = order.refunds.filter(({ status }) => status === 'succeeded').reduce((sum, { amount }) => sum + amount, 0)
-  if (paidBack === order.totals.total) order.status = 'refunded'
-  else if (order.status === 'refunded') order.status = order.deliveredAt ? 'delivered' : order.shipment ? 'shipped' : 'paid'
+const countFailures = ({ events }: OrderDocument): number => events.filter(({ type }) => type === 'refundFailed').length
+
+/** Stripe repeats its reports, but the history says it once. The note names the refund. Returns false when it is there already, for `OrderStore.change`. */
+function addEventOnce(order: OrderDocument, note: string): void | false {
+  if (order.events.some((event) => event.note === note)) return false
+  addEvent(order, 'refundFailed', null, note)
 }

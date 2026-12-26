@@ -1,6 +1,8 @@
-import { api, MAX_AMOUNT, type CreateOrderDTO } from '@webshop/shared'
+import { adminOrderDTO, api, MAX_AMOUNT, type CreateOrderDTO } from '@webshop/shared'
 import { ObjectId } from 'mongodb'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import type { OrderDocument } from '../src/database/documents.ts'
+import { toAdminOrderDTO, toOrderDTO } from '../src/orders/order.mapper.ts'
 import { ADDRESS, TestShop } from './support/shop.ts'
 
 let shop: TestShop
@@ -273,6 +275,48 @@ describe('the way of the parcel', () => {
     expect(await toShip()).toEqual({ count: 0, ids: [] })
   })
 
+  it('does not begin when a part goes back and the bank took the rest (S2), and is found again after a late win', async () => {
+    await using other = await TestShop.open()
+    const [admin, customer] = [await other.admin(), await other.customer()]
+    const { order, intentId } = await other.placeOrder(customer, [{ productId: (await other.product()).id, quantity: 1 }])
+    await other.pay(intentId)
+    const params = { id: order.id }
+    const dispute = (status: string) => other.stripe.sendEvent(other.url, 'charge.dispute.updated', other.stripe.setDispute('dp_1', intentId, status))
+    const state = async () => ({
+      status: (await admin.call(api.admin.order, { params })).data.status,
+      count: (await admin.call(api.admin.overview, {})).data.toShipCount,
+      ids: (await admin.call(api.admin.orders, { query: { toShip: 'true' } })).data.items.map(({ id }) => id),
+      customerSees: (await customer.call(api.orders.get, { params })).data.isToBeShipped,
+    })
+    const ship = () => admin.call(api.admin.shipOrder, { params, body: { carrier: 'GLS' } })
+    other.stripe.refundStatus = 'pending'
+    await admin.call(api.admin.refundOrder, { params, body: { refundId: crypto.randomUUID(), amount: 1_000, reason: 'Late', restock: false } })
+    await dispute('lost')
+    expect(await state()).toEqual({ status: 'paid', count: 0, ids: [], customerSees: false })
+    expect((await ship()).error).toMatchObject({ code: 'order.wrong_status', message: 'The money of this order went back or is going back.' })
+
+    await dispute('won')
+    expect(await state()).toEqual({ status: 'paid', count: 1, ids: [order.id], customerSees: true })
+    expect((await ship()).status).toBe(200)
+  })
+
+  it('and the loss of the money at the same moment leave one of two results: never shipped after the loss', async () => {
+    const admin = await shop.admin()
+    for (let i = 0; i < 5; i++) {
+      const { order, intentId } = await shop.placeOrder(await shop.customer(), [{ productId: (await shop.product()).id, quantity: 1 }])
+      await shop.pay(intentId)
+      const [shipped] = await Promise.all([
+        admin.call(api.admin.shipOrder, { params: { id: order.id }, body: { carrier: 'GLS' } }),
+        shop.stripe.sendEvent(shop.url, 'charge.dispute.closed', shop.stripe.setDispute(`dp_${order.id}`, intentId, 'lost')),
+      ])
+      const { status, shipment, events } = await shop.services.store.get(new ObjectId(order.id))
+      const types = events.map(({ type }) => type)
+      expect(status).toBe('refunded')
+      expect(shipment !== null).toBe(shipped.status === 200)
+      if (shipment) expect(types.indexOf('shipped')).toBeLessThan(types.indexOf('disputeClosed'))
+    }
+  })
+
   it('is found by the number and by the customer', async () => {
     const admin = await shop.admin()
     const customer = await shop.customer('Zoltán (Zoli)')
@@ -284,7 +328,79 @@ describe('the way of the parcel', () => {
   })
 })
 
+describe('what is shown of the money of an order', () => {
+  const NOTHING = { paid: 0, paidOutside: 0, pending: 0, owed: 0, reversed: 0, isWaitingForBank: false }
+  const at = new Date('2026-12-01T10:00:00.000Z')
+  const refundWith = (more: Partial<OrderDocument['refunds'][number]>) =>
+    ({ id: 'r1', stripeRefundId: 're_1', amount: 1_000, status: 'succeeded' as const, reason: 'Broken', createdAt: at, ...more })
+  const disputeWith = (status: string, more: Partial<OrderDocument['disputes'][number]> = {}) => ({
+    id: 'dp_1', isOpen: ['warning_needs_response', 'needs_response'].includes(status), status, amount: 3_490, currency: 'eur', dueBy: null, isRefundable: false, ...more,
+  })
+  /** An order of 3,490 that is stored like this. */
+  const show = async (parts: Partial<OrderDocument>) => {
+    const { order } = await shop.placeOrder(await shop.customer(), [{ productId: (await shop.product()).id, quantity: 1 }])
+    const stored = { ...await shop.services.store.get(new ObjectId(order.id)), totals: { items: 2_500, shipping: 990, tax: 0, total: 3_490 }, ...parts }
+    return { admin: toAdminOrderDTO(stored), customer: toOrderDTO(stored) }
+  }
+
+  it.each<[string, Partial<OrderDocument>, Partial<typeof NOTHING>, number]>([
+    ['nothing went back', {}, {}, 3_490],
+    ['a refund is on its way', { refundedAmount: 1_000, refunds: [refundWith({ status: 'pending' })] }, { pending: 1_000 }, 2_490],
+    ['a refund arrived', { refundedAmount: 1_000, refunds: [refundWith({})] }, { paid: 1_000 }, 2_490],
+    ['a refund failed', { owedAmount: 1_000, refunds: [refundWith({ status: 'failed' })] }, { owed: 1_000 }, 3_490],
+    ['one was paid another way', { refundedAmount: 1_500, refunds: [refundWith({}), refundWith({ id: 'r2', amount: 500, isOutsideStripe: true })] }, { paid: 1_500, paidOutside: 500 }, 1_990],
+    ['a chargeback is open', { disputes: [disputeWith('needs_response')] }, {}, 0],
+    ['money is owed during a chargeback', { owedAmount: 1_000, disputes: [disputeWith('needs_response')] }, { owed: 1_000, isWaitingForBank: true }, 0],
+    ['money is owed during an inquiry', { owedAmount: 1_000, disputes: [disputeWith('warning_needs_response', { isRefundable: true })] }, { owed: 1_000 }, 3_490],
+    ['the bank took a part', { owedAmount: 3_000, lostAmount: 1_000, disputes: [disputeWith('lost', { amount: 1_000 })] }, { owed: 2_490, reversed: 1_000 }, 2_490],
+    ['the bank took all', { status: 'refunded', owedAmount: 1_000, lostAmount: 3_490, disputes: [disputeWith('lost')] }, { reversed: 3_490 }, 0],
+  ])('when %s', async (_, parts, moneyBack, refundable) => {
+    const { admin, customer } = await show(parts)
+    expect(customer.moneyBack).toEqual({ ...NOTHING, ...moneyBack })
+    expect(admin).toMatchObject({ moneyBack: { ...NOTHING, ...moneyBack }, refundable })
+  })
+
+  it.each([
+    ['warning_needs_response', 'inquiry', true], ['needs_response', 'open', true], ['won', 'won', false], ['lost', 'lost', false], ['prevented', 'lost', false],
+    ['warning_closed', 'closed', false],
+  ])('and of a dispute with the status %s', async (status, state, isOpen) => {
+    const { admin } = await show({ disputes: [disputeWith(status, { currency: 'huf', dueBy: at })] })
+    expect(admin.isDisputed).toBe(isOpen)
+    expect(admin.disputes).toEqual([{ id: 'dp_1', state, amount: 3_490, currency: 'huf', dueBy: at.toISOString(), isRefundable: false }])
+  })
+
+  it('and of an order that the version before stored', async () => {
+    const { lostAmount, ...old } = await shop.services.store.get(new ObjectId((await show({})).admin.id))
+    expect(lostAmount).toBe(0)
+    const dto = toAdminOrderDTO({ ...old, refundedAmount: 1_000, refunds: [refundWith({})], disputes: [{ id: 'dp_1', isOpen: true }, { id: 'dp_2', isOpen: false }] })
+    const unknown = { amount: null, currency: null, dueBy: null, isRefundable: false }
+    expect(dto).toMatchObject({
+      refundable: 0, isDisputed: true, moneyBack: { ...NOTHING, paid: 1_000 }, refunds: [{ isOutsideStripe: false, isSucceededAtStripe: false }],
+      disputes: [{ id: 'dp_1', state: 'open', ...unknown }, { id: 'dp_2', state: 'closed', ...unknown }],
+    })
+    // The answer is what the description promises.
+    expect(adminOrderDTO.safeParse(dto).error).toBeUndefined()
+  })
+})
+
 describe('the overview', () => {
+  it('counts an order that the version before made without lostAmount', async () => {
+    await using other = await TestShop.open()
+    const admin = await other.admin()
+    const { order, intentId } = await other.placeOrder(await other.customer(), [{ productId: (await other.product()).id, quantity: 1 }])
+    await other.pay(intentId)
+    const change = (values: Partial<OrderDocument>) =>
+      other.database.orders.updateOne({ _id: new ObjectId(order.id) }, { $set: values, $unset: { lostAmount: 1 } })
+    const counts = async () => {
+      const { revenue, toShipCount, owedRefundCount } = (await admin.call(api.admin.overview, {})).data
+      return { revenue, toShipCount, owedRefundCount }
+    }
+    await change({ owedAmount: 1_000 })
+    expect(await counts()).toEqual({ revenue: order.totals.total, toShipCount: 1, owedRefundCount: 1 })
+    await change({ owedAmount: 0, refundedAmount: 1_000 })
+    expect(await counts()).toEqual({ revenue: order.totals.total - 1_000, toShipCount: 1, owedRefundCount: 0 })
+  })
+
   it('counts what was paid, minus what went back', async () => {
     await using other = await TestShop.open()
     const admin = await other.admin()

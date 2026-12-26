@@ -125,7 +125,7 @@ export class OrderService {
     return this.store.change(orderId, async (order, session) => {
       if (order.status !== 'paid') throw Errors.orderWrongStatus()
       if (order.isRestocked) throw Errors.orderWrongStatus('The goods of this order are back in the stock.')
-      if (!isToBeShipped(order)) throw Errors.orderWrongStatus('The customer gets the money for this order back.')
+      if (!isToBeShipped(order)) throw Errors.orderWrongStatus('The money of this order went back or is going back.')
       order.status = 'shipped'
       order.shipment = { ...input, shippedAt: new Date() }
       addEvent(order, 'shipped', by, [input.carrier, input.trackingNumber].filter(Boolean).join(' '))
@@ -206,6 +206,7 @@ export class OrderService {
       refunds: [],
       refundedAmount: 0,
       owedAmount: 0,
+      lostAmount: 0,
       isRestocked: false,
       disputes: [],
       events: [],

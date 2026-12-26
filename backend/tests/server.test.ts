@@ -133,6 +133,13 @@ describe('the server', () => {
     expect(names.filter((name) => !name || !(name in document.components.schemas))).toEqual([])
     expect(document.paths['/api/account/logout']).toMatchObject({ post: { responses: { 403: { description: 'generic.foreign_origin' } } } })
     expect(document.paths['/api/orders']).not.toHaveProperty('get.responses.403')
+    expect(document.paths['/api/admin/orders/{id}/refunds/outside']).toMatchObject({
+      post: { security: [{ session: [] }], responses: { 409: { description: 'order.wrong_status, refund.too_high, refund.disputed' }, 502: { description: 'payment.unavailable' } } },
+    })
+    expect(document.paths['/api/admin/orders/{id}/refunds']).toMatchObject({ post: { responses: { 409: { description: 'order.wrong_status, refund.too_high, refund.disputed' } } } })
+    expect(document.components.schemas).toMatchObject({
+      SettleRefundDTO: { required: ['refundId', 'amount', 'reason'] }, DisputeDTO: { properties: { state: { enum: ['inquiry', 'open', 'won', 'lost', 'closed'] } } },
+    })
   })
 
   it('sends emails that wait, and keeps those that fail', async () => {
