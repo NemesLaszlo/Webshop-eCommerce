@@ -416,8 +416,8 @@ versions of the files in the bucket. Without one, a picture that is deleted by m
   server out.
 - When the mail server was gone for more than eight hours, look for "An email could not be sent and is given up". Nothing sends these emails again. Then
   look at the withdrawals of these hours: they are on the orders, with the time, the items and the address, but the customer has no confirmation. Send it yourself.
-- Set `SHOP_ALERT_EMAIL`, and the shop writes to you when a refund failed or the events of Stripe do not arrive. When the mail server fails, this email waits too,
-  so look at the log all the same.
+- Set `SHOP_ALERT_EMAIL`, and the shop writes to you when a refund failed, a customer withdrew or the events of Stripe do not arrive. When the mail server
+  fails, this email waits too, so look at the log all the same.
 - [`check-stripe`](payments.md#checking-the-setup) says whether the keys, the webhook and the account at Stripe are right. Run it after each change of them.
 - "Redis is away", "Redis did not do what the cache asked for" and "The cache could not be cleared" are warnings. The shop works, only without its [cache](#cache).
 - Look for `"level":50`: a refund that Stripe refused, an email that was given up, or a picture that the storage did not return.
