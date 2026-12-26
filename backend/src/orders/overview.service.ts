@@ -1,7 +1,7 @@
 import type { OverviewDTO } from '@webshop/shared'
 import { LOW_STOCK } from '../catalog/product.service.ts'
 import type { Database } from '../database/database.ts'
-import { HAS_OPEN_DISPUTE, HAS_OWED_REFUND } from './order.store.ts'
+import { HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_TO_BE_SHIPPED } from './order.store.ts'
 
 const DAYS = 30
 const DAY = 24 * 60 * 60_000
@@ -17,7 +17,6 @@ export class OverviewService {
   async get(): Promise<OverviewDTO> {
     const today = new Date().setUTCHours(0, 0, 0, 0)
     const from = new Date(today - (DAYS - 1) * DAY)
-    // An order whose goods or whole amount went back can still be paid, but it cannot be shipped.
     const [paid, toShipCount, openDisputeCount, owedRefundCount, lowStock] = await Promise.all([
       this.database.orders.aggregate<{ _id: string; revenue: number; orderCount: number }>([
         { $match: { paidAt: { $gte: from } } },
@@ -29,7 +28,7 @@ export class OverviewService {
           },
         },
       ]).toArray(),
-      this.database.orders.countDocuments({ status: 'paid', isRestocked: false, $expr: { $lt: ['$refundedAmount', '$totals.total'] } }),
+      this.database.orders.countDocuments(HAS_TO_BE_SHIPPED),
       this.database.orders.countDocuments(HAS_OPEN_DISPUTE),
       this.database.orders.countDocuments(HAS_OWED_REFUND),
       this.database.products.find({ isActive: true, stock: { $lte: LOW_STOCK } }).sort({ stock: 1, _id: 1 }).limit(10).toArray(),

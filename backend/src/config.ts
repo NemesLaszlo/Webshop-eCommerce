@@ -37,6 +37,8 @@ const environment = z.object({
 
 export interface Config {
   isProduction: boolean
+  /** In production and at a real address, so that strangers can open it. */
+  isOnline: boolean
   port: number
   publicUrl: URL
   trustProxy: number
@@ -53,6 +55,9 @@ export interface Config {
     taxPercent: number
   }
 }
+
+/** Behind `whsec_`. The real ones have 32 characters or more. */
+const MIN_WEBHOOK_SECRET = 24
 
 const countryNames = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' })
 /** UK and YU have a name too, but they only stand for a code that is valid today. */
@@ -76,6 +81,10 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
   if (isProduction && publicUrl.protocol !== 'https:' && !isLocal) throw new Error('Wrong settings:\n  PUBLIC_URL: It must start with https:// in production.')
   if (isProduction && values.STRIPE_API_URL && !isLocal) throw new Error('Wrong settings:\n  STRIPE_API_URL: It is only for tests.')
   if (isLive[0] !== isLive[1]) throw new Error('Wrong settings:\n  STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY: One is a live key and the other a test key.')
+  // Whoever guesses it can send events. To try the shop with test keys, a made-up one is fine.
+  if (isLive[0] && values.STRIPE_WEBHOOK_SECRET.length < 'whsec_'.length + MIN_WEBHOOK_SECRET) {
+    throw new Error('Wrong settings:\n  STRIPE_WEBHOOK_SECRET: With a live key, it must be the real one. It is in the Stripe Dashboard, at the webhook.')
+  }
 
   const amount = (name: 'SHOP_SHIPPING_FEE' | 'SHOP_FREE_SHIPPING_FROM', text: string) => {
     const value = parseMoney(text, values.SHOP_CURRENCY)
@@ -94,6 +103,7 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
 
   return {
     isProduction,
+    isOnline: isProduction && !isLocal,
     port: values.PORT,
     publicUrl,
     trustProxy: values.TRUST_PROXY,

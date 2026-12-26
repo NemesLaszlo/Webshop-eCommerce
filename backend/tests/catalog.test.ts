@@ -125,6 +125,22 @@ describe('pictures', () => {
     expect([response.status, ((await response.json()) as { code: string }).code]).toEqual([400, 'image.not_readable'])
   })
 
+  it('are read without the session, so that no cache can store the cookie of somebody', async () => {
+    const admin = await shop.admin()
+    const { id } = (await (await upload(admin, new Uint8Array(await picture().jpeg().toBuffer()))).json()) as { id: string }
+    // On its next request, this session would be renewed with a new cookie.
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60_000)
+    await shop.database.sessions.updateMany({ userId: new ObjectId(admin.id) }, { $set: { expiresAt } })
+    for (const address of [imageUrl(id, 'small'), imageUrl('0'.repeat(24), 'small')]) {
+      for (const cookie of [admin.cookie, 'session=unknown']) {
+        expect((await shop.visitor().fetch(address, { headers: { cookie } })).headers.getSetCookie()).toEqual([])
+      }
+    }
+    expect(await shop.database.sessions.findOne({ userId: new ObjectId(admin.id) })).toMatchObject({ expiresAt })
+    expect((await admin.fetch('/api/account/session')).headers.getSetCookie()).toHaveLength(1)
+    expect((await upload(shop.visitor() as typeof admin, new Uint8Array(1))).status).toBe(401)
+  })
+
   it('can be JPEG, PNG and WebP, which are the formats that the message names', async () => {
     const admin = await shop.admin()
     const file = picture()
@@ -222,6 +238,17 @@ describe('reviews', () => {
     await shop.database.products.updateOne({ _id: new ObjectId(params.id) }, { $set: { isActive: false } })
     expect((await shop.visitor().call(api.catalog.reviews, { params })).error?.code).toBe('product.not_found')
     expect((await customer.call(api.catalog.ownReview, { params })).error?.code).toBe('product.not_found')
+  })
+
+  it('of a product that is not for sale can be seen and removed by admins', async () => {
+    const { customer, product, params } = await buyer()
+    const { data: review } = await customer.call(api.catalog.saveReview, { params, body: { rating: 1, comment: 'Rude' } })
+    await shop.database.products.updateOne({ _id: new ObjectId(product.id) }, { $set: { isActive: false } })
+    const admin = await shop.admin()
+    expect((await admin.call(api.admin.reviews, { params })).data).toMatchObject({ totalCount: 1, items: [{ id: review.id, comment: 'Rude' }] })
+    await admin.call(api.admin.deleteReview, { params: { id: review.id } })
+    expect((await admin.call(api.admin.reviews, { params })).data.items).toEqual([])
+    expect((await admin.call(api.admin.reviews, { params: { id: '0'.repeat(24) } })).error?.code).toBe('product.not_found')
   })
 
   it('are not written for an account that was deleted in the meantime', async () => {

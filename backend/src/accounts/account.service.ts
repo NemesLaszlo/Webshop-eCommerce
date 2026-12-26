@@ -99,7 +99,7 @@ export class AccountService {
   async changePassword(caller: SignedInUser, input: ChangePasswordDTO, ip: string): Promise<UserDocument> {
     const { passwordHash } = await this.checkPassword(caller, input.currentPassword)
     // Only if the password that was checked is still the right one. A reset could have replaced it a moment ago.
-    const user = await this.renewSignIn({ _id: caller.id, passwordHash }, input.newPassword, ip)
+    const user = await this.renewSignIn({ _id: caller.id, passwordHash }, await hashPassword(input.newPassword), ip)
     if (!user) throw Errors.wrongPassword()
     return user
   }
@@ -110,6 +110,8 @@ export class AccountService {
     await this.limiter.check('passwordReset', ip, input.email)
     const user = await this.database.users.findOne({ email: input.email, isBlocked: false })
     if (!user) return
+    // Silent, because an error would tell that the account exists. The link that was sent last stays valid.
+    if (!(await this.limiter.allows('passwordResetAccount', user._id.toHexString()))) return
     const token = createToken()
     await this.database.transaction(async (session) => {
       // Only the newest link works.
@@ -123,10 +125,14 @@ export class AccountService {
 
   async resetPassword(input: ResetPasswordDTO, ip: string): Promise<void> {
     await this.limiter.check('resetToken', ip)
+    const link = { _id: hashToken(input.token), expiresAt: { $gt: new Date() } }
+    if (!(await this.database.passwordResets.countDocuments(link, { limit: 1 }))) throw Errors.resetLinkInvalid()
+    // Before the link is used up: this is refused when too many are waiting, and then the link has to work again.
+    const passwordHash = await hashPassword(input.newPassword)
     // Deleted in one step, so that a link works once even if it is sent twice at the same time.
-    const reset = await this.database.passwordResets.findOneAndDelete({ _id: hashToken(input.token) })
-    if (!reset || reset.expiresAt < new Date()) throw Errors.resetLinkInvalid()
-    const user = await this.renewSignIn({ _id: reset.userId }, input.newPassword, ip)
+    const reset = await this.database.passwordResets.findOneAndDelete(link)
+    if (!reset) throw Errors.resetLinkInvalid()
+    const user = await this.renewSignIn({ _id: reset.userId }, passwordHash, ip)
     if (!user) throw Errors.resetLinkInvalid()
   }
 
@@ -147,8 +153,7 @@ export class AccountService {
   }
 
   /** Sets the password, ends all sessions and tells the owner. Returns the account, or null when `which` fits none any more. */
-  private async renewSignIn(which: Pick<UserDocument, '_id'> & Partial<UserDocument>, password: string, ip: string): Promise<UserDocument | null> {
-    const passwordHash = await hashPassword(password)
+  private async renewSignIn(which: Pick<UserDocument, '_id'> & Partial<UserDocument>, passwordHash: string, ip: string): Promise<UserDocument | null> {
     const renewed = await this.database.transaction(async (session) => {
       const user = await this.database.users.findOneAndUpdate(which, { $set: { passwordHash } }, { session, returnDocument: 'after' })
       if (!user) return null

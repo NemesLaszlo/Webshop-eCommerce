@@ -187,14 +187,14 @@ describe('refunds', () => {
     await order.send(1_000)
     await order.send(1_000)
     await order.send(400)
-    await other.stripe.sendEvent(other.url, 'charge.dispute.created', { id: 'dp_1', payment_intent: disputed.intentId, reason: 'fraudulent', status: 'needs_response' })
+    await other.stripe.sendEvent(other.url, 'charge.dispute.created', other.stripe.setDispute('dp_1', disputed.intentId, 'needs_response'))
     expect(await attention()).toEqual({ openDisputeCount: 1, owedRefundCount: 1, ids: [order.id, disputed.id].sort() })
 
     other.stripe.refundRefusal = null
     await order.send(600)
     expect((await attention()).owedRefundCount).toBe(1)
     await order.send(400)
-    await other.stripe.sendEvent(other.url, 'charge.dispute.closed', { id: 'dp_1', payment_intent: disputed.intentId, reason: 'fraudulent', status: 'won' })
+    await other.stripe.sendEvent(other.url, 'charge.dispute.closed', other.stripe.setDispute('dp_1', disputed.intentId, 'won'))
     expect(await attention()).toEqual({ openDisputeCount: 0, owedRefundCount: 0, ids: [] })
   })
 
@@ -238,6 +238,31 @@ describe('refunds', () => {
     await shop.pay(intentId)
     const stored = await shop.services.store.get(new ObjectId(order.id))
     expect(stored).toMatchObject({ status: 'cancelled', refunds: [{ amount: order.totals.total, status: 'succeeded' }] })
+  })
+
+  it('tells the customer of a late payment what came back, what is on its way and what is owed', async () => {
+    const [customer, admin] = [await shop.customer(), await shop.admin()]
+    const { order, intentId } = await shop.placeOrder(customer, [{ productId: (await shop.product()).id, quantity: 1 }])
+    const { total } = order.totals
+    const params = { id: order.id }
+    const moneyBack = async () => (await customer.call(api.orders.get, { params })).data.moneyBack
+    await customer.call(api.orders.cancel, { params })
+    expect(await moneyBack()).toEqual({ paid: 0, pending: 0, owed: 0 })
+
+    shop.stripe.refundStatus = 'pending'
+    await shop.pay(intentId)
+    expect(await moneyBack()).toEqual({ paid: 0, pending: total, owed: 0 })
+    const [entry] = refundsAtStripe(intentId)
+    if (!entry) throw new Error('The refund is missing')
+    entry.status = 'failed'
+    await shop.stripe.sendEvent(shop.url, 'refund.failed', entry)
+    expect(await moneyBack()).toEqual({ paid: 0, pending: 0, owed: total })
+
+    shop.stripe.refundStatus = 'succeeded'
+    await admin.call(api.admin.refundOrder, { params, body: refund(1_000) })
+    expect(await moneyBack()).toEqual({ paid: 1_000, pending: 0, owed: total - 1_000 })
+    await admin.call(api.admin.refundOrder, { params, body: refund(total - 1_000) })
+    expect(await moneyBack()).toEqual({ paid: total, pending: 0, owed: 0 })
   })
 
   it.each([['a part', 700], ['all', 3_490]])('returns only what is left of a late payment when %s went back already', async (_, amount) => {

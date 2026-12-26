@@ -17,12 +17,26 @@ import type { MailService } from '../mail/mail.service.ts'
 import type { MailTemplates } from '../mail/templates.ts'
 import type { RateLimiter } from '../shop/rateLimiter.ts'
 import { toAdminOrderSummaryDTO, toOrderSummaryDTO } from './order.mapper.ts'
-import { addEvent, HAS_OPEN_DISPUTE, HAS_OWED_REFUND, type OrderStore } from './order.store.ts'
+import { addEvent, HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_TO_BE_SHIPPED, isToBeShipped, type OrderStore } from './order.store.ts'
 import type { PaymentService } from './payment.service.ts'
 
 /** How long the goods are held for somebody who has not paid. */
 const RESERVATION = 30 * 60_000
 const FIRST_NUMBER = 100_000
+const MAX_UNPAID = 10
+const UNPAID_WINDOW = 24 * 60 * 60_000
+
+/**
+ * The orders of the last 24 hours that this customer let go. Not those that the shop or Stripe ended, and not those whose money came
+ * too late and went back.
+ */
+export const givenUpOrdersOf = (customerId: ObjectId): Filter<OrderDocument> => ({
+  'customer.id': customerId,
+  createdAt: { $gte: new Date(Date.now() - UNPAID_WINDOW) },
+  status: 'cancelled',
+  cancelReason: { $ne: 'shop' },
+  refunds: { $size: 0 },
+})
 
 /** Carts, orders and the way of the parcel. Money is in `PaymentService` and `RefundService`. */
 export class OrderService {
@@ -89,6 +103,7 @@ export class OrderService {
     const conditions: Filter<OrderDocument>[] = []
     if (input.status) conditions.push({ status: input.status })
     if (input.needsAttention) conditions.push({ $or: [HAS_OPEN_DISPUTE, HAS_OWED_REFUND] })
+    if (input.toShip) conditions.push(HAS_TO_BE_SHIPPED)
     if (input.search) {
       const text = containsText(input.search)
       conditions.push({ $or: [{ number: input.search }, { 'customer.name': text }, { 'customer.email': text }] })
@@ -110,9 +125,8 @@ export class OrderService {
   ship(orderId: ObjectId, input: ShipOrderDTO, by: string): Promise<OrderDocument> {
     return this.store.change(orderId, async (order, session) => {
       if (order.status !== 'paid') throw Errors.orderWrongStatus()
-      // The whole amount is on its way back, and only the answer of the bank is missing.
-      if (order.refundedAmount === order.totals.total) throw Errors.orderWrongStatus('This order is being refunded.')
       if (order.isRestocked) throw Errors.orderWrongStatus('The goods of this order are back in the stock.')
+      if (!isToBeShipped(order)) throw Errors.orderWrongStatus('The customer gets the money for this order back.')
       order.status = 'shipped'
       order.shipment = { ...input, shippedAt: new Date() }
       addEvent(order, 'shipped', by, [input.carrier, input.trackingNumber].filter(Boolean).join(' '))
@@ -134,6 +148,11 @@ export class OrderService {
    * one, and one person could reserve the whole stock.
    */
   private async place(customer: SignedInUser, input: CreateOrderDTO, checkoutHash: string): Promise<OrderDocument> {
+    // Otherwise a free account could hold the goods for ever, with a new order before each one ends. This comes before the older
+    // checkout is closed, so that somebody who is refused can still pay for it.
+    const givenUp = await this.database.orders.countDocuments(givenUpOrdersOf(customer.id), { limit: MAX_UNPAID })
+    if (givenUp === MAX_UNPAID) throw Errors.tooManyUnpaid()
+
     const stillOpen = await this.closeOlderCheckouts(customer, input.checkoutId)
     // A number is lost when the order fails. That is better than making all orders wait for each other.
     const number = await this.nextNumber()

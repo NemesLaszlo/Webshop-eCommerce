@@ -115,6 +115,11 @@ export class StripeGateway {
     return this.find(() => this.stripe.refunds.retrieve(id))
   }
 
+  /** Null under the same conditions as with `getIntent`. */
+  getDispute(id: string): Promise<Stripe.Dispute | null> {
+    return this.find(() => this.stripe.disputes.retrieve(id))
+  }
+
   /** Reads an event of the webhook. Null when the signature is wrong or too old, so when it is not from Stripe. */
   readEvent(body: Buffer, signature: string): Stripe.Event | null {
     try {

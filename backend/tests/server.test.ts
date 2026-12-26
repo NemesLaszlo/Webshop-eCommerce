@@ -216,6 +216,8 @@ describe('settings', () => {
     ['a path in the address', { PUBLIC_URL: 'https://example.com/shop' }, /domain of its own/],
     ['a password in the address', { PUBLIC_URL: 'https://admin:secret@example.com' }, /user name/],
     ['a live key next to a test key', { STRIPE_SECRET_KEY: 'sk_live_1' }, /live key/],
+    ['a made-up secret of the webhook next to live keys', { STRIPE_SECRET_KEY: 'sk_live_1', STRIPE_PUBLISHABLE_KEY: 'pk_live_1', STRIPE_WEBHOOK_SECRET: 'whsec_none' }, /real one/],
+    ['the same with a restricted key', { STRIPE_SECRET_KEY: 'rk_live_1', STRIPE_PUBLISHABLE_KEY: 'pk_live_1', STRIPE_WEBHOOK_SECRET: 'whsec_none' }, /real one/],
     ['the stand-in for Stripe in production', { NODE_ENV: 'production', PUBLIC_URL: 'https://shop.example', STRIPE_API_URL: 'http://x' }, /only for tests/],
     ['an amount with too many decimals', { SHOP_CURRENCY: 'jpy', SHOP_SHIPPING_FEE: '9.90' }, /decimals/],
     ['a fee that no payment can have', { SHOP_SHIPPING_FEE: '1000000.00' }, /at most 999999\.99/],
@@ -225,6 +227,19 @@ describe('settings', () => {
     ['the wrong code of the United Kingdom', { SHOP_COUNTRIES: 'HU,UK' }, /GB/],
   ])('refuse %s', (_, env, message) => {
     expect(() => readConfig({ ...stripe, ...env })).toThrow(message)
+  })
+
+  it('take a made-up secret of the webhook with test keys, and a real one with live keys', () => {
+    expect(readConfig({ ...stripe, STRIPE_WEBHOOK_SECRET: 'whsec_none' }).stripe.webhookSecret).toBe('whsec_none')
+    const live = { STRIPE_SECRET_KEY: 'sk_live_1', STRIPE_PUBLISHABLE_KEY: 'pk_live_1', STRIPE_WEBHOOK_SECRET: `whsec_${'a'.repeat(32)}` }
+    expect(readConfig(live).stripe.secretKey).toBe('sk_live_1')
+  })
+
+  it('know when strangers can open the shop', () => {
+    const isOnline = (NODE_ENV: string, PUBLIC_URL: string) => readConfig({ ...stripe, NODE_ENV, PUBLIC_URL }).isOnline
+    expect(isOnline('production', 'https://shop.example')).toBe(true)
+    expect(isOnline('production', 'http://localhost:8080')).toBe(false)
+    expect(isOnline('development', 'https://shop.example')).toBe(false)
   })
 
   it('never repeat a secret in the message', () => {

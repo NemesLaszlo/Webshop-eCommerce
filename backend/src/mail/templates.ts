@@ -50,8 +50,8 @@ export class MailTemplates {
   }
 
   orderExpired(order: OrderDocument): MailContent {
-    return this.build(`Your order ${order.number} was cancelled`, null, [
-      'We did not receive a payment in time, so we cancelled the order. You were not charged. You can order again whenever you like.',
+    return this.build(`Your order ${order.number} was canceled`, null, [
+      'We did not receive a payment in time, so we canceled the order. You were not charged. You can order again whenever you like.',
       this.orderLink(order),
     ])
   }

@@ -33,6 +33,7 @@ describe.skipIf(!mockUrl)('stripe-mock', () => {
     expect(read).not.toHaveBeenCalled()
     expect((await gateway.createRefund('pi_1', crypto.randomUUID(), 100)).object).toBe('refund')
     expect((await gateway.getRefund('re_1'))?.object).toBe('refund')
+    expect((await gateway.getDispute('dp_1'))?.object).toBe('dispute')
     expect(await gateway.findRefund('pi_1', crypto.randomUUID())).toBeNull()
   })
 })
@@ -87,5 +88,10 @@ describe.skipIf(!testKey)('a Stripe test account', { timeout: 60_000 }, () => {
     expect(await gateway.getIntent('pi_that_does_not_exist')).toBeNull()
     expect(await gateway.getRefund('re_that_does_not_exist')).toBeNull()
     await expect(gateway.createIntent({ ...order(), totals: { items: 1, shipping: 0, tax: 0, total: 1 } })).rejects.toMatchObject({ code: 'payment.amount_too_small' })
+  })
+
+  // The key of a sandbox that nobody has claimed must not read disputes.
+  it.skipIf(testKey?.startsWith('rkcs_'))('knows a dispute that does not exist', async () => {
+    expect(await gateway.getDispute('dp_that_does_not_exist')).toBeNull()
   })
 })

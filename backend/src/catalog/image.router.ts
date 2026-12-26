@@ -10,7 +10,10 @@ const isSize = (text: string): text is ImageSize => Object.hasOwn(IMAGE_SIZES, t
 const nameTooLarge: ErrorRequestHandler = (error: unknown, _req, _res, next) =>
   next(error instanceof Error && 'type' in error && error.type === 'entity.too.large' ? Errors.imageTooLarge() : error)
 
-/** Pictures are not JSON, so they are not part of the endpoints in `@webshop/shared`. */
+/**
+ * Pictures are not JSON, so they are not part of the endpoints in `@webshop/shared`. This router stands before the sessions: every
+ * cache may keep a picture, so its answer must never carry the cookie of somebody.
+ */
 export function createImageRouter({ images }: Services): Router {
   const router = Router()
 
@@ -21,6 +24,13 @@ export function createImageRouter({ images }: Services): Router {
     res.type('image/webp').setHeader('Cache-Control', 'public, max-age=31536000, immutable')
     res.send(image)
   })
+
+  return router
+}
+
+/** Stands behind the sessions, because only admins add pictures. */
+export function createImageUploadRouter({ images }: Services): Router {
+  const router = Router()
 
   router.post(
     '/api/admin/images',

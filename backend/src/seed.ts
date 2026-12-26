@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { calculateTotals, toSlug } from '@webshop/shared'
 import { ObjectId } from 'mongodb'
 import { DEMO_PRODUCTS } from '../seed/products.ts'
+import { DEMO_PASSWORD, DEMO_PEOPLE } from './accounts/demoAccounts.ts'
 import type { SignedInUser } from './accounts/session.service.ts'
 import type { Config } from './config.ts'
 import type { Database } from './database/database.ts'
@@ -11,19 +12,13 @@ import type { OrderDocument, UserDocument } from './database/documents.ts'
 import { hashPassword } from './accounts/password.ts'
 import type { Services } from './services.ts'
 
-export const DEMO_PASSWORD = 'webshop-demo'
-const PEOPLE = [
-  { name: 'Demo Admin', email: 'admin@example.com', role: 'admin' },
-  { name: 'Anna Kiss', email: 'anna@example.com', role: 'customer' },
-] as const
-
 /** Fills an empty shop with products, two accounts and a few old orders. It refuses a shop that has something in it. */
 export async function seed(database: Database, services: Services, config: Config): Promise<void> {
   if ((await database.products.countDocuments({}, { limit: 1 })) || (await database.users.countDocuments({}, { limit: 1 }))) {
     throw new Error('The shop is not empty. Demo data is only for a new database.')
   }
   const passwordHash = await hashPassword(DEMO_PASSWORD)
-  const users = PEOPLE.map((person): UserDocument => ({ ...person, _id: new ObjectId(), passwordHash, isBlocked: false, lockCount: 0, createdAt: new Date() }))
+  const users = DEMO_PEOPLE.map((person): UserDocument => ({ ...person, _id: new ObjectId(), passwordHash, isBlocked: false, lockCount: 0, createdAt: new Date() }))
   await database.users.insertMany(users)
   const anna = users[1]
   if (!anna) throw new Error('There is no demo customer')

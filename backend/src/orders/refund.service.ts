@@ -1,4 +1,4 @@
-import type { RefundOrderDTO, RefundStatus } from '@webshop/shared'
+import { isRefundable, type RefundOrderDTO, type RefundStatus } from '@webshop/shared'
 import type { ObjectId } from 'mongodb'
 import type Stripe from 'stripe'
 import type { Database } from '../database/database.ts'
@@ -9,10 +9,6 @@ import type { MailService } from '../mail/mail.service.ts'
 import type { MailTemplates } from '../mail/templates.ts'
 import { addEvent, type OrderStore } from './order.store.ts'
 import { StripeRefusal, type StripeGateway } from './stripe.gateway.ts'
-
-/** A cancelled order has a refund when its money came too late. If that refund failed, an admin can try it again. */
-const isRefundable = ({ status, refunds }: OrderDocument): boolean =>
-  ['paid', 'shipped', 'delivered'].includes(status) || (status === 'cancelled' && refunds.length > 0)
 
 /**
  * Pays money back. A refund is written down first and sent to Stripe afterwards, with its own id as the idempotency key. Whatever
@@ -58,7 +54,7 @@ export class RefundService {
     const order = await this.store.change(orderId, (order) => {
       const rest = order.totals.total - order.refundedAmount
       if (rest === 0 || order.refunds.some((refund) => refund.id === refundId)) return false
-      this.addRefund(order, refundId, rest, 'The payment arrived after the order was cancelled.', null)
+      this.addRefund(order, refundId, rest, 'The payment arrived after the order was canceled.', null)
     })
     return this.send(order, refundId)
   }

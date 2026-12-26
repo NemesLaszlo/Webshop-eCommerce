@@ -19,7 +19,13 @@ export class ReviewService {
 
   async query(productId: ObjectId, input: { page: number; pageSize: number }): Promise<PageDTO<ReviewDTO>> {
     await this.checkForSale(productId)
-    return findPage(this.database.reviews, { productId }, { updatedAt: -1, _id: -1 }, input, toReviewDTO)
+    return this.findOf(productId, input)
+  }
+
+  /** For admins, who also have to see the reviews of a product that is not for sale. */
+  async queryAny(productId: ObjectId, input: { page: number; pageSize: number }): Promise<PageDTO<ReviewDTO>> {
+    if ((await this.database.products.countDocuments({ _id: productId }, { limit: 1 })) === 0) throw Errors.productNotFound()
+    return this.findOf(productId, input)
   }
 
   async getOwn(productId: ObjectId, caller: SignedInUser): Promise<OwnReviewDTO> {
@@ -49,6 +55,10 @@ export class ReviewService {
       if (!review) throw Errors.reviewNotFound()
       await this.changeRating(review.productId, -1, -review.rating, session)
     })
+  }
+
+  private findOf(productId: ObjectId, input: { page: number; pageSize: number }): Promise<PageDTO<ReviewDTO>> {
+    return findPage(this.database.reviews, { productId }, { updatedAt: -1, _id: -1 }, input, toReviewDTO)
   }
 
   /** The reviews of a product are hidden together with it. */

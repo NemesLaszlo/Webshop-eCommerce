@@ -7,6 +7,15 @@ import { Errors } from '../errors.ts'
 /** What an admin has to look after. The overview counts these orders, and the list of orders can show only them. */
 export const HAS_OPEN_DISPUTE: Filter<OrderDocument> = { 'disputes.isOpen': true }
 export const HAS_OWED_REFUND: Filter<OrderDocument> = { owedAmount: { $gt: 0 } }
+/**
+ * The status can still be paid when the goods are back in the stock, or when the whole amount went back, is on its way or is owed.
+ * Such an order must not be shipped. `isToBeShipped` is the same rule for an order that is loaded: change both together.
+ */
+export const HAS_TO_BE_SHIPPED: Filter<OrderDocument> = {
+  status: 'paid', isRestocked: false, $expr: { $lt: [{ $add: ['$refundedAmount', '$owedAmount'] }, '$totals.total'] },
+}
+export const isToBeShipped = ({ status, isRestocked, refundedAmount, owedAmount, totals }: OrderDocument): boolean =>
+  status === 'paid' && !isRestocked && refundedAmount + owedAmount < totals.total
 
 /** Loads orders and changes them. Every change of an order after it was made goes through `change`. */
 export class OrderStore {

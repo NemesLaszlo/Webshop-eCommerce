@@ -1,0 +1,53 @@
+# The shop with its database, for one server. Put a proxy with HTTPS in front of it: docs/deployment.md
+#   docker compose up -d --build                  the shop
+#   docker compose --profile mailbox up -d        and a mailbox that catches every email, to try it out
+#   docker compose exec shop node backend/dist/cli.js seed
+name: webshop
+
+services:
+  shop:
+    build: .
+    image: webshop
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+      PORT: "8080"
+      MONGODB_URI: ${MONGODB_URI:-mongodb://mongo:27017/webshop?replicaSet=rs0}
+      SMTP_URL: ${SMTP_URL:-smtp://mailbox:1025}
+    # Only for this computer: the proxy reaches it, the internet does not.
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      mongo: { condition: service_healthy }
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: &logging
+      driver: json-file
+      options: { max-size: 10m, max-file: "5" }
+
+  mongo:
+    image: mongo:8
+    restart: unless-stopped
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    # No port is open to the outside, so only the shop reaches it.
+    volumes: ["mongo:/data/db"]
+    healthcheck:
+      # Transactions need a replica set. The first check makes one with a single member.
+      test: >
+        mongosh --quiet --eval "
+        try { rs.status() } catch (error) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] }) }
+        quit(db.hello().isWritablePrimary ? 0 : 1)"
+      interval: 10s
+      start_period: 60s
+      start_interval: 1s
+    logging: *logging
+
+  mailbox:
+    image: axllent/mailpit:v1.35.1
+    profiles: [mailbox]
+    ports: ["127.0.0.1:8026:8025"]
+
+volumes:
+  mongo:

@@ -18,6 +18,13 @@ npm run build
 The tests start a MongoDB in Docker each time. `bash scripts/test-database.sh` keeps one running, which is faster; it prints the
 line to set. No Stripe account is needed.
 
+The end-to-end tests run the built shop in Chromium, Firefox and WebKit:
+
+```bash
+npx playwright install   # once, and after an update of Playwright. On Linux, add --with-deps
+npm run test:e2e
+```
+
 ## Pull requests
 
 - Add a test that fails without your change.

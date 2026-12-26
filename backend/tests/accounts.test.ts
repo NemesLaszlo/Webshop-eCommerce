@@ -2,6 +2,7 @@ import { api } from '@webshop/shared'
 import type { Request, Response } from 'express'
 import { ObjectId } from 'mongodb'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { hashPassword } from '../src/accounts/password.ts'
 import { ADDRESS, PASSWORD, TestShop } from './support/shop.ts'
 
 let shop: TestShop
@@ -250,6 +251,28 @@ describe('a forgotten password', () => {
     const second = await resetToken(email)
     await shop.database.passwordResets.updateMany({}, { $set: { expiresAt: new Date(0) } })
     expect((await shop.visitor().call(api.account.resetPassword, { body: { token: second, newPassword } })).error?.code).toBe('account.reset_link_invalid')
+  })
+
+  it('sends at most three links an hour to one account, and the last one stays valid', async () => {
+    await using other = await TestShop.open({ TRUST_PROXY: '1' })
+    const { email } = await other.customer()
+    const ask = (network: number) =>
+      other.visitor().call(api.account.requestPasswordReset, { body: { email } }, { 'x-forwarded-for': `2001:db8:0:${network}::1` })
+    for (let network = 1; network <= 5; network++) expect(await ask(network)).toMatchObject({ status: 204, error: null })
+    const mails = await other.database.mails.find({ to: email }).sort({ _id: 1 }).toArray()
+    expect(mails).toHaveLength(3)
+    const token = /reset-password#(\S+)/.exec(mails.at(-1)?.text ?? '')?.[1] ?? ''
+    expect((await other.visitor().call(api.account.resetPassword, { body: { token, newPassword: 'a completely new one' } })).status).toBe(204)
+  })
+
+  it('keeps its link when the server has too much to do', async () => {
+    const { email } = await shop.customer()
+    await shop.visitor().call(api.account.requestPasswordReset, { body: { email } })
+    const body = { token: await resetToken(email), newPassword: 'a completely new one' }
+    const others = Promise.allSettled(Array.from({ length: 22 }, () => hashPassword('fills the queue')))
+    expect((await shop.visitor().call(api.account.resetPassword, { body })).error?.code).toBe('generic.too_many_requests')
+    await others
+    expect((await shop.visitor().call(api.account.resetPassword, { body })).status).toBe(204)
   })
 
   it('does not tell whether an address has an account', async () => {

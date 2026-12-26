@@ -16,6 +16,10 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number]
 export const CANCEL_REASONS = ['customer', 'expired', 'newCheckout', 'shop'] as const
 export type CancelReason = (typeof CANCEL_REASONS)[number]
 
+/** Whether anything may be paid back. A cancelled order has a refund when its money came too late, and when that one failed, an admin can try it again. */
+export const isRefundable = ({ status, refunds }: { status: OrderStatus; refunds: readonly unknown[] }): boolean =>
+  ['paid', 'shipped', 'delivered'].includes(status) || (status === 'cancelled' && refunds.length > 0)
+
 export const REFUND_STATUSES = ['pending', 'succeeded', 'failed'] as const
 export type RefundStatus = (typeof REFUND_STATUSES)[number]
 
@@ -115,12 +119,23 @@ export const orderDTO = orderSummaryDTO.omit({ total: true }).extend({
   /** Why the last try to pay did not work. */
   paymentError: z.string().nullable(),
   paidAt: dateSchema.nullable(),
+  /** A paid order waits for its parcel. False for a paid order means that its goods or all of its money went back, so none will be sent. */
+  isToBeShipped: z.boolean(),
   shipment: shipmentDTO.nullable(),
   deliveredAt: dateSchema.nullable(),
   /** Both null unless the order was cancelled. */
   cancelledAt: dateSchema.nullable(),
   cancelReason: z.enum(CANCEL_REASONS).nullable(),
+  /** The refunds that arrived or are on their way, so it can go down again. What the customer has got is in `moneyBack`. */
   refundedAmount: amountSchema,
+  moneyBack: z.object({
+    /** What was paid back. */
+    paid: amountSchema,
+    /** What is on its way. It can still fail. */
+    pending: amountSchema,
+    /** What a failed refund should have paid back, and nothing has since then. */
+    owed: sum,
+  }),
 }).meta({ id: 'OrderDTO' })
 export type OrderDTO = z.infer<typeof orderDTO>
 
@@ -172,6 +187,8 @@ export const queryAdminOrdersDTO = z.object({
   search: searchQuery,
   /** The orders that the overview counts in `openDisputeCount` and `owedRefundCount`. */
   needsAttention: flagQuery.optional(),
+  /** The orders that the overview counts in `toShipCount`. */
+  toShip: flagQuery.optional(),
 })
 export type QueryAdminOrdersDTO = z.infer<typeof queryAdminOrdersDTO>
 
@@ -192,6 +209,7 @@ export const overviewDTO = z.object({
   /** Paid orders of the last 30 days, minus what was refunded of them. */
   revenue: z.int(),
   orderCount: z.int(),
+  /** The orders with `isToBeShipped`. */
   toShipCount: z.int(),
   /** Orders with a dispute that is still open. One order can be in this number and in the next. */
   openDisputeCount: z.int(),

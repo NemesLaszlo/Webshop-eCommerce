@@ -4,6 +4,8 @@ export default defineConfig({
   test: {
     projects: [
       { test: { name: 'shared', include: ['shared/tests/**/*.test.ts'] } },
+      // Only what works without a browser. The pages are tested in real ones: tests/e2e
+      { test: { name: 'frontend', include: ['frontend/tests/**/*.test.ts'] } },
       {
         test: {
           name: 'backend',

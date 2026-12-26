@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { amountSchema, dateSchema, flagQuery, idSchema, longText, pageQuery, searchQuery, text } from './common.ts'
+import { amountSchema, atMost, dateSchema, flagQuery, idSchema, longText, pageQuery, searchQuery, text } from './common.ts'
 
 export const PRODUCT_ORDERS = ['newest', 'priceAscending', 'priceDescending', 'rating', 'name'] as const
 export type ProductOrder = (typeof PRODUCT_ORDERS)[number]
@@ -7,6 +7,7 @@ export type ProductOrder = (typeof PRODUCT_ORDERS)[number]
 /** The widths in pixels in which every picture is stored. */
 export const IMAGE_SIZES = { small: 480, large: 1200 } as const
 export type ImageSize = keyof typeof IMAGE_SIZES
+export const MAX_CATEGORY_LENGTH = 60
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024
 export const MAX_IMAGES_PER_PRODUCT = 8
 
@@ -38,7 +39,7 @@ export type ProductDTO = z.infer<typeof productDTO>
 export const queryProductsDTO = z.object({
   ...pageQuery,
   search: searchQuery,
-  category: z.string().trim().max(60).optional(),
+  category: z.string().trim().max(MAX_CATEGORY_LENGTH).optional(),
   minPrice: z.coerce.number().pipe(amountSchema).optional(),
   maxPrice: z.coerce.number().pipe(amountSchema).optional(),
   inStock: flagQuery.optional(),
@@ -49,7 +50,7 @@ export type QueryProductsDTO = z.infer<typeof queryProductsDTO>
 export const categoryDTO = z.object({ name: z.string(), productCount: z.int() }).meta({ id: 'CategoryDTO' })
 export type CategoryDTO = z.infer<typeof categoryDTO>
 
-export const slugSchema = z.string().max(120).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'Only small letters, digits and single hyphens.')
+export const slugSchema = z.string().max(120, atMost(120)).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'Only small letters, digits and single hyphens.')
 
 /** "Canon EOS 80D" becomes "canon-eos-80d". */
 export const toSlug = (name: string) =>
@@ -59,7 +60,7 @@ export const saveProductDTO = z.object({
   name: text(120),
   slug: slugSchema,
   brand: text(60),
-  category: text(60),
+  category: text(MAX_CATEGORY_LENGTH),
   description: longText(5_000),
   price: amountSchema.min(1, 'The price must be more than zero.'),
   imageIds: z.array(idSchema).max(MAX_IMAGES_PER_PRODUCT).refine((ids) => new Set(ids).size === ids.length, 'Every picture may appear only once.'),
@@ -68,7 +69,10 @@ export const saveProductDTO = z.object({
 }).meta({ id: 'SaveProductDTO' })
 export type SaveProductDTO = z.infer<typeof saveProductDTO>
 
-export const createProductDTO = saveProductDTO.extend({ stock: z.int().min(0).max(1_000_000) }).meta({ id: 'CreateProductDTO' })
+const MAX_PIECES = 1_000_000
+const TOO_MANY_PIECES = 'At most 1,000,000.'
+
+export const createProductDTO = saveProductDTO.extend({ stock: z.int().min(0).max(MAX_PIECES, TOO_MANY_PIECES) }).meta({ id: 'CreateProductDTO' })
 export type CreateProductDTO = z.infer<typeof createProductDTO>
 
 export const updateProductDTO = saveProductDTO.extend({
@@ -81,7 +85,7 @@ export type UpdateProductDTO = z.infer<typeof updateProductDTO>
 export const adjustStockDTO = z.object({
   /** Made by the client, so that sending the same change twice counts it once. */
   adjustmentId: z.uuid(),
-  change: z.int().min(-1_000_000).max(1_000_000).refine((change) => change !== 0, 'The change must not be zero.'),
+  change: z.int().min(-MAX_PIECES, TOO_MANY_PIECES).max(MAX_PIECES, TOO_MANY_PIECES).refine((change) => change !== 0, 'The change must not be zero.'),
 }).meta({ id: 'AdjustStockDTO' })
 export type AdjustStockDTO = z.infer<typeof adjustStockDTO>
 

@@ -1,0 +1,12 @@
+# Everything stays out, apart from what the Dockerfile copies.
+*
+!package.json
+!package-lock.json
+!tsconfig.base.json
+!backend
+!frontend
+!shared
+**/node_modules
+**/dist
+**/tests
+**/.env*

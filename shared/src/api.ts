@@ -101,7 +101,7 @@ export const api = {
       body: createOrderDTO, response: orderDTO,
       errors: [
         'product.not_available', 'product.insufficient_stock', 'order.total_changed', 'order.checkout_reused', 'order.country_not_served',
-        'generic.too_many_requests',
+        'order.too_many_unpaid', 'generic.too_many_requests',
       ],
     }),
     list: defineEndpoint({
@@ -156,6 +156,10 @@ export const api = {
       method: 'post', path: '/api/admin/products/:id/stock', access: 'admin', summary: 'Adds to the stock or takes from it',
       params: idParams, body: adjustStockDTO, response: adminProductDTO, errors: ['product.not_found', 'product.insufficient_stock'],
     }),
+    reviews: defineEndpoint({
+      method: 'get', path: '/api/admin/products/:id/reviews', access: 'admin', summary: 'The reviews of a product, also of an inactive one, the newest first',
+      params: idParams, query: z.object(pageQuery), response: pageOf(reviewDTO), errors: ['product.not_found'],
+    }),
     deleteReview: defineEndpoint({
       method: 'delete', path: '/api/admin/reviews/:id', access: 'admin', summary: 'Removes a review',
       params: idParams, errors: ['review.not_found'],
@@ -177,7 +181,7 @@ export const api = {
       params: idParams, response: adminOrderDTO, errors: ['order.not_found', 'order.wrong_status'],
     }),
     refundOrder: defineEndpoint({
-      method: 'post', path: '/api/admin/orders/:id/refunds', access: 'admin', summary: 'Pays back a part of an order or all of it. Also of a cancelled order that has a refund, when that one failed',
+      method: 'post', path: '/api/admin/orders/:id/refunds', access: 'admin', summary: 'Pays back a part of an order or all of it. Also of a canceled order that has a refund, when that one failed',
       params: idParams, body: refundOrderDTO, response: adminOrderDTO, errors: ['order.not_found', 'order.wrong_status', 'refund.too_high'],
     }),
     users: defineEndpoint({

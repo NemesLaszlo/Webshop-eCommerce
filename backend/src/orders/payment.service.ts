@@ -14,14 +14,16 @@ import { cancelReasonOf, type StripeGateway } from './stripe.gateway.ts'
 
 /** A direct debit can take days. The goods stay reserved, and the job looks again after this time. */
 const PROCESSING_RECHECK = 60 * 60_000
+/** A status that is not here, also one that Stripe adds later, is open: a mark too many is better than one that is missing. */
+const CLOSED_DISPUTES = ['won', 'lost', 'warning_closed', 'prevented']
 const PAYMENT_MISSING = { note: 'Stripe does not know the payment.' }
 
 /** For the history of the order, which only admins see. */
 const CANCEL_NOTES: Record<CancelReason, string> = {
-  customer: 'Cancelled by the customer.',
+  customer: 'Canceled by the customer.',
   expired: 'It was not paid in time.',
   newCheckout: 'The customer started a new checkout.',
-  shop: 'The payment was cancelled at Stripe.',
+  shop: 'The payment was canceled at Stripe.',
 }
 interface CancelDetails {
   by?: string
@@ -123,7 +125,7 @@ export class PaymentService {
         break
       case 'charge.dispute.created':
       case 'charge.dispute.closed':
-        await this.applyDispute(event.data.object, event.type === 'charge.dispute.created')
+        await this.applyDispute(event.data.object.id)
         break
       default:
     }
@@ -269,13 +271,17 @@ export class PaymentService {
     }
   }
 
-  private async applyDispute(dispute: Stripe.Dispute, isOpen: boolean): Promise<void> {
+  private async applyDispute(disputeId: string): Promise<void> {
+    const dispute = await this.gateway.getDispute(disputeId)
+    // As with a payment: the secret of the webhook and the key are from different accounts.
+    if (!dispute) throw Errors.paymentUnavailable(`Stripe reported the dispute ${disputeId}, but does not know it`)
+    const isOpen = !CLOSED_DISPUTES.includes(dispute.status)
     const intentId = typeof dispute.payment_intent === 'string' ? dispute.payment_intent : dispute.payment_intent?.id
     const order = intentId ? await this.database.orders.findOne({ paymentIntentId: intentId }) : null
     if (!order) return
     await this.store.change(order._id, (current) => {
       const known = current.disputes.find(({ id }) => id === dispute.id)
-      // The same event can come twice, and the end of a dispute before its start.
+      // The same event can come twice, and an answer of Stripe from before the end can be written after it.
       if (known && (isOpen || !known.isOpen)) return false
       if (known) known.isOpen = false
       else current.disputes.push({ id: dispute.id, isOpen })
