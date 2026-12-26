@@ -67,8 +67,9 @@ export class DisputeService {
   }
 }
 
+/** `due_by` is in seconds, and 0 or null when the bank takes no answer. */
 const toEntry = ({ id, status, amount, currency, evidence_details: { due_by: dueBy }, is_charge_refundable: isRefundable }: Stripe.Dispute): Required<OrderDispute> => ({
-  id, isOpen: isOpenState(stateOfStatus(status)), status, amount, currency, dueBy: dueBy === null ? null : new Date(dueBy * 1_000), isRefundable,
+  id, isOpen: isOpenState(stateOfStatus(status)), status, amount, currency, dueBy: dueBy ? new Date(dueBy * 1_000) : null, isRefundable,
 })
 
 /** What the history of the order says about a change, or null when only a detail is new, such as the date. */

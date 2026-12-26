@@ -1,6 +1,7 @@
 # The shop with its database, for one server. Put a proxy with HTTPS in front of it: docs/deployment.md
 #   docker compose up -d --build                  the shop
 #   docker compose --profile mailbox up -d        and a mailbox that catches every email, to try it out
+#   docker compose --profile redis up -d          and Redis for the cache, together with CACHE=redis in .env
 #   docker compose exec shop node backend/dist/cli.js seed
 name: webshop
 
@@ -15,6 +16,8 @@ services:
       PORT: "8080"
       MONGODB_URI: ${MONGODB_URI:-mongodb://mongo:27017/webshop?replicaSet=rs0}
       SMTP_HOST: ${SMTP_HOST:-mailbox}
+      # Only used with CACHE=redis
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       # Inside the container. To keep the files somewhere else, change the volume.
       STORAGE_FOLDER: /data/files
     volumes: ["files:/data/files"]
@@ -53,6 +56,24 @@ services:
     image: axllent/mailpit:v1.35.1
     profiles: [mailbox]
     ports: ["127.0.0.1:8026:8025"]
+
+  # Only a cache: the shop also works without it, so nothing waits for it, and nothing in it is kept.
+  redis:
+    image: redis:8-alpine
+    profiles: [redis]
+    restart: unless-stopped
+    # When it is full, it forgets what was not used for the longest time. No port is open to the outside, so only the shop reaches it.
+    # Without REDIS_PASSWORD, it has no password.
+    command: ["redis-server", "--save", "", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru", "--requirepass", "${REDIS_PASSWORD:-}"]
+    read_only: true
+    tmpfs: [/data]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      start_period: 10s
+      start_interval: 1s
+    logging: *logging
 
 volumes:
   mongo:

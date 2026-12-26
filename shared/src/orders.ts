@@ -187,7 +187,7 @@ export const refundDTO = z.object({
   createdAt: dateSchema,
   /** An admin paid it another way and only recorded it here. Stripe knows nothing about it. */
   isOutsideStripe: z.boolean(),
-  /** It failed here, but Stripe says that it succeeded. Somebody has to look at the payment before anything else is paid back. */
+  /** It failed here, but Stripe says that it succeeded or is still on its way. Somebody has to look at the payment before anything else is paid back. */
   isSucceededAtStripe: z.boolean(),
 }).meta({ id: 'RefundDTO' })
 export type RefundDTO = z.infer<typeof refundDTO>

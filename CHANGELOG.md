@@ -33,6 +33,13 @@ The shop is new. It shares its name and its idea with the version of 2021, but n
   [Updating](docs/deployment.md#updating).
 - Settings for how long sessions, links and reservations last, for the limits against guessing, for the size and number of pictures, and for when a product is
   running out. Without them, all stays as it was. When settings are wrong, the start names all of them at once. See [Settings](docs/deployment.md#settings).
+- A cache for the catalog, in the memory of the server or, with `CACHE=redis`, in Redis for several servers. What an admin changes shows at once. Stock that an
+  order takes can be 30 seconds old in the catalog, and 60 on a page that stays open. `CACHE_CATALOG_LIFETIME` changes the first 30. The checkout
+  always uses the real price and stock. `CACHE=none` turns the cache off, `CACHE_MAX_SIZE` limits its memory, and `REDIS_PASSWORD` and `REDIS_PREFIX` are for a Redis
+  of your own. See [Cache](docs/deployment.md#cache).
+- When a new connection to the database gets no answer, a request waits 5 seconds for it and no longer 30, then the shop tries again. The log
+  gets the warning "A new connection to the database failed".
+- `/health/ready` answers after 3 seconds at the latest that the shop is not ready, also when the database is silent.
 - Pages for contact, terms, returns and privacy, which admins write in the shop with a preview. An order keeps the versions of the terms and of the returns policy it was placed
   under, and the email about the payment holds their text. Orders from before say nothing about terms. Before you open the shop, write all four: the shop has no texts of its own, and those
   of the demo are hidden while it is online. See [Pages](docs/guide.md#pages).
