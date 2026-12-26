@@ -32,6 +32,7 @@ cancel: defineEndpoint({
 | Shipping cost and tax | `shared/src/money.ts` |
 | A collection or an index | a new migration in `backend/src/database/migrations.ts` |
 | An email | `backend/src/mail/templates.ts` |
+| The pages that admins write, such as the terms | `shared/src/pages.ts`, `backend/src/shop/policy.service.ts`, `frontend/src/lib/policyText.ts` |
 | Where files are kept | `backend/src/storage/` |
 | A setting | the file of its topic in `backend/src/settings/`, `.env.example` and [Settings](deployment.md#settings) |
 | A page | `frontend/src/routes.tsx` |
@@ -131,6 +132,30 @@ when the change is asked for, while a new password can still stop it, and anothe
   account does not get, and a link that was sent before for another address ends in both cases.
 - An account from before the shop sent these links counts as confirmed.
 
+### Pages that admins write
+
+Contact, Terms, Returns and Privacy are texts of the shop, not of the code. `PolicyService` keeps them in `policyVersions`. Publishing adds a version, and
+the one with the highest number is current. An empty text is a version too, and takes the page away from customers.
+
+| Endpoint | For | What |
+|---|---|---|
+| `GET /api/pages` | everybody | the pages that have a text, for the footer and the checkout |
+| `GET /api/pages/:slug` | everybody | a text. Terms and Returns also with `version`, for the one that an order names |
+| `GET /api/admin/pages` | admins | all four, with who published them and when |
+| `GET /api/admin/pages/:slug` | admins | the newest text |
+| `PUT /api/admin/pages/:slug` | admins | publishes a text |
+
+- **Two admins.** The request says which version the admin started from. When it is not the current one, nothing is written. The index on page and version is unique,
+  so two requests at the same moment cannot both make the next one. The same text again makes no new version.
+- **An order names the versions of Terms and Returns** that its customer had on the page. The browser sends them, and the server accepts only the current
+  ones, as it does with the total. A page of the shop from before this existed sends none, and then `policies` is null.
+- **Old versions.** Those of Terms and Returns stay for good, because orders name them. Those of Contact and Privacy are deleted.
+- **The email about a paid order holds the texts of its versions**, because a page can change and an email stays. They are read before the
+  transaction that marks the order as paid. When the database gives no answer within three seconds, the email has links instead, and the order becomes paid all the same.
+- **The texts of the demo** count as empty while the shop is online.
+- **No HTML.** The server stores and sends what was typed. `parsePolicyText` makes typed parts of it, and `PolicyText` makes elements of those. A lint rule forbids
+  `dangerouslySetInnerHTML`.
+
 ### Pictures
 
 Pictures are files in the storage that `STORAGE` names. `FileStore` has one class for each of them, and all pass the same tests. The
@@ -153,7 +178,7 @@ database only knows that a picture exists and when it was last used.
 | Stolen database | passwords are hashed with scrypt; the tokens of sessions and of links in emails are stored as hashes. Only an email that is not sent yet holds its link |
 | Stolen cookie | not readable by scripts, only sent over HTTPS, ended by signing out, by a new password and by blocking the account |
 | Requests from other sites | `SameSite` cookies, and a check of the origin for everything that changes something |
-| Script injection | React escapes text, and a strict content security policy allows scripts only from the shop and from Stripe |
+| Script injection | React escapes text, also that of the pages that admins write, and a strict content security policy allows scripts only from the shop and from Stripe |
 | Guessing passwords | limits for each account and address, counted in the database |
 | Finding out who is a customer | registering and changing the address answer the same for every address; only its mailbox gets to know more. See [Accounts](#accounts) |
 | An account with the address of somebody else | it is made, or gets a new address, only with a link that was sent there |
@@ -184,5 +209,7 @@ database only knows that a picture exists and when it was last used.
 - New customers need an email that arrives. When the mail server fails, nobody can register until it works again.
 - The search looks for words in name, brand and category, and reads all products for it. That is fine for some thousand products; for more,
   use a search index.
-- Pages are drawn in the browser, so search engines that run no scripts see an empty page.
+- Pages are drawn in the browser, so search engines that run no scripts see an empty page. Whether the review of Stripe runs them, when it looks for your terms and
+  contact details, is not known.
+- The shop writes no legal texts and checks none, and does not know whether an email with the terms is enough for the law of a country.
 - Invoices are not made. The Stripe Dashboard can send receipts.

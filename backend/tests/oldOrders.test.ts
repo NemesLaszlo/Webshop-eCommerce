@@ -88,7 +88,7 @@ describe('what is removed', () => {
     await shop.stripe.sendEvent(shop.url, 'refund.created', inDashboard)
     await shop.stripe.sendEvent(shop.url, 'charge.dispute.created', shop.stripe.setDispute('dp_old', intentId, 'needs_response'))
     await shop.stripe.sendEvent(shop.url, 'charge.dispute.closed', shop.stripe.setDispute('dp_old', intentId, 'lost'))
-    await change(id, { $set: { 'shippingAddress.line2': 'Door 4', 'shippingAddress.state': 'Pest' } })
+    await change(id, { $set: { 'shippingAddress.line2': 'Door 4', 'shippingAddress.state': 'Pest', policies: { terms: 2, returns: null } } })
     await deleteAccount(customer)
     const before = await stored(id)
     expect(before.paidWith).toEqual({ type: 'card', brand: 'visa', last4: '4242' })

@@ -1,6 +1,6 @@
 import { adminOrderDTO, api, MAX_AMOUNT, type CreateOrderDTO } from '@webshop/shared'
 import { ObjectId } from 'mongodb'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { OrderDocument } from '../src/database/documents.ts'
 import { toAdminOrderDTO, toOrderDTO } from '../src/orders/order.mapper.ts'
 import { ADDRESS, TestShop } from './support/shop.ts'
@@ -186,6 +186,71 @@ describe('placing an order', () => {
     const { id, name, slug, brand, category, description, imageIds, isActive, version } = product
     await shop.services.products.update(new ObjectId(id), { slug, brand, category, description, imageIds, isActive, version, name: `New ${name}`, price: 9_900 })
     expect((await customer.call(api.orders.get, { params: { id: order.id } })).data.lines).toMatchObject([{ name: 'Old name', unitPrice: 2_500 }])
+  })
+})
+
+describe('the terms of an order', () => {
+  const publish = (slug: 'terms' | 'returns', text: string, baseVersion: number) => shop.services.policies.publish(slug, { text, baseVersion }, 'Admin')
+  afterEach(() => shop.database.policyVersions.deleteMany({}))
+
+  it('are the versions that the customer had on the page', async () => {
+    await publish('terms', 'One', 0)
+    await publish('terms', 'Two', 1)
+    const customer = await shop.customer()
+    const policies = { terms: 2, returns: null }
+    const { data } = await customer.call(api.orders.create, checkout((await shop.product()).id, 1, 3_490, { policies }))
+    expect(data.policies).toEqual(policies)
+    await publish('terms', 'Three', 2)
+    expect((await customer.call(api.orders.get, { params: { id: data.id } })).data.policies).toEqual(policies)
+    expect((await (await shop.admin()).call(api.admin.order, { params: { id: data.id } })).data.policies).toEqual(policies)
+  })
+
+  it('that changed at the checkout stop the order, take nothing, and are accepted with the next try', async () => {
+    await publish('terms', 'One', 0)
+    const customer = await shop.customer()
+    const product = await shop.product()
+    const request = checkout(product.id, 1, 3_490, { policies: { terms: 1, returns: null } })
+    await publish('terms', 'Two', 1)
+    expect(await customer.call(api.orders.create, request)).toMatchObject({ status: 409, error: { code: 'order.policies_changed' } })
+    expect(await shop.stockOf(product.id)).toBe(10)
+    expect(await shop.database.orders.countDocuments({ 'customer.id': new ObjectId(customer.id) })).toBe(0)
+    const again = { body: { ...request.body, policies: { terms: 2, returns: null } } }
+    expect((await customer.call(api.orders.create, again)).data).toMatchObject({ status: 'pendingPayment', policies: { terms: 2, returns: null } })
+  })
+
+  it.each([
+    ['no version of a page with a text', { terms: null, returns: null }],
+    ['a version that never existed', { terms: 9, returns: null }],
+    ['a version of a page that is empty', { terms: 1, returns: 2 }],
+    ['a version of a page that was never written', { terms: 1, returns: 1 }],
+  ])('are refused when the request names %s', async (_, policies) => {
+    await publish('terms', 'One', 0)
+    if (policies.returns === 2) {
+      await publish('returns', 'One', 0)
+      await publish('returns', '', 1)
+    }
+    const { error } = await (await shop.customer()).call(api.orders.create, checkout((await shop.product()).id, 1, 3_490, { policies }))
+    expect(error?.code).toBe('order.policies_changed')
+  })
+
+  it('are null when the page of the version before did not send any, or the version before stored the order', async () => {
+    await publish('terms', 'One', 0)
+    const { data } = await (await shop.customer()).call(api.orders.create, checkout((await shop.product()).id, 1, 3_490))
+    expect(data.policies).toBeNull()
+    const { policies, ...stored } = await shop.services.store.get(new ObjectId(data.id))
+    expect([policies, toOrderDTO(stored).policies]).toEqual([null, null])
+  })
+
+  it('stay those of the first try when its answer was lost and the terms changed since', async () => {
+    await publish('terms', 'One', 0)
+    const customer = await shop.customer()
+    const request = checkout((await shop.product()).id, 1, 3_490, { policies: { terms: 1, returns: null } })
+    const first = await customer.call(api.orders.create, request)
+    await publish('terms', 'Two', 1)
+    for (const terms of [1, 2]) {
+      const again = await customer.call(api.orders.create, { body: { ...request.body, policies: { terms, returns: null } } })
+      expect(again.data).toMatchObject({ id: first.data.id, policies: { terms: 1, returns: null } })
+    }
   })
 })
 
@@ -384,6 +449,15 @@ describe('what is shown of the money of an order', () => {
 })
 
 describe('the overview', () => {
+  it('names the pages that customers cannot read', async () => {
+    const admin = await shop.admin()
+    const emptyPages = async () => (await admin.call(api.admin.overview, {})).data.emptyPages
+    expect(await emptyPages()).toEqual(['contact', 'terms', 'returns', 'privacy'])
+    await shop.services.policies.publish('terms', { text: 'Terms', baseVersion: 0 }, 'Admin')
+    expect(await emptyPages()).toEqual(['contact', 'returns', 'privacy'])
+    await shop.database.policyVersions.deleteMany({})
+  })
+
   it('counts an order that the version before made without lostAmount', async () => {
     await using other = await TestShop.open()
     const admin = await other.admin()

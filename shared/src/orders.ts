@@ -134,7 +134,7 @@ export const orderDTO = orderSummaryDTO.omit({ total: true }).extend({
   taxPercent: z.number(),
   shippingAddress: addressDTO,
   /** The versions of Terms and Returns that the order was placed under. Null when that was not recorded. */
-  policies: orderPoliciesDTO.nullish(),
+  policies: orderPoliciesDTO.nullable(),
   /** Until then the goods are held for this customer. Only while the payment is pending. */
   reservedUntil: dateSchema.nullable(),
   /** The bank is still working on it, as with a direct debit. */
@@ -327,7 +327,7 @@ export const overviewDTO = z.object({
   /** One entry for each of the last 30 days, the oldest first. */
   days: z.array(z.object({ day: z.iso.date(), revenue: z.int(), orderCount: z.int() })),
   /** The pages that customers cannot read, because nobody has written them yet. */
-  emptyPages: z.array(z.enum(POLICY_SLUGS)).optional(),
+  emptyPages: z.array(z.enum(POLICY_SLUGS)),
 }).meta({ id: 'OverviewDTO' })
 export type OverviewDTO = z.infer<typeof overviewDTO>
 

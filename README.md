@@ -7,6 +7,7 @@ inside the shop, orders, refunds and an admin area. Made for one seller.
   stopped server are all handled, and [tested](docs/payments.md#how-it-is-tested).
 - **Stock that stays correct.** An order takes its goods at once, holds them for 30 minutes (a setting) and gives them back when nobody pays.
 - **Also in it.** Accounts, reviews, emails, partial refunds, parcel numbers, disputes, low stock.
+- **Your own terms.** Admins write the pages for contact, terms, returns and privacy in the shop, and an order keeps the version of the terms it was placed under.
 - **Few parts.** One container, MongoDB, a Stripe account and a mail server. No Redis, no queue. Pictures are in a folder, in S3 or in Azure Blob
   Storage. Several servers can share the work.
 

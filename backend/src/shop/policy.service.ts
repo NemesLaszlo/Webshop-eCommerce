@@ -8,6 +8,9 @@ import type { PolicyVersionDocument } from '../database/documents.ts'
 import { Errors } from '../errors.ts'
 import { toAdminPolicyDTO, toAdminPolicySummaryDTO, toPolicyDTO, toPolicySummaryDTO } from './policy.mapper.ts'
 
+/** An order becomes paid after these texts were read, so nobody waits longer for them. */
+const ORDER_TEXTS_TIMEOUT = 3_000
+
 /** Orders name versions of these pages, so each version stays for good. */
 const isNamedByOrders = (slug: PolicySlug): slug is OrderPolicySlug => ORDER_POLICY_SLUGS.some((named) => named === slug)
 
@@ -93,13 +96,15 @@ export class PolicyService {
     return { terms: this.isReadable(terms) ? terms.version : null, returns: this.isReadable(returns) ? returns.version : null }
   }
 
-  /** The texts that an order was placed under, for its email. Empty when it names none, or only the texts of the demo in a shop that is online. */
+  /** The texts that an order was placed under, for its email. Throws when the database does not answer in time. Empty when it names none, or only the texts of the demo in a shop that is online. */
   async findForOrder(policies: OrderPoliciesDTO | null | undefined): Promise<PolicyVersionDocument[]> {
     const named = ORDER_POLICY_SLUGS.flatMap((slug) => {
       const version = policies?.[slug]
       return version ? [{ slug, version }] : []
     })
-    const pages = await Promise.all(named.map((version) => this.database.policyVersions.findOne(version)))
+    // A signal, because `timeoutMS` has no effect in this version of the driver, and a connection that is lost can stay silent for ever.
+    const signal = AbortSignal.timeout(ORDER_TEXTS_TIMEOUT)
+    const pages = await Promise.all(named.map((version) => this.database.policyVersions.findOne(version, { signal })))
     return pages.filter((page) => this.isReadable(page))
   }
 

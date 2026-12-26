@@ -25,6 +25,10 @@ and the cart stays.
 Prices and stock are checked again when the order is sent. If something has changed, the page says what, and nothing is ordered before the
 customer agrees.
 
+When the shop has terms, the line above the button links them, together with the pages about returns and privacy. They open in a new tab, so the address
+stays. If the terms change while somebody is at the checkout, the first press orders nothing and the page links the new ones. The page of the order leads to the terms that it was placed under, and
+the email about the payment has their whole text.
+
 The page "Payment and shipping", linked at the bottom of every page, says how to pay, who sees which data, how refunds work, what shipping costs, where
 the shop ships to and how much tax is in the prices. Shipping costs, countries and tax come from the settings.
 
@@ -77,7 +81,7 @@ The first admin is made on the [command line](deployment.md#on-one-server). Admi
 
 ![Paid orders to ship, products that run out, and the revenue of 30 days](images/admin-overview.webp)
 
-What has to be shipped, what runs out, and the revenue of the last 30 days without refunds. When a customer disputes a payment or a refund
+What has to be shipped, what runs out, which [pages](#pages) have no text yet, and the revenue of the last 30 days without refunds. When a customer disputes a payment or a refund
 failed, a box at the top says so and leads to these orders.
 
 ### Orders
@@ -104,6 +108,33 @@ way it was paid. Refunds that are made in the Stripe Dashboard appear here too.
 - The stock is changed by adding and taking away, so that an order that arrives in the same moment is not lost.
 - A product cannot be deleted, because orders refer to it. Set it to inactive, and customers do not see it any more.
 - When two admins edit the same product, the second one is told and nothing is overwritten.
+
+### Pages
+
+Four pages are yours to write: Contact, Terms, Returns and Privacy. The shop does not write these texts and does not check them. Ask somebody who knows the law of
+your country. Stripe also looks for them on the website of a shop, before and after it takes real money.
+
+A page with a text is linked at the bottom of every page. One without a text has no link and no address. The preview shows the page as customers will see it. Nothing is
+saved until you publish, so keep a draft in a file of your own.
+
+| You type | Customers see |
+|---|---|
+| `# Returns by post` | a heading |
+| `## Costs` | a smaller heading |
+| `- within 14 days` | an item of a list |
+| an empty line | a new paragraph |
+| `**important**` | bold text |
+| `https://example.com/form` | a link that shows its address and opens in a new tab |
+| `help@example.com` | a link that opens the mail program |
+
+Everything else stays as you type it, also numbers such as "3.2" and HTML. A text has at most 30,000 characters, which is about ten printed pages.
+
+- **Terms and Returns** are part of an order. New orders refer to the text that you publish, and it goes into the email about the payment. Each version stays readable
+  under its number for good, also after you changed or emptied the page. So write nothing private in it.
+- **Contact and Privacy** have only one version. The text before is deleted.
+- **An empty text** takes the page away.
+- When two admins write the same page, the second one is told and nothing is overwritten.
+- The texts of the demo data are only for trying the shop. A shop that is online hides them until you publish your own.
 
 ### Users
 

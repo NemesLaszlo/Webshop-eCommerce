@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import {
-  calculateTotals, MAX_AMOUNT, type AdminOrderSummaryDTO, type CartItemDTO, type CreateOrderDTO, type OrderSummaryDTO, type PageDTO,
-  type QueryAdminOrdersDTO, type QueryOrdersDTO, type QuoteDTO, type ShipOrderDTO,
+  calculateTotals, MAX_AMOUNT, ORDER_POLICY_SLUGS, type AdminOrderSummaryDTO, type CartItemDTO, type CreateOrderDTO, type OrderPoliciesDTO,
+  type OrderSummaryDTO, type PageDTO, type QueryAdminOrdersDTO, type QueryOrdersDTO, type QuoteDTO, type ShipOrderDTO,
 } from '@webshop/shared'
 import { ObjectId, type ClientSession, type Filter } from 'mongodb'
 import type { SignedInUser } from '../accounts/session.service.ts'
@@ -15,6 +15,7 @@ import type { Logger } from '../log.ts'
 import type { MailService } from '../mail/mail.service.ts'
 import type { MailTemplates } from '../mail/templates.ts'
 import type { ShopSettings } from '../settings/shop.ts'
+import type { PolicyService } from '../shop/policy.service.ts'
 import type { RateLimiter } from '../shop/rateLimiter.ts'
 import { toAdminOrderSummaryDTO, toOrderSummaryDTO } from './order.mapper.ts'
 import { addEvent, HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_TO_BE_SHIPPED, isToBeShipped, type OrderStore } from './order.store.ts'
@@ -43,6 +44,7 @@ export class OrderService {
   private readonly shop: ShopSettings
   private readonly store: OrderStore
   private readonly payments: PaymentService
+  private readonly policies: PolicyService
   private readonly users: UserService
   private readonly mails: MailService
   private readonly templates: MailTemplates
@@ -54,6 +56,7 @@ export class OrderService {
     shop: ShopSettings
     store: OrderStore
     payments: PaymentService
+    policies: PolicyService
     users: UserService
     mails: MailService
     templates: MailTemplates
@@ -64,6 +67,7 @@ export class OrderService {
     this.shop = services.shop
     this.store = services.store
     this.payments = services.payments
+    this.policies = services.policies
     this.users = services.users
     this.mails = services.mails
     this.templates = services.templates
@@ -178,6 +182,8 @@ export class OrderService {
     })
     const totals = calculateTotals(lines, this.shop)
     if (totals.total !== input.expectedTotal) throw Errors.totalChanged()
+    const policies = input.policies ?? null
+    if (policies) await this.checkPolicies(policies, session)
 
     await this.store.takeStock(lines, session)
     const now = new Date()
@@ -190,6 +196,7 @@ export class OrderService {
       checkoutHash,
       lines,
       shippingAddress: input.shippingAddress,
+      policies,
       currency: this.shop.currency,
       totals,
       taxPercent: this.shop.taxPercent,
@@ -217,6 +224,12 @@ export class OrderService {
     addEvent(order, 'created', customer.name)
     await this.database.orders.insertOne(order, { session })
     return order
+  }
+
+  /** So the versions on an order are those that its customer had in front of them, and nobody can order under terms that are no longer valid. */
+  private async checkPolicies(seen: OrderPoliciesDTO, session: ClientSession): Promise<void> {
+    const current = await this.policies.currentForOrder(session)
+    if (ORDER_POLICY_SLUGS.some((slug) => seen[slug] !== current[slug])) throw Errors.policiesChanged()
   }
 
   /** Returns the orders that stay open although they are not paid. None of them is a reason to refuse a new one. */
@@ -261,7 +274,10 @@ const toLine = (product: ProductDocument, quantity: number): OrderLine => ({
   productId: product._id, slug: product.slug, name: product.name, imageId: product.imageIds[0] ?? null, unitPrice: product.price, quantity,
 })
 
-/** The same for the same order, in whatever order its items are. */
+/**
+ * The same for the same order, in whatever order its items are. Without the policies: when the answer of the first try was lost and the terms
+ * have changed since, the second try still has to find its order.
+ */
 const hashCheckout = ({ items, shippingAddress, expectedTotal }: CreateOrderDTO): string => {
   const sorted = items.map((item) => `${item.productId}:${item.quantity}`).sort()
   const address = Object.entries(shippingAddress).sort(([a], [b]) => (a < b ? -1 : 1))

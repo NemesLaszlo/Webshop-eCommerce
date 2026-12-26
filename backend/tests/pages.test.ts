@@ -1,10 +1,13 @@
+import { connect, createServer, type AddressInfo, type Socket } from 'node:net'
 import { api, MAX_POLICY_LENGTH, POLICY_SLUGS, type PolicySlug } from '@webshop/shared'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { DEMO_PAGES } from '../seed/pages.ts'
+import { Database } from '../src/database/database.ts'
+import { createLog } from '../src/log.ts'
 import { policyParagraphs } from '../src/mail/policyTexts.ts'
 import { seed } from '../src/seed.ts'
 import { createServices } from '../src/services.ts'
-import { createLog } from '../src/log.ts'
+import { PolicyService } from '../src/shop/policy.service.ts'
 import { TestShop, type TestClient } from './support/shop.ts'
 
 let shop: TestShop
@@ -236,6 +239,36 @@ describe('an order', () => {
     expect(await current()).toEqual({ terms: 1, returns: 1 })
     expect(await current(servicesOnline())).toEqual({ terms: null, returns: null })
     expect(await servicesOnline().policies.findForOrder({ terms: 1, returns: 1 })).toEqual([])
+  })
+
+  it('does not wait for a database that has gone silent', async () => {
+    await publish('terms', 'Terms', 0)
+    // Between the shop and the database, so that the connection stays open while nothing comes back.
+    const uri = new URL(shop.config.mongoUri)
+    const { hostname, port } = uri
+    const sockets: Socket[] = []
+    let isSilent = false
+    const proxy = createServer((socket) => {
+      const upstream = connect(Number(port), hostname)
+      sockets.push(socket, upstream)
+      for (const [from, to] of [[socket, upstream], [upstream, socket]] as const) {
+        from.on('data', (data) => void (isSilent || to.write(data)))
+        from.on('error', () => {})
+      }
+    })
+    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve))
+    uri.host = `127.0.0.1:${(proxy.address() as AddressInfo).port}`
+    const database = await Database.connect(uri.href)
+    const policies = new PolicyService(database, false)
+    expect(await policies.findForOrder({ terms: 1, returns: null })).toHaveLength(1)
+
+    isSilent = true
+    const start = Date.now()
+    await expect(policies.findForOrder({ terms: 1, returns: null })).rejects.toThrow()
+    expect(Date.now() - start).toBeLessThan(6_000)
+    for (const socket of sockets) socket.destroy()
+    proxy.close()
+    await database.close()
   })
 
   it('gets the texts of its versions for the email, and not the newest ones', async () => {

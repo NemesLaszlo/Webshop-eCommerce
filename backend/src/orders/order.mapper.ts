@@ -51,6 +51,8 @@ export const toOrderDTO = (order: OrderDocument): OrderDTO => ({
   totals: order.totals,
   taxPercent: order.taxPercent,
   shippingAddress: order.shippingAddress,
+  // Missing in the same orders as `paidWith` below.
+  policies: order.policies ?? null,
   reservedUntil: toText(order.reservedUntil),
   isPaymentProcessing: order.isPaymentProcessing,
   paymentError: order.paymentError,

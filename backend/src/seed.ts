@@ -55,6 +55,7 @@ function createOldOrder(
     checkoutHash: '',
     lines,
     shippingAddress: { name: customer.name, line1: 'Fő utca 1.', line2: '', postalCode: '1011', city: 'Budapest', state: '', country: 'HU' },
+    policies: null,
     currency: shop.currency,
     totals: calculateTotals(lines, shop),
     taxPercent: shop.taxPercent,

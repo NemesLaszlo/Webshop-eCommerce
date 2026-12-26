@@ -5,7 +5,7 @@ import { toSteps } from '../src/orders/orderSteps.ts'
 const at = (day: number) => `2026-12-0${day}T10:00:00.000Z`
 const order: OrderDTO = {
   id: '0'.repeat(24), number: '100001', status: 'pendingPayment', currency: 'eur', itemCount: 1, createdAt: at(1), lines: [], totals: { items: 2_500, shipping: 990, tax: 742, total: 3_490 },
-  taxPercent: 27, shippingAddress: { name: 'Anna Kiss', line1: 'Fő utca 1.', line2: '', postalCode: '1011', city: 'Budapest', state: '', country: 'HU' }, reservedUntil: null,
+  taxPercent: 27, shippingAddress: { name: 'Anna Kiss', line1: 'Fő utca 1.', line2: '', postalCode: '1011', city: 'Budapest', state: '', country: 'HU' }, policies: null, reservedUntil: null,
   isPaymentProcessing: false, paymentError: null, paidAt: null, paidWith: null, isToBeShipped: false, shipment: null, deliveredAt: null, cancelledAt: null, cancelReason: null, refundedAmount: 0,
   moneyBack: { paid: 0, paidOutside: 0, pending: 0, owed: 0, reversed: 0, isWaitingForBank: false },
 }
