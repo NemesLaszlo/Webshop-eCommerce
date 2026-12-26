@@ -45,9 +45,12 @@ may ask for an approval. An order that is not paid in time is canceled and costs
 ![The paid order](images/order.webp)
 
 The page of the order shows its state, the address and what happened when. When the way it was paid is known, it is there too, for example "Visa ending in
-4242". Emails arrive when it is paid, shipped or refunded, and when it was canceled because nobody paid.
+4242". Emails arrive when it is paid, shipped or refunded, also when the money comes back another way, when you withdrew from it, and when it was canceled
+because nobody paid.
 
 ### Withdrawing from an order
+
+![A paid order with the form to withdraw, where the customer ticks the items](images/withdraw.webp)
 
 "Withdraw from contract here" is on the page of every order that is paid, until you withdrew from all of it or all of its money went back. It is also at the bottom of
 every page.
@@ -96,10 +99,17 @@ The first admin is made on the [command line](deployment.md#on-one-server). Admi
 
 ### Overview
 
-![Paid orders to ship, products that run out, and the revenue of 30 days](images/admin-overview.webp)
+![The overview with numbers for orders and stock, and a chart of the revenue of 30 days](images/admin-overview.webp)
 
-What has to be shipped, what runs out, which [pages](#pages) customers cannot read, and the revenue of the last 30 days without refunds and lost disputes. In a shop with live keys, [test orders](#orders) count neither here nor in the box at the top. When a
-customer disputes a payment, a bank asks about one, a refund failed, or a customer [withdrew](#when-a-customer-withdraws), a box at the top says so and leads to these orders. The same box names the pages that customers cannot read.
+The orders to ship, the products that run out, and the last 30 days: how many orders were paid, and the revenue without refunds and lost disputes. A day begins at
+midnight in UTC.
+
+Up to two boxes appear at the top:
+
+- **Needs attention** when a customer disputes a payment, a bank asks about one, a refund failed, or a customer [withdrew](#when-a-customer-withdraws). It leads to these
+  orders. It also names the [pages](#pages) that customers cannot read.
+- **Check the connection to Stripe** when events of Stripe do not arrive or cannot be handled. It says what to compare. More is in
+  [Payments](payments.md#when-events-do-not-arrive).
 
 ### Orders
 
@@ -113,8 +123,8 @@ The order shows its payment as Stripe has it when you open the page: status, pay
 amount, the risk and the receipt. "Refresh" reads it once more, for example when the fee was not there yet. When a part is missing, the page says why, and the
 rest of the order works as usual. More about it is in [Payments](payments.md#the-payment-on-the-admin-page).
 
-In a shop with live keys, orders that were paid with test keys and those of the demo data have the mark "Test". No real money was in them, so they cannot be paid back. The
-overview does not count them, and they are not among the orders that have to be shipped or need attention. The list without these two filters shows them. See [Deleting test orders](payments.md#deleting-test-orders).
+In a shop with live keys, orders that were paid with test keys and those of the demo data have the mark "Test". No real money was in them, so they cannot be paid
+back. The overview does not count them, and they are only in the list without these two filters. One command [deletes them](payments.md#deleting-test-orders).
 
 ![The dialog for a refund](images/admin-refund.webp)
 
@@ -132,6 +142,8 @@ When something is wrong with the money, the order says it at the top:
 More about it is in [Payments](payments.md#disputes).
 
 ### When a customer withdraws
+
+![An order for the admin, with what the customer withdrew from and until when to pay back](images/admin-withdrawal.webp)
 
 The overview counts these orders, and they have the mark "Withdrawn" in the list. The order says at the top what the customer withdrew from, when, and until when to pay
 back: 14 days after the statement. When the customer added items later, the days count from the first statement of the request.
@@ -165,6 +177,8 @@ such as goods made to order. Whether all of this is enough for the law of your c
 - When two admins edit the same product, the second one is told and nothing is overwritten.
 
 ### Pages
+
+![Writing the page about returns, with its preview](images/admin-page.webp)
 
 Four pages are yours to write: Contact, Terms, Returns and Privacy. The shop does not write these texts and does not check them. Ask somebody who knows the law of
 your country. Stripe also looks for them on the website of a shop, before and after it takes real money.

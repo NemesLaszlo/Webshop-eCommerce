@@ -115,6 +115,9 @@ There is one exception. Some years after the order, `OldOrderService` removes th
 once, by the index on `createdAt`, and changes each one in a transaction of its own that looks at the order again. So a refund that starts at the same moment wins,
 and a run that was stopped leaves the rest to the next one. `personalDataRemovedAt` says when it happened.
 
+`isLive` on an order says whether its payment was real money (`true`), a test (`false`), or that the shop does not know it yet (`null`). What that changes is in
+[Test orders](payments.md#test-orders).
+
 `stripeStatus` has one document for live keys and one for test keys, so a shop that ran on test keys for a while goes on where its live keys stopped. Each says when the webhook
 took an event the last time, when it refused one, since when and until when the events of Stripe were looked at, and when the last email about a problem with them was written.
 The events themselves are not kept, because every one is only a reason to ask Stripe.

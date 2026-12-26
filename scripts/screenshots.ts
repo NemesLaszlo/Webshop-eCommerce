@@ -133,7 +133,9 @@ async function withdrawal(browser: Browser): Promise<void> {
   const [customer, admin] = [await open(browser, 1280, 860), await open(browser, 1280, 860)]
   await signIn(customer, 'anna@example.com', '/orders')
   await customer.getByRole('main').getByRole('link', { name: /\d{6}/ }).first().click()
-  await customer.getByRole('link', { name: 'Withdraw from contract here' }).first().click()
+  await customer.waitForURL(/orders\/\w+$/)
+  // Not the one at the bottom of every page, which does not know the order.
+  await customer.getByRole('main').getByRole('link', { name: 'Withdraw from contract here' }).click()
   await customer.getByRole('checkbox').first().uncheck()
   await save('withdraw', await picture(customer))
   await customer.getByRole('button', { name: 'Confirm withdrawal' }).click()

@@ -13,7 +13,7 @@ check and the session, the upload of pictures (raw body, admins only), the JSON 
 |---|---|
 | `accounts/` | registration, sessions, passwords, the links in emails, users for admins |
 | `catalog/` | products, stock, search, pictures, reviews, and what of them is cached |
-| `orders/` | orders, payments, refunds, disputes, withdrawals, the webhook and the search for events it did not bring, `check-stripe`, old orders, the overview |
+| `orders/` | orders, payments, refunds, disputes, withdrawals, the webhook and the search for events it did not bring, `check-stripe`, test orders, old orders, the overview |
 | `mail/` | the texts, the sending, and the alerts to whoever looks after the shop |
 | `jobs/` | the schedule. What runs is listed in `createJobs` (`services.ts`) |
 | `database/` | documents, transactions, leases, migrations, search helpers |

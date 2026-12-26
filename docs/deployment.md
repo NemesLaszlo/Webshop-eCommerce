@@ -61,7 +61,8 @@ Then run [`check-stripe`](payments.md#checking-the-setup). It says whether the k
 
 After a change in `.env`, run `docker compose up -d --wait`. `docker compose restart` keeps the old values.
 
-The commands are `migrate`, `seed`, `admin`, `test-email` and `check-stripe`. Without one, `cli.js` says what each does. From the source, it is `npm run cli -- <command>`.
+The commands are `migrate`, `seed`, `admin`, `test-email`, `check-stripe` and [`delete-test-orders`](payments.md#deleting-test-orders). Without one, `cli.js` says
+what each does. All but `test-email` bring the database up to date first. From the source, it is `npm run cli -- <command>`.
 
 To see it with demo products first, follow [Try it](../README.md#try-it) on your computer. The password of the demo accounts is public, so never
 put that database online: `docker compose --profile mailbox down --volumes` deletes it, with the pictures. As a safety net, `seed` refuses to run for a shop with

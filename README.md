@@ -9,7 +9,7 @@ pay with Stripe without leaving the shop. Admins ship, refund, and look after pr
 - **Refunds and disputes.** Refunds of a part or of all. Money that a bank takes back is counted, and the shop asks Stripe for messages that got lost.
 - **Your own terms.** Admins write the pages for contact, terms, returns and privacy in the shop, and an order keeps the version of the terms it was placed under.
   Customers can withdraw from an order, also without signing in.
-- **It says what is wrong.** An email when money needs a person, and commands that try out the settings of Stripe and of the mail server.
+- **Help to go live.** Commands that try out the settings of Stripe and of the mail server, and one that deletes your test orders. An email when money needs a person.
 - **Also in it.** Accounts with a confirmed email address, reviews, parcel numbers, low stock, a cache for the catalog, light and dark.
 - **Few parts.** One container, MongoDB, a Stripe account and a mail server. No queue. Pictures are in a folder, in S3 or in Azure Blob
   Storage. Several servers can share the work, and Redis can hold their cache.
@@ -54,7 +54,7 @@ CVC. The emails of the shop arrive at <http://localhost:8026>.
 |---|---|
 | [Using the shop](docs/guide.md) | what customers and admins can do, with pictures |
 | [Architecture](docs/architecture.md) | how the parts work together, where to change what, decisions and limits |
-| [Payments](docs/payments.md) | the way of a payment, what happens when something fails, disputes, withdrawals, setting up Stripe |
+| [Payments](docs/payments.md) | the way of a payment, what happens when something fails, disputes, withdrawals, setting up Stripe, going live, what to do every day |
 | [Running the shop](docs/deployment.md) | a server of your own, all settings, pictures, cache, updates, backup |
 | [Changelog](CHANGELOG.md) | what changed, and what to do in an update |
 
