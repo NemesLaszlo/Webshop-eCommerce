@@ -5,6 +5,7 @@ import type { Database } from '../database/database.ts'
 import type { OrderDocument } from '../database/documents.ts'
 import { AppError, Errors } from '../errors.ts'
 import type { Logger } from '../log.ts'
+import type { AlertService } from '../mail/alert.service.ts'
 import type { MailService } from '../mail/mail.service.ts'
 import type { MailTemplates } from '../mail/templates.ts'
 import type { RateLimiter } from '../shop/rateLimiter.ts'
@@ -17,6 +18,17 @@ import { cancelReasonOf, idOf, paidWithOf, type StripeGateway } from './stripe.g
 /** A direct debit can take days. The goods stay reserved, and the job looks again after this time. */
 const PROCESSING_RECHECK = 60 * 60_000
 const PAYMENT_MISSING = { note: 'Stripe does not know the payment.' }
+/** Never changes: an order that has this note is not reported again. */
+const WRONG_AMOUNT = 'Stripe has a payment with another amount or currency than this order, so the order does not become paid. Look at it in the Dashboard.'
+
+/** Every event that the shop needs from Stripe. The webhook has to send all of them, and what it did not bring is looked for in the same list. */
+export const HANDLED_EVENTS = [
+  'payment_intent.succeeded', 'payment_intent.processing', 'payment_intent.payment_failed', 'payment_intent.canceled',
+  'refund.created', 'refund.updated', 'refund.failed',
+  'charge.dispute.created', 'charge.dispute.updated', 'charge.dispute.closed', 'charge.dispute.funds_withdrawn', 'charge.dispute.funds_reinstated',
+] as const satisfies Stripe.Event['type'][]
+export type HandledEvent = Extract<Stripe.Event, { type: (typeof HANDLED_EVENTS)[number] }>
+export const isHandled = (event: Stripe.Event): event is HandledEvent => HANDLED_EVENTS.some((type) => type === event.type)
 
 /** For the history of the order, which only admins see. */
 const CANCEL_NOTES: Record<CancelReason, string> = {
@@ -29,6 +41,9 @@ interface CancelDetails {
   by?: string
   note?: string
 }
+
+const hasAmountOf = ({ totals, currency }: OrderDocument, intent: Stripe.PaymentIntent): boolean =>
+  intent.amount_received === totals.total && intent.currency === currency
 
 const isOver = ({ reservedUntil }: OrderDocument): boolean => reservedUntil !== null && reservedUntil < new Date()
 
@@ -43,6 +58,7 @@ export class PaymentService {
   private readonly gateway: StripeGateway
   private readonly disputes: DisputeService
   private readonly refunds: RefundService
+  private readonly alerts: AlertService
   private readonly mails: MailService
   private readonly templates: MailTemplates
   private readonly limiter: RateLimiter
@@ -54,6 +70,7 @@ export class PaymentService {
     gateway: StripeGateway
     disputes: DisputeService
     refunds: RefundService
+    alerts: AlertService
     mails: MailService
     templates: MailTemplates
     limiter: RateLimiter
@@ -64,6 +81,7 @@ export class PaymentService {
     this.gateway = services.gateway
     this.disputes = services.disputes
     this.refunds = services.refunds
+    this.alerts = services.alerts
     this.mails = services.mails
     this.templates = services.templates
     this.limiter = services.limiter
@@ -135,6 +153,8 @@ export class PaymentService {
         await this.applyDispute(event.data.object.id)
         break
       default:
+        // Does not compile when an event of the list has no case here.
+        event satisfies Exclude<Stripe.Event, HandledEvent>
     }
   }
 
@@ -146,8 +166,10 @@ export class PaymentService {
   async closeUnpaid(orderId: ObjectId, reason: CancelReason, details: CancelDetails = {}): Promise<OrderDocument> {
     const order = await this.store.get(orderId)
     if (order.status !== 'pendingPayment') return order
+    let isPaymentUnknown = false
     if (order.paymentIntentId) {
       const intent = await this.endIntent(order.paymentIntentId, reason)
+      isPaymentUnknown = !intent
       // The order closes now, so this is logged once.
       if (!intent) this.log.warn({ orderId, intentId: order.paymentIntentId }, 'Stripe does not know a payment. Do the keys belong to another account?')
       else if (intent.status !== 'canceled') {
@@ -170,6 +192,7 @@ export class PaymentService {
       addEvent(current, 'cancelled', details.by ?? null, details.note ?? CANCEL_NOTES[reason])
       await this.store.returnStock(current.lines, session)
       if (reason === 'expired') await this.mails.queue(current.customer.email, this.templates.orderExpired(current), session)
+      if (isPaymentUnknown) await this.alerts.aboutOrder('unknownPayment', current, current.totals.total, session)
     })
     return closed.status === 'pendingPayment' ? this.closeUnpaid(orderId, reason, details) : closed
   }
@@ -244,11 +267,12 @@ export class PaymentService {
     }
     // Before the transaction, which must not wait for Stripe. Only an order that still waits can become paid, so a repeated report does not ask again.
     const paidWith = intent.status === 'succeeded' && order.status === 'pendingPayment' ? await this.readPaidWith(id, intent) : null
+    if (intent.status === 'succeeded' && !hasAmountOf(order, intent)) await this.noteWrongAmount(id)
     const changed = await this.store.change(id, async (current, session) => {
       if (current.status !== 'pendingPayment') return false
       if (intent.status === 'succeeded') {
         // It cannot happen, because the amount comes from the order. If it does, a person has to look at it.
-        if (intent.amount_received !== current.totals.total || intent.currency !== current.currency) {
+        if (!hasAmountOf(current, intent)) {
           throw new Error(`The payment ${intent.id} does not have the amount of the order ${current.number}`)
         }
         current.status = 'paid'
@@ -281,6 +305,15 @@ export class PaymentService {
       this.log.warn({ orderId, intentId: intent.id }, 'A payment arrived for a cancelled order and is paid back')
       await this.refunds.refundLatePayment(id)
     }
+  }
+
+  /** A change of its own: the transaction that finds it out as well throws, and takes back everything that was written in it, also an email. */
+  private async noteWrongAmount(orderId: ObjectId): Promise<void> {
+    await this.store.change(orderId, async (order, session) => {
+      if (order.status !== 'pendingPayment' || order.events.some(({ note }) => note === WRONG_AMOUNT)) return false
+      addEvent(order, 'paymentFailed', null, WRONG_AMOUNT)
+      await this.alerts.aboutOrder('wrongAmount', order, order.totals.total, session)
+    })
   }
 
   /** Only for the page of the order. So whatever goes wrong here, such as a key that may not read it, never stops the order from becoming paid. */

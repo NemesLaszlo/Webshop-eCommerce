@@ -1,9 +1,10 @@
-import { CANCEL_REASONS } from '@webshop/shared'
+import { CANCEL_REASONS, CURRENCIES } from '@webshop/shared'
 import { ObjectId } from 'mongodb'
 import Stripe from 'stripe'
 import { describe, expect, it, vi } from 'vitest'
 import { readConfig } from '../src/config.ts'
 import type { OrderDocument } from '../src/database/documents.ts'
+import { HANDLED_EVENTS } from '../src/orders/payment.service.ts'
 import { idOf, isMissingRight, paidWithOf, StripeGateway } from '../src/orders/stripe.gateway.ts'
 import { ADDRESS } from './support/shop.ts'
 
@@ -18,9 +19,9 @@ const order = (): OrderDocument => ({
   _id: new ObjectId(), number: '100001', shippingAddress: ADDRESS, currency: 'eur', totals: { items: 5_000, shipping: 990, tax: 1_273, total: 5_990 },
 }) as OrderDocument
 
-const createGateway = (secretKey: string, apiUrl = '') => new StripeGateway(readConfig({
-  STRIPE_SECRET_KEY: secretKey, STRIPE_PUBLISHABLE_KEY: 'pk_test_1', STRIPE_WEBHOOK_SECRET: 'whsec_1', STRIPE_API_URL: apiUrl,
-}).stripe, 'Webshop')
+const createGateway = (secretKey: string, apiUrl = '', publishableKey = 'pk_test_1') => new StripeGateway({
+  ...readConfig({ STRIPE_SECRET_KEY: secretKey, STRIPE_PUBLISHABLE_KEY: 'pk_test_1', STRIPE_WEBHOOK_SECRET: 'whsec_1', STRIPE_API_URL: apiUrl }).stripe, publishableKey,
+}, 'Webshop')
 
 describe.skipIf(!mockUrl)('stripe-mock', () => {
   it('accepts every request that the shop sends', async () => {
@@ -39,6 +40,21 @@ describe.skipIf(!mockUrl)('stripe-mock', () => {
     expect((await gateway.getBalanceTransaction('txn_1')).object).toBe('balance_transaction')
     expect(await gateway.findRefund('pi_1', crypto.randomUUID())).toBeNull()
     expect((await gateway.listRefunds('pi_1')).map(({ object }) => object)).toEqual(['refund'])
+    const events: Stripe.Event[] = []
+    await gateway.forEachEvent(HANDLED_EVENTS, new Date(Date.now() - 60_000), (event) => void events.push(event))
+    expect(events).toMatchObject([{ object: 'event', type: expect.any(String) as string, created: expect.any(Number) as number }])
+    for (const list of ['paymentIntents', 'charges', 'refunds', 'disputes', 'balanceTransactions', 'events'] as const) await gateway.readOne(list)
+    // What `StripeCheck` reads of each.
+    const check = await gateway.createCheckIntent(50_000, 'huf')
+    expect(check).toMatchObject({ object: 'payment_intent', livemode: false, payment_method_types: expect.any(Array) as string[] })
+    // Unlike Stripe, stripe-mock takes no publishable key.
+    const customer = createGateway('sk_test_123', mockUrl, 'sk_test_1')
+    expect((await customer.getIntentAsCustomer('pi_1', 'pi_1_secret_1')).object).toBe('payment_intent')
+    expect((await gateway.listWebhookEndpoints())[0]).toMatchObject({
+      url: expect.any(String) as string, status: expect.any(String) as string, enabled_events: expect.any(Array) as string[],
+    })
+    expect((await gateway.listPaymentMethodDomains('shop.example'))[0]).toMatchObject({ enabled: expect.any(Boolean) as boolean, apple_pay: { status: expect.any(String) as string } })
+    expect(await gateway.getAccount()).toMatchObject({ object: 'account', charges_enabled: expect.any(Boolean) as boolean, settings: { payments: {} } })
     const [dispute, ...others] = await gateway.listDisputes('pi_1')
     expect(others).toEqual([])
     // What the shop stores of it.
@@ -138,6 +154,26 @@ describe.skipIf(!testKey)('a Stripe test account', { timeout: 60_000 }, () => {
     expect(await gateway.getIntent('pi_that_does_not_exist')).toBeNull()
     expect(await gateway.getRefund('re_that_does_not_exist')).toBeNull()
     await expect(gateway.createIntent({ ...order(), totals: { items: 1, shipping: 0, tax: 0, total: 1 } })).rejects.toMatchObject({ code: 'payment.amount_too_small' })
+  })
+
+  it('opens a payment for a check that nobody can pay, in every currency of the shop', async () => {
+    for (const currency of CURRENCIES) {
+      const { id, status, client_secret: secret } = await gateway.createCheckIntent(50_000, currency)
+      expect([currency, status, typeof secret]).toEqual([currency, 'requires_payment_method', 'string'])
+      expect((await gateway.cancelIntent(id, 'shop'))?.status).toBe('canceled')
+    }
+  })
+
+  it.skipIf(isUnclaimed)('tells the event of a payment, and none of another kind', async () => {
+    const intent = await gateway.createIntent(order())
+    await gateway.cancelIntent(intent.id, 'shop')
+    const read = async () => {
+      const events: Stripe.Event[] = []
+      await gateway.forEachEvent(HANDLED_EVENTS, new Date(Date.now() - 5 * 60_000), (event) => void events.push(event))
+      return events
+    }
+    await expect.poll(async () => (await read()).filter(({ data }) => 'id' in data.object && data.object.id === intent.id).map(({ type }) => type), { timeout: 45_000, interval: 1_000 })
+      .toEqual(['payment_intent.canceled'])
   })
 
   it.skipIf(isUnclaimed)('knows a dispute that does not exist', async () => {

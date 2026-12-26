@@ -14,9 +14,12 @@ const HELP = `Commands for the shop:
   migrate                brings the database up to date. The server also does it when it starts
   seed                   fills an empty shop with demo products and accounts
   admin <email>          makes an existing account an admin
-  test-email <address>   sends one email with the settings of the mail server, and says what is wrong with them`
+  test-email <address>   sends one email with the settings of the mail server, and says what is wrong with them
+  check-stripe           says whether Stripe is set up right, also with live keys. It charges nobody
 
-const COMMANDS = ['migrate', 'seed', 'admin', 'test-email']
+All but test-email bring the database up to date first.`
+
+const COMMANDS = ['migrate', 'seed', 'admin', 'test-email', 'check-stripe']
 const WITH_ADDRESS = ['admin', 'test-email']
 const [command, argument] = process.argv.slice(2)
 if (!command || !COMMANDS.includes(command) || (WITH_ADDRESS.includes(command) && !argument)) {
@@ -57,6 +60,13 @@ try {
     const { matchedCount } = await database.users.updateOne({ email: argument.trim().toLowerCase() }, { $set: { role: 'admin' } })
     if (matchedCount === 0) throw new Error('There is no account with this address. Register in the shop first, and open the link in the email.')
     console.log('Done. The account is an admin now.')
+  }
+  if (command === 'check-stripe') {
+    const words = { ok: 'ok', problem: 'PROBLEM', notChecked: 'not checked' }
+    for await (const { name, result, text } of services.stripeCheck.run()) {
+      console.log(`${words[result].padEnd(11)}  ${name}: ${text}`)
+      if (result === 'problem') process.exitCode = 1
+    }
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : error)

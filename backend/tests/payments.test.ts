@@ -1,8 +1,14 @@
+import { readFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { join } from 'node:path'
 import { api } from '@webshop/shared'
 import { ObjectId } from 'mongodb'
 import type Stripe from 'stripe'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { createApp } from '../src/http/app.ts'
 import { createLog } from '../src/log.ts'
+import { HANDLED_EVENTS } from '../src/orders/payment.service.ts'
 import { createServices } from '../src/services.ts'
 import { ADDRESS, PASSWORD, TestShop } from './support/shop.ts'
 import { DISPUTE_DUE_BY } from './support/stripeStandIn.ts'
@@ -223,6 +229,53 @@ describe('the webhook', () => {
     expect(await disputes()).toEqual([
       { id: 'dp_open', isOpen: true, status: 'under_review', amount: order.totals.total, currency: 'eur', dueBy: null, isRefundable: false },
     ])
+  })
+})
+
+describe('what the shop remembers of the webhook', () => {
+  beforeEach(() => shop.database.stripeStatus.deleteMany({}))
+  const read = () => shop.services.stripeStatus.read()
+  const onOverview = async () => (await (await shop.admin()).call(api.admin.overview, {})).data.webhook
+  const other = { id: 'pi_other', object: 'payment_intent', metadata: {} }
+
+  it('is the last event that it took, and the highest time of all of them', async () => {
+    expect(await onOverview()).toEqual({ acceptedAt: null, refusedAt: null, refusedReason: null, missedAt: null })
+    const newest = new Date('2026-12-26T10:00:00Z')
+    expect(await shop.stripe.sendEvent(shop.url, 'payment_intent.succeeded', other, undefined, newest)).toBe(200)
+    expect(await shop.stripe.sendEvent(shop.url, 'payment_intent.canceled', { ...other, id: 'pi_older' }, undefined, new Date('2026-12-25T10:00:00Z'))).toBe(200)
+    expect((await read()).accepted).toEqual({ at: expect.any(Date) as Date, eventCreated: newest, type: 'payment_intent.canceled', objectId: 'pi_older' })
+    expect(Date.parse((await onOverview()).acceptedAt ?? '')).toBeGreaterThan(Date.now() - 10_000)
+  })
+
+  it('is that Stripe sends thin events, which are refused with one warning each', async () => {
+    const lines: string[] = []
+    const log = createLog({ logLevel: 'info', isProduction: true }, { write: (line) => void lines.push(line) })
+    const server = createServer(createApp({ ...shop, log }))
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    expect(await shop.stripe.sendThinEvent(url, 'v1.payment_intent.succeeded')).toBe(400)
+    server.closeAllConnections()
+    await new Promise((resolve) => server.close(resolve))
+    expect(lines.filter((line) => line.includes('"level":40'))).toEqual([expect.stringContaining('payload style Snapshot')])
+    expect(await read()).toMatchObject({ refused: { reason: 'thin', type: 'v1.payment_intent.succeeded' } })
+    expect(await onOverview()).toMatchObject({ acceptedAt: null, refusedAt: expect.any(String) as string, refusedReason: 'thin' })
+  })
+
+  it('is an event that it could not handle, until one arrives after it', async () => {
+    const { intentId } = await shop.placeOrder(await shop.customer(), [{ productId: (await shop.product()).id, quantity: 1 }])
+    shop.stripe.isDown = true
+    expect(await shop.stripe.sendEvent(shop.url, 'payment_intent.succeeded', shop.stripe.setIntent(intentId, 'succeeded'))).toBe(502)
+    expect(await read()).toMatchObject({ refused: { reason: 'failed', type: 'payment_intent.succeeded' } })
+    expect((await read()).accepted).toBeUndefined()
+    expect(await onOverview()).toMatchObject({ refusedReason: 'failed' })
+    expect(await shop.stripe.sendEvent(shop.url, 'payment_intent.succeeded', other)).toBe(200)
+    expect(await onOverview()).toMatchObject({ refusedAt: null, refusedReason: null })
+  })
+
+  it('covers every event that docs/payments.md tells to send, and no other', async () => {
+    const text = await readFile(join(import.meta.dirname, '../../docs/payments.md'), 'utf8')
+    const [, list = ''] = /--events (\S+)/.exec(text) ?? []
+    expect(list.split(',').toSorted()).toEqual([...HANDLED_EVENTS].toSorted())
   })
 })
 

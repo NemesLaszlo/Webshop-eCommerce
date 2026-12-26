@@ -4,9 +4,9 @@ import type { Services } from '../services.ts'
 
 /**
  * Where Stripe reports what happened. The signature is made over the exact bytes, so this comes before the JSON parser. An error
- * answers 500, and Stripe sends the event again later, for up to three days.
+ * answers 500, and Stripe sends the event again later, for up to three days. What arrived is remembered, so that somebody notices when nothing does.
  */
-export function createWebhookRouter({ gateway, payments }: Services, log: Logger): Router {
+export function createWebhookRouter({ alerts, gateway, payments, stripeStatus }: Services, log: Logger): Router {
   const router = Router()
   router.post('/api/webhooks/stripe', raw({ type: 'application/json', limit: '1mb' }), async (req, res) => {
     const signature = req.headers['stripe-signature']
@@ -16,8 +16,23 @@ export function createWebhookRouter({ gateway, payments }: Services, log: Logger
       res.status(400).end()
       return
     }
+    if (event.object === 'v2.core.event') {
+      log.warn({ eventId: event.id, type: event.type }, 'A thin event of Stripe was refused. Make the webhook endpoint again, with the payload style Snapshot')
+      await stripeStatus.refuse('thin', event.type)
+      await alerts.aboutEvents({ kind: 'thin' })
+      // Not 200, or Stripe would believe that all is well. This way its list of tries shows it too.
+      res.status(400).end()
+      return
+    }
     log.info({ eventId: event.id, type: event.type }, 'Stripe event')
-    await payments.handleEvent(event)
+    try {
+      await payments.handleEvent(event)
+    } catch (error) {
+      // When this fails too, the first error is the one that matters.
+      await stripeStatus.refuse('failed', event.type).catch((problem: unknown) => log.error({ err: problem }, 'It could not be written down that an event failed'))
+      throw error
+    }
+    await stripeStatus.accept(event)
     res.status(200).end()
   })
   return router

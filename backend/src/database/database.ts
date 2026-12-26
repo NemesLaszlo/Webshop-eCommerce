@@ -1,7 +1,7 @@
-import { MongoClient, MongoServerError, type ClientSession, type Collection, type Db } from 'mongodb'
+import { MongoClient, MongoError, MongoNetworkError, MongoServerError, MongoServerSelectionError, type ClientSession, type Collection, type Db } from 'mongodb'
 import type {
   CounterDocument, EmailLinkDocument, ImageDocument, JobLeaseDocument, LimitDocument, MailDocument, MigrationDocument, OrderDocument, PasswordResetDocument,
-  ProductDocument, ReviewDocument, SessionDocument, UserDocument,
+  ProductDocument, ReviewDocument, SessionDocument, StripeStatusDocument, UserDocument,
 } from './documents.ts'
 
 /** The collections with their types, and transactions. */
@@ -19,6 +19,7 @@ export class Database {
   readonly counters: Collection<CounterDocument>
   readonly limits: Collection<LimitDocument>
   readonly jobLeases: Collection<JobLeaseDocument>
+  readonly stripeStatus: Collection<StripeStatusDocument>
   readonly migrations: Collection<MigrationDocument>
   private readonly client: MongoClient
 
@@ -37,6 +38,7 @@ export class Database {
     this.counters = this.db.collection('counters')
     this.limits = this.db.collection('limits')
     this.jobLeases = this.db.collection('jobLeases')
+    this.stripeStatus = this.db.collection('stripeStatus')
     this.migrations = this.db.collection('migrations')
   }
 
@@ -76,5 +78,10 @@ export class Database {
     await this.client.close()
   }
 }
+
+/** Whether the database did not answer or was busy, so that the same work can succeed later. The driver has tried it again already. */
+export const isDatabaseAway = (error: unknown): boolean =>
+  error instanceof MongoNetworkError || error instanceof MongoServerSelectionError
+  || (error instanceof MongoError && ['TransientTransactionError', 'UnknownTransactionCommitResult', 'RetryableWriteError'].some((label) => error.hasErrorLabel(label)))
 
 export const isDuplicateKey = (error: unknown): boolean => error instanceof MongoServerError && error.code === 11000

@@ -28,6 +28,8 @@ cancel: defineEndpoint({
 | An endpoint | `shared/src/api.ts`, then the controller next to its service |
 | What an order may do | `backend/src/orders/order.service.ts` |
 | What happens after a payment | `backend/src/orders/payment.service.ts`, see [Payments](payments.md) |
+| What the shop looks up when an event of Stripe was lost | `backend/src/orders/eventCatchUp.service.ts` |
+| What `check-stripe` looks at | `backend/src/orders/stripeCheck.ts` |
 | What admins see of a payment | `backend/src/orders/adminPayment.service.ts` |
 | Shipping cost and tax | `shared/src/money.ts` |
 | A collection or an index | a new migration in `backend/src/database/migrations.ts` |
@@ -55,6 +57,7 @@ and a job finishes what was interrupted.
 | `send-mails` | 5 seconds | sends emails that wait, and waits longer after each failure |
 | `close-expired-orders` | 1 minute | cancels orders that were not paid in time, and finds payments whose webhook never came |
 | `finish-refunds` | 1 minute | sends refunds that did not get to Stripe, and asks about those on their way |
+| `catch-up-events` | 15 minutes | asks Stripe for its events since the last run, for the case that the webhook did not bring them. See [Payments](payments.md#when-events-do-not-arrive) |
 | `delete-unused-images` | 6 hours | removes pictures that no product and no order has used for a day |
 | `remove-old-order-data` | 6 hours | removes the personal data from [old orders](deployment.md#old-orders) of deleted accounts |
 
@@ -103,6 +106,9 @@ stock and a refund above the total, in case the code ever has a bug.
 There is one exception. Some years after the order, `OldOrderService` removes the personal data when the account was deleted. It reads all old orders
 once, by the index on `createdAt`, and changes each one in a transaction of its own that looks at the order again. So a refund that starts at the same moment wins,
 and a run that was stopped leaves the rest to the next one. `personalDataRemovedAt` says when it happened.
+
+`stripeStatus` has one document. It says when the webhook took an event the last time, when it refused one, and until when the events of Stripe were looked at. The
+events themselves are not kept, because every one is only a reason to ask Stripe.
 
 Migrations run when the server starts. Each one runs once, and other servers wait for it.
 

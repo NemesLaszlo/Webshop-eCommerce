@@ -33,6 +33,11 @@ The shop is new. It shares its name and its idea with the version of 2021, but n
   [Updating](docs/deployment.md#updating).
 - Settings for how long sessions, links and reservations last, for the limits against guessing, for the size and number of pictures, and for when a product is
   running out. Without them, all stays as it was. When settings are wrong, the start names all of them at once. See [Settings](docs/deployment.md#settings).
+- The shop asks Stripe every 15 minutes for events that the webhook did not bring, so a refund from the Dashboard or a dispute is not lost. If you already run the shop
+  with a restricted key, give it the right to read Events, and add the events `charge.dispute.updated`, `charge.dispute.funds_withdrawn` and
+  `charge.dispute.funds_reinstated` to the webhook.
+- `npm run cli -- check-stripe` says whether the keys, the webhook, the domain and the account at Stripe are right. It charges nobody, also with live keys.
+- `SHOP_ALERT_EMAIL`: an address that gets an email when a refund failed, a payment does not fit its order, or the events of Stripe do not arrive.
 - Emails about orders, payments, parcels and refunds.
 - Docker image and Compose file, health checks, migrations, tests with a real database.
 

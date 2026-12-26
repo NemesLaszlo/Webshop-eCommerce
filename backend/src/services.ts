@@ -10,17 +10,21 @@ import type { Config } from './config.ts'
 import type { Database } from './database/database.ts'
 import type { Job } from './jobs/jobRunner.ts'
 import type { Logger } from './log.ts'
+import { AlertService } from './mail/alert.service.ts'
 import { MailService } from './mail/mail.service.ts'
 import { MailTemplates } from './mail/templates.ts'
 import { AdminPaymentService } from './orders/adminPayment.service.ts'
 import { DisputeService } from './orders/dispute.service.ts'
+import { EventCatchUpService } from './orders/eventCatchUp.service.ts'
 import { OldOrderService } from './orders/oldOrder.service.ts'
 import { OrderService } from './orders/order.service.ts'
 import { OrderStore } from './orders/order.store.ts'
 import { OverviewService } from './orders/overview.service.ts'
 import { PaymentService } from './orders/payment.service.ts'
 import { RefundService } from './orders/refund.service.ts'
+import { StripeCheck } from './orders/stripeCheck.ts'
 import { StripeGateway } from './orders/stripe.gateway.ts'
+import { StripeStatus } from './orders/stripeStatus.ts'
 import { RateLimiter } from './shop/rateLimiter.ts'
 import type { FileStore } from './storage/fileStore.ts'
 
@@ -39,6 +43,8 @@ export function createServices({ database, files, config, log }: Parts) {
   const limiter = new RateLimiter(database, config.limits)
   const templates = new MailTemplates({ publicUrl, shopName: shop.name, settings: accountSettings })
   const mails = new MailService(database, config.mail, log)
+  const stripeStatus = new StripeStatus(database)
+  const alerts = new AlertService({ database, mails, templates, stripeStatus, address: shop.alertEmail })
 
   const sessions = new SessionService(database, publicUrl, accountSettings)
   const users = new UserService(database, sessions)
@@ -46,12 +52,14 @@ export function createServices({ database, files, config, log }: Parts) {
   const store = new OrderStore(database)
   const gateway = new StripeGateway(config.stripe, shop.name)
   const disputes = new DisputeService(store, gateway)
-  const refunds = new RefundService({ database, store, gateway, disputes, mails, templates, log })
-  const payments = new PaymentService({ database, store, gateway, disputes, refunds, mails, templates, limiter, log })
+  const refunds = new RefundService({ database, store, gateway, disputes, alerts, mails, templates, log })
+  const payments = new PaymentService({ database, store, gateway, disputes, refunds, alerts, mails, templates, limiter, log })
+  const eventCatchUp = new EventCatchUpService({ database, gateway, payments, stripeStatus, alerts, isOnline: config.isOnline, log })
   const adminPayments = new AdminPaymentService({ store, gateway, limiter, log })
   const orders = new OrderService({ database, shop, store, payments, users, mails, templates, limiter, log })
   const oldOrders = new OldOrderService({ database, shop, store, log })
-  const overview = new OverviewService(database, shop)
+  const stripeCheck = new StripeCheck({ gateway, stripeStatus, secretKey: config.stripe.secretKey, publicUrl, currency: shop.currency })
+  const overview = new OverviewService(database, shop, stripeStatus)
 
   const emailLinks = new EmailLinkService({ database, mails, templates, limiter, settings: accountSettings })
   const accounts = new AccountService({ database, sessions, users, emailLinks, payments, mails, templates, limiter, settings: accountSettings })
@@ -62,15 +70,17 @@ export function createServices({ database, files, config, log }: Parts) {
   const reviews = new ReviewService(database, users)
 
   return {
-    accounts, adminPayments, catalog, emailLinks, gateway, images, mails, oldOrders, orders, overview, payments, products, refunds, reviews, sessions, store, users,
+    accounts, adminPayments, alerts, catalog, emailLinks, eventCatchUp, gateway, images, mails, oldOrders, orders, overview, payments, products, refunds, reviews,
+    sessions, store, stripeCheck, stripeStatus, users,
   }
 }
 
 /** What happens without a request. Every job can run twice or stop in the middle without harm. */
-export const createJobs = ({ images, mails, oldOrders, payments, refunds }: Services): Job[] => [
+export const createJobs = ({ eventCatchUp, images, mails, oldOrders, payments, refunds }: Services): Job[] => [
   { name: 'send-mails', everySeconds: 5, run: () => mails.sendQueued() },
   { name: 'close-expired-orders', everySeconds: 60, run: () => payments.closeExpired() },
   { name: 'finish-refunds', everySeconds: 60, run: () => refunds.finishPending() },
+  { name: 'catch-up-events', everySeconds: 15 * 60, run: () => eventCatchUp.run() },
   { name: 'delete-unused-images', everySeconds: 6 * 60 * 60, run: () => images.deleteUnused() },
   { name: 'remove-old-order-data', everySeconds: 6 * 60 * 60, run: () => oldOrders.removePersonalData() },
 ]

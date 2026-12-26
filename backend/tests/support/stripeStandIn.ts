@@ -14,6 +14,8 @@ interface Intent {
   last_payment_error: { message: string } | null
   cancellation_reason: string | null
   latest_charge: string | null
+  livemode: boolean
+  payment_method_types: string[]
 }
 
 /** One try to pay. */
@@ -65,6 +67,21 @@ interface Dispute {
   evidence_details: { due_by: number | null }
 }
 
+interface StripeEvent {
+  id: string
+  object: 'event'
+  type: string
+  /** In seconds. */
+  created: number
+  data: { object: object }
+}
+
+interface WebhookEndpoint {
+  url: string
+  status: string
+  enabled_events: string[]
+}
+
 export const WEBHOOK_SECRET = 'whsec_stand_in'
 /** Also `processing`: Stripe allows it for direct debits, for as long as the bank does. */
 const CANCELABLE = ['requires_payment_method', 'requires_confirmation', 'requires_action', 'processing']
@@ -86,13 +103,26 @@ export class StripeStandIn {
   readonly balanceTransactions = new Map<string, BalanceTransaction>()
   readonly refunds = new Map<string, Refund>()
   readonly disputes = new Map<string, Dispute>()
+  /** What Stripe tells when it is asked for its events, the newest first. Also those that no webhook brought. */
+  readonly events: StripeEvent[] = []
   /** Every request that arrived, such as "POST /v1/refunds". */
   readonly requests: string[] = []
+  /** What was sent with those that change something. */
+  readonly inputs: string[] = []
+  readonly webhookEndpoints: WebhookEndpoint[] = []
+  readonly paymentMethodDomains: { domain_name: string; enabled: boolean; [method: string]: unknown }[] = []
+  /** Whose publishable key it is. Another one belongs to another account. */
+  publishableKey = /^pk_(test|live)_stand_in$/
+  account: Record<string, unknown> = {
+    details_submitted: true, charges_enabled: true, payouts_enabled: true, default_currency: 'eur', settings: { payments: { statement_descriptor: 'WEBSHOP' } },
+  }
   /** While true, every request fails as if Stripe had an outage. */
   isDown = false
   /** With which status they fail then. 401 and 403 are what a wrong key gets. */
   downStatus = 500
-  /** Which kinds of objects cannot be read, such as `charges`, and with which status: 403 for a key without the right, 500 for an outage. */
+  /** What Stripe says then, and when `failing` is not about a right. */
+  downMessage = 'Out of order'
+  /** Which kinds of objects cannot be read, such as `charges`, and with which status: 403 for a key without the right, 500 for an outage, 0 for no connection. */
   readonly failing = new Map<string, number>()
   /** The status that new refunds get. */
   refundStatus = 'succeeded'
@@ -163,9 +193,28 @@ export class StripeStandIn {
     return dispute
   }
 
+  /** Something happened at Stripe, and nobody told the shop. */
+  addEvent(type: string, object: object, created = new Date()): StripeEvent {
+    const event: StripeEvent = { id: `evt_${++this.count}`, object: 'event', type, created: Math.floor(created.getTime() / 1_000), data: { object: structuredClone(object) } }
+    this.events.push(event)
+    this.events.sort((a, b) => b.created - a.created)
+    return event
+  }
+
   /** Sends an event to the webhook of the shop, signed like the real ones. */
-  async sendEvent(shopUrl: string, type: string, object: object, secret = WEBHOOK_SECRET): Promise<number> {
-    const payload = JSON.stringify({ id: `evt_${++this.count}`, object: 'event', type, data: { object } })
+  sendEvent(shopUrl: string, type: string, object: object, secret = WEBHOOK_SECRET, created?: Date): Promise<number> {
+    return this.deliver(shopUrl, this.addEvent(type, object, created), secret)
+  }
+
+  /** What an endpoint with the payload style Thin gets. It is not in the list of events. */
+  sendThinEvent(shopUrl: string, type: string, secret = WEBHOOK_SECRET): Promise<number> {
+    const related = { id: 'pi_1', type: 'payment_intent', url: '/v1/payment_intents/pi_1' }
+    return this.deliver(shopUrl, { id: `evt_${++this.count}`, object: 'v2.core.event', type, created: new Date().toISOString(), livemode: false, related_object: related }, secret)
+  }
+
+  /** Sends it once more, as Stripe does when it did not get an answer. */
+  async deliver(shopUrl: string, event: object, secret = WEBHOOK_SECRET): Promise<number> {
+    const payload = JSON.stringify(event)
     const response = await fetch(new URL('/api/webhooks/stripe', shopUrl), {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'stripe-signature': this.stripe.webhooks.generateTestHeaderString({ payload, secret }) },
@@ -184,14 +233,16 @@ export class StripeStandIn {
     for await (const chunk of req) text += String(chunk)
     const request = `${req.method} ${req.url}`
     this.requests.push(request)
+    if (text) this.inputs.push(decodeURIComponent(text))
     const send = (status: number, body: unknown) => {
       // Without this header, the package of Stripe would try again and make the tests slow.
       res.writeHead(status, { 'content-type': 'application/json', 'stripe-should-retry': 'false' }).end(JSON.stringify(body))
     }
-    if (this.isDown) return send(this.downStatus, { error: { type: 'api_error', message: 'Out of order' } })
+    if (this.isDown) return send(this.downStatus, { error: { type: 'api_error', message: this.downMessage } })
     const key = req.headers['idempotency-key']
     const known = typeof key === 'string' && req.method === 'POST' ? this.answers.get(key) : undefined
-    const [status, body] = known ? [200, known] : this.handle(req.method ?? '', req.url ?? '', new URLSearchParams(text))
+    if (this.failing.get(new URL(req.url ?? '', 'http://stripe').pathname.split('/')[2] ?? '') === 0) return void req.socket.destroy()
+    const [status, body] = known ? [200, known] : this.handle(req.method ?? '', req.url ?? '', new URLSearchParams(text), req.headers.authorization)
     if (typeof key === 'string' && status === 200) this.answers.set(key, structuredClone(body))
     // As it is now, even if something changes while the answer is held back.
     const copy = structuredClone(body)
@@ -229,7 +280,7 @@ export class StripeStandIn {
     return [...this.refunds.values()].filter((refund) => refund.payment_intent === intentId && !['failed', 'canceled'].includes(refund.status))
   }
 
-  private handle(method: string, url: string, input: URLSearchParams): [number, unknown] {
+  private handle(method: string, url: string, input: URLSearchParams, authorization = ''): [number, unknown] {
     const refuse = (message: string, status = 400, code?: string): [number, unknown] => [status, { error: { type: 'invalid_request_error', message, code } }]
     const metadata = Object.fromEntries([...input].flatMap(([name, value]) => (name.startsWith('metadata[') ? [[name.slice(9, -1), value]] : [])))
     const { pathname, searchParams } = new URL(url, 'http://stripe')
@@ -237,22 +288,32 @@ export class StripeStandIn {
     const failure = this.failing.get(resource)
     if (failure === 403) return refuse('The provided key does not have the required permissions for this endpoint.', failure)
     if (failure === 404) return refuse('No such object', failure, 'resource_missing')
-    if (failure) return refuse('Out of order', failure)
+    if (failure) return refuse(this.downMessage, failure)
+    const list = (data: object[]): [number, unknown] => [200, { object: 'list', url: `/v1/${resource}`, has_more: false, data }]
+
+    if (resource === 'webhook_endpoints') return list(this.webhookEndpoints)
+    if (resource === 'payment_method_domains') return list(this.paymentMethodDomains.filter((domain) => domain.domain_name === searchParams.get('domain_name')))
+    if (resource === 'account') return [200, { object: 'account', id: 'acct_1', ...this.account }]
 
     if (resource === 'payment_intents') {
+      if (method === 'GET' && !id) return list([...this.intents.values()].slice(0, 1))
       if (method === 'POST' && !id) {
         if (Number(input.get('amount')) < MIN_AMOUNT) return refuse('Amount must be at least €0.50 eur', 400, 'amount_too_small')
         const intentId = `pi_${++this.count}`
         const intent: Intent = {
           id: intentId, object: 'payment_intent', amount: Number(input.get('amount')), amount_received: 0, currency: input.get('currency') ?? '',
           status: 'requires_payment_method', client_secret: `${intentId}_secret_${this.count}`, metadata, last_payment_error: null,
-          cancellation_reason: null, latest_charge: null,
+          cancellation_reason: null, latest_charge: null, livemode: authorization.includes('_live_'), payment_method_types: ['card', 'link'],
         }
         this.intents.set(intentId, intent)
         return [200, intent]
       }
       const intent = this.intents.get(id)
       if (!intent) return refuse('No such payment_intent', 404, 'resource_missing')
+      const [, publishableKey] = /^Bearer (pk_.*)/.exec(authorization) ?? []
+      if (publishableKey && !(this.publishableKey.test(publishableKey) && searchParams.get('client_secret') === intent.client_secret)) {
+        return refuse(`No such payment_intent for ${publishableKey} and ${searchParams.get('client_secret')}`, 404, 'resource_missing')
+      }
       if (action === 'cancel') {
         if (!CANCELABLE.includes(intent.status)) return refuse(`You cannot cancel this PaymentIntent because it has a status of ${intent.status}.`)
         intent.status = 'canceled'
@@ -262,11 +323,13 @@ export class StripeStandIn {
     }
 
     if (resource === 'charges') {
+      if (!id) return list([...this.charges.values()].slice(0, 1))
       const charge = this.charges.get(id)
       if (!charge) return refuse('No such charge', 404, 'resource_missing')
       return [200, { ...charge, amount_refunded: this.refundsOf(charge.payment_intent).reduce((sum, { amount }) => sum + amount, 0) }]
     }
     if (resource === 'balance_transactions') {
+      if (!id) return list([...this.balanceTransactions.values()].slice(0, 1))
       const transaction = this.balanceTransactions.get(id)
       return transaction ? [200, transaction] : refuse('No such balance_transaction', 404, 'resource_missing')
     }
@@ -294,6 +357,14 @@ export class StripeStandIn {
       }
       const refund = this.refunds.get(id)
       return refund ? [200, refund] : refuse('No such refund', 404, 'resource_missing')
+    }
+    if (resource === 'events') {
+      const types = [...searchParams].filter(([name]) => name.startsWith('types[')).map(([, type]) => type)
+      const since = Number(searchParams.get('created[gte]'))
+      const all = this.events.filter(({ type, created }) => types.includes(type) && created >= since)
+      const start = all.findIndex((event) => event.id === searchParams.get('starting_after')) + 1
+      const end = start + Number(searchParams.get('limit') ?? 10)
+      return [200, { object: 'list', url: '/v1/events', has_more: end < all.length, data: all.slice(start, end) }]
     }
     if (resource === 'disputes' && !id) {
       const data = [...this.disputes.values()].filter((dispute) => dispute.payment_intent === searchParams.get('payment_intent'))
