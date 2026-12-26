@@ -544,6 +544,11 @@ test('of many categories, the first ones are shown and the others on request', a
     await expect(buttons.last()).toHaveText('More categories')
     const before = await buttons.allTextContents()
     await more.focus()
+    // On the phone, the place where the next one comes is half outside of the row. A browser takes that for visible, and does not scroll by itself.
+    await more.evaluate((button) => {
+      const container = button.parentElement
+      if (container) container.scrollLeft += button.getBoundingClientRect().left - container.getBoundingClientRect().right + 60
+    })
     await page.keyboard.press('Enter')
     await expect(more).toHaveCount(0)
     expect((await buttons.allTextContents()).slice(0, 13)).toEqual(before.slice(0, 13))
