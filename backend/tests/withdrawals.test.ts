@@ -1,4 +1,4 @@
-import { api, type OrderStatus } from '@webshop/shared'
+import { api, formatMoney, type OrderStatus } from '@webshop/shared'
 import { ObjectId, type UpdateFilter } from 'mongodb'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -745,6 +745,65 @@ describe('to pay back', () => {
     expect((await refund(order, order.total)).error?.code).toBe('order.wrong_status')
     expect((await close(order)).status).toBe(200)
     expect(await isCounted(order)).toBe(false)
+  })
+})
+
+describe('the email to the shop', () => {
+  const ALERTS = 'alerts@example.com'
+  let other: TestShop
+  let boss: TestClient
+  beforeAll(async () => {
+    other = await TestShop.open({ SHOP_ALERT_EMAIL: ALERTS, LIMIT_WITHDRAWAL: '100/15m' })
+    boss = await other.admin()
+  })
+  afterAll(() => other[Symbol.asyncDispose]())
+  beforeEach(() => other.database.mails.deleteMany({}))
+  const alerts = () => other.database.mails.find({ to: ALERTS }).toArray()
+
+  it('comes once for each new statement, with what is left, and says nothing about the customer', async () => {
+    const order = await paidOrder({ at: other, names: ['Mug', 'Bowl'] })
+    const [mug = '', bowl = ''] = order.productIds
+    await boss.call(api.admin.refundOrder, { params: order.params, body: { refundId: crypto.randomUUID(), amount: 1_000, reason: 'Late', restock: false } })
+    await withdraw(order, [mug])
+    await withdraw(order, [mug])
+    const [alert, ...more] = await alerts()
+    expect(more).toEqual([])
+    expect(alert?.subject).toContain(`A customer withdrew: order ${order.number}`)
+    expect(alert?.text).toContain(`${formatMoney(order.total - 1_000, 'eur')} of the payment is left`)
+    expect(alert?.text).toContain(new URL(`/admin/orders/${order.id}`, other.config.publicUrl).href)
+
+    const { data } = await withdraw(order, [bowl])
+    expect(await alerts()).toHaveLength(2)
+    // The whole order is open now, so the form changes nothing.
+    await sendForm(form(order), other)
+    expect(await alerts()).toHaveLength(2)
+
+    await boss.call(api.admin.closeWithdrawal, { params: order.params, body: { statedAt: data.withdrawal?.statedAt ?? '' } })
+    await sendForm(form(order), other)
+    const all = await alerts()
+    expect(all).toHaveLength(3)
+    for (const { subject, text } of all) expect(subject + text).not.toMatch(new RegExp(`Kiss|Kovács|${order.customer.email}`))
+  })
+
+  it('comes once when the statement is sent at the same moment on two servers', async () => {
+    const order = await paidOrder({ at: other })
+    const servers = [other.services, createServices({ ...other, log: createLog(other.config) })]
+    await Promise.all([...servers, ...servers].map(({ withdrawals }) => withdrawals.withdrawByNumber(form(order), '192.0.2.1')))
+    expect(await alerts()).toHaveLength(1)
+  })
+
+  it('is not there without the statement', async () => {
+    const order = await paidOrder({ at: other })
+    vi.spyOn(other.database.orders, 'replaceOne').mockRejectedValueOnce(new Error('The database is gone'))
+    expect((await withdraw(order)).status).toBe(500)
+    expect(await alerts()).toEqual([])
+  })
+
+  it('is not written without the setting', async () => {
+    const order = await paidOrder()
+    const before = await countMails()
+    await withdraw(order)
+    expect(await countMails()).toBe(before + 1)
   })
 })
 

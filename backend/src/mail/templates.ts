@@ -1,4 +1,4 @@
-import { formatMoney, toDurationText } from '@webshop/shared'
+import { formatMoney, toDurationText, WITHDRAWAL_PAYBACK_DAYS } from '@webshop/shared'
 import type { ObjectId } from 'mongodb'
 import type { OrderDocument, OrderWithdrawal, PolicyVersionDocument } from '../database/documents.ts'
 import type { AccountSettings } from '../settings/accounts.ts'
@@ -34,6 +34,11 @@ const ORDER_ALERTS = {
     subject: 'A refund that does not fit',
     text: (order: string, amount: string) =>
       `Stripe reports a refund of ${amount} for the order ${order} that does not fit what the shop has written down. Look at the payment in the Stripe Dashboard before you pay anything back.`,
+  },
+  withdrawal: {
+    subject: 'A customer withdrew',
+    text: (order: string, amount: string) =>
+      `A customer withdrew from the order ${order} or from a part of it. ${amount} of the payment is left. Pay back or close the request within ${WITHDRAWAL_PAYBACK_DAYS} days, which count from the first statement when the customer adds items.`,
   },
 }
 export type OrderAlert = keyof typeof ORDER_ALERTS
