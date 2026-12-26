@@ -11,9 +11,11 @@ import { Disc } from '../ui/toned.tsx'
 import { TONES, type Look } from '../ui/tones.ts'
 import { lowStockWords } from './lowStockWords.ts'
 import { RevenueChart } from './RevenueChart.tsx'
+import { StripeEvents } from './StripeEvents.tsx'
 
 /** What needs somebody first, then the money. */
-export function Overview({ overview: { openDisputeCount, owedRefundCount, toShipCount, lowStock, revenue, orderCount, days } }: { overview: OverviewDTO }) {
+export function Overview({ overview }: { overview: OverviewDTO }) {
+  const { openDisputeCount, owedRefundCount, toShipCount, lowStock, revenue, orderCount, days } = overview
   const money = useMoney()
   const words = lowStockWords(useConfig().lowStock)
   return (
@@ -32,6 +34,7 @@ export function Overview({ overview: { openDisputeCount, owedRefundCount, toShip
           </div>
         </section>
       )}
+      <StripeEvents webhook={overview.webhook} />
       <div className="grid gap-4 max-sm:gap-3 sm:grid-cols-2 lg:col-span-2 xl:grid-cols-4">
         <Tile look={{ tone: 'blue', icon: Package }} name="To ship" value={formatNumber(toShipCount)}>
           {toShipCount > 0 ? <TextLink to="/admin/orders?toShip=true">Orders to ship</TextLink> : 'No order waits to be shipped.'}
