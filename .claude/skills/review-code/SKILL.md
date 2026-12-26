@@ -66,7 +66,7 @@ model that did not find it. It reviews one of two scopes:
      `kind: "audit"`. Add `model: "<model>"` only when one was named, and `readOnly: true` for someone else's code.
      The result carries the `verdict` and the `openChecks` behind it: `needs-answers` while a lens has failed, a
      finding waits for a run or a refuter, or a sensitive finding or owner call is open. It is the best the change
-     can get: step 7 still decides.
+     can get: step 7 still decides. An audit has no verdict, only the `openChecks`.
      Every lens runs as its own agent on its group's model, a reconcile pass merges duplicates, each blocker, major
      and sensitive finding meets a refuter on the other model, and three voters judge the rest. It costs roughly 15
      to 30 agents: recommend it for a large scope, a change of payments, stock or the API, a sensitive area, every audit, or
