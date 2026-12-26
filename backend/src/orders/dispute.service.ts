@@ -2,8 +2,9 @@ import { isDeepStrictEqual } from 'node:util'
 import type { OrderEventType } from '@webshop/shared'
 import type { ObjectId } from 'mongodb'
 import type Stripe from 'stripe'
-import type { OrderDispute } from '../database/documents.ts'
-import { Errors } from '../errors.ts'
+import type { OrderDispute, OrderDocument } from '../database/documents.ts'
+import { AppError, Errors } from '../errors.ts'
+import type { Logger } from '../log.ts'
 import { addEvent, type OrderStore } from './order.store.ts'
 import { disputeStateOf, isOpenState, settleMoney, stateOfStatus } from './orderMoney.ts'
 import type { StripeGateway } from './stripe.gateway.ts'
@@ -18,10 +19,12 @@ const MAX_ROUNDS = 3
 export class DisputeService {
   private readonly store: OrderStore
   private readonly gateway: StripeGateway
+  private readonly log: Logger
 
-  constructor(store: OrderStore, gateway: StripeGateway) {
+  constructor(store: OrderStore, gateway: StripeGateway, log: Logger) {
     this.store = store
     this.gateway = gateway
+    this.log = log
   }
 
   async read(disputeId: string): Promise<Stripe.Dispute> {
@@ -45,6 +48,17 @@ export class DisputeService {
   /** For a decision that cannot wait for the reports of Stripe. */
   async applyAll(orderId: ObjectId, paymentIntentId: string): Promise<void> {
     for (const { id } of await this.gateway.listDisputes(paymentIntentId)) await this.apply(orderId, id)
+  }
+
+  /** The report that a dispute ended can get lost, and then nothing else would end it here. Without an answer of Stripe, the stored one stays. */
+  async refreshOpen({ _id: orderId, paymentIntentId, disputes }: OrderDocument): Promise<void> {
+    if (!paymentIntentId || !disputes.some(({ isOpen }) => isOpen)) return
+    try {
+      await this.applyAll(orderId, paymentIntentId)
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error
+      this.log.warn({ err: error, orderId }, 'The disputes of an order could not be read from Stripe')
+    }
   }
 
   /** Returns whether the order knew all of it already. */

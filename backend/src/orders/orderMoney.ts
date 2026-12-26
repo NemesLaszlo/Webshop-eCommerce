@@ -60,6 +60,25 @@ export const refundableOf = (order: OrderDocument): number => (isBlocked(order) 
 /** False when the whole amount went back, is on its way, is owed or was taken by the bank. `KEEPS_MONEY` is the same rule for a query. */
 export const keepsMoney = (order: OrderDocument): boolean => owedOf(order) < restOf(order)
 
+/**
+ * The ids of the refunds that failed here but not at Stripe, and that still have to be looked at. What an admin records as paid back another way
+ * settles the oldest ones first. A new refund at Stripe settles none: it can have repeated another one, and a warning too many is better than money
+ * that goes back twice.
+ */
+export function contradictedRefundsOf({ refunds }: OrderDocument): Set<string> {
+  const amounts = new Map<string, number>()
+  for (const { id, amount, status, isSucceededAtStripe, isOutsideStripe } of refunds) {
+    if (status === 'failed' && isSucceededAtStripe) amounts.set(id, amount)
+    let recorded = isOutsideStripe ? amount : 0
+    for (const [contradictedId, left] of amounts) {
+      const settled = Math.min(left, recorded)
+      recorded -= settled
+      amounts.set(contradictedId, left - settled)
+    }
+  }
+  return new Set([...amounts].flatMap(([id, left]) => (left > 0 ? [id] : [])))
+}
+
 /** The same as `restOf`, for the database, with 0 for a `lostAmount` that is missing. */
 export const REST = { $subtract: ['$totals.total', { $add: ['$refundedAmount', { $ifNull: ['$lostAmount', 0] }] }] }
 /** Is something owed that the bank did not take? Only together with `owedAmount` above zero. */
