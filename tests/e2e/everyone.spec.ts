@@ -1,32 +1,37 @@
 import AxeBuilder from '@axe-core/playwright'
 import type { Locator, Page } from '@playwright/test'
 import { api, type AdminPaymentDTO } from '@webshop/shared'
-import { ADDRESS, call, payOrder, placeOrder, placePaidOrder, unique } from './support/shop.ts'
+import { ADDRESS, call, PASSWORD, payOrder, placeOrder, placePaidOrder, unique } from './support/shop.ts'
 import { CARDS } from './support/stripe.ts'
-import { expect, fillCart, holdBack, menu, signUp, signUpAdmin, test } from './support/test.ts'
+import { askForLink, expect, fillCart, finishAccount, holdBack, linkTo, menu, signUp, signUpAdmin, test } from './support/test.ts'
 
 /** A page, with something that is there only when all of it has arrived, and what has to be opened first. */
 interface View { path: string; ready: (page: Page) => Locator; open?: (page: Page) => Promise<void> }
 const heading = (name: string | RegExp) => (page: Page) => page.getByRole('heading', { name })
 const click = (name: string) => (page: Page) => page.getByRole('button', { name }).click()
 
-/** The rules of WCAG 2.2 AA that a program can check, and no sideways scrolling on a small phone. */
-async function check(page: Page, views: View[]): Promise<void> {
+/** The rules of WCAG 2.2 AA that a program can check, and no sideways scrolling on a small phone, for the page as it is now. */
+async function checkNow(page: Page, what: string): Promise<void> {
   const size = page.viewportSize() ?? { width: 1280, height: 720 }
+  for (const width of new Set([size.width, 360])) {
+    await page.setViewportSize({ width, height: size.height })
+    const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()
+    expect.soft(violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ html, failureSummary }) => `${html} ${failureSummary}`).join('\n')}`), `${what} at ${width} pixels`).toEqual([])
+  }
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  expect.soft(overflow, `${what} scrolls sideways at 360 pixels`).toBe(0)
+  await page.setViewportSize(size)
+}
+
+/** Opens every page and checks it. */
+async function check(page: Page, views: View[]): Promise<void> {
   for (const { path, ready, open } of views) {
     await test.step(path, async () => {
-      await page.setViewportSize(size)
       await page.goto(path)
       await expect(ready(page).first()).toBeVisible()
       await open?.(page)
       if (open) await expect(page.getByRole('dialog')).toBeVisible()
-      for (const width of new Set([size.width, 360])) {
-        await page.setViewportSize({ width, height: size.height })
-        const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()
-        expect.soft(violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ html, failureSummary }) => `${html} ${failureSummary}`).join('\n')}`), `${path} at ${width} pixels`).toEqual([])
-      }
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-      expect.soft(overflow, `${path} scrolls sideways at 360 pixels`).toBe(0)
+      await checkNow(page, path)
     })
   }
 }
@@ -42,6 +47,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     test('of visitors', async ({ page, shop }) => {
       const product = await shop.product({ name: `${LONG} ${unique()}`, description: `${LONG}\n- One\n- Two` })
       const soldOut = await shop.product({ stock: 0 })
+      const { email, token } = await askForLink(page, `${unique()}.${LONG.toLowerCase()}@example.com`)
       await fillCart(page, [{ productId: product.id, quantity: 20 }, { productId: soldOut.id, quantity: 1 }, { productId: '0'.repeat(24), quantity: 1 }])
       await check(page, [
         { path: '/cart', ready: (on) => on.getByText('no longer sold') },
@@ -52,15 +58,68 @@ for (const colorScheme of ['light', 'dark'] as const) {
         { path: '/payment-and-shipping', ready: heading('Payment and shipping') },
         { path: '/login', ready: heading('Sign in') },
         { path: '/register', ready: heading('Create an account') },
+        { path: '/register/confirm', ready: (on) => on.getByText('Open the link from the email again.') },
+        { path: `/register/confirm#${token}`, ready: (on) => on.getByLabel('Password', { exact: true }) },
+        { path: '/register/confirm#dead', ready: (on) => on.getByText('This link does not work any more.') },
+        { path: '/confirm-email', ready: (on) => on.getByText('Open the link from the email again.') },
+        { path: '/confirm-email#dead', ready: (on) => on.getByText('This link does not work any more.') },
         { path: '/forgot-password', ready: heading('Forgot your password?') },
         { path: '/reset-password', ready: heading('Set a new password') },
         { path: '/reset-password#token', ready: (on) => on.getByLabel('New password', { exact: true }) },
         { path: '/nothing', ready: heading('There is nothing here') },
       ])
+      await page.goto('/register')
+      await page.getByRole('textbox', { name: 'Email' }).fill(email)
+      await page.getByRole('button', { name: 'Send link' }).click()
+      await expect(page.getByRole('status').filter({ hasText: email })).toBeVisible()
+      await checkNow(page, 'registering, after the link was sent')
+    })
+
+    test('after a link from an email', async ({ page }) => {
+      const longAddress = () => `${unique()}.${LONG.toLowerCase()}@example.com`
+      const main = page.getByRole('main')
+      const password = page.getByLabel('Your password')
+      const askToChange = async (address: string) => {
+        await page.goto('/account')
+        await page.getByRole('textbox', { name: 'Email' }).fill(address)
+        await password.fill(PASSWORD)
+        await page.getByRole('button', { name: 'Save' }).click()
+        await expect(page.getByText(`We sent a link to ${address}.`)).toBeVisible()
+      }
+      const confirm = async (address: string) => {
+        await page.goto((await linkTo(address)).href)
+        await password.fill(PASSWORD)
+        await page.getByRole('button', { name: 'Confirm' }).click()
+        await expect(page.getByRole('heading', { name: 'Your email address was changed' })).toBeVisible()
+      }
+
+      const { href } = await askForLink(page, longAddress())
+      await signUp(page)
+      await page.goto(href)
+      await expect(main.getByText('Creating this account signs you out')).toBeVisible()
+      await checkNow(page, 'a new account while somebody is signed in')
+      await finishAccount(page)
+      await expect(page.getByRole('heading', { name: 'Your account is ready' })).toBeVisible()
+      await checkNow(page, 'the account is ready')
+
+      const [second, third] = [longAddress(), longAddress()]
+      await askToChange(second)
+      await checkNow(page, 'the profile, after a link was sent')
+      await confirm(second)
+      await expect(main.getByRole('link', { name: 'Go to your account' })).toBeVisible()
+      await checkNow(page, 'the address was changed')
+      await askToChange(third)
+      await signUp(page)
+      await confirm(third)
+      await expect(main.getByRole('button', { name: 'Sign out and sign in again' })).toBeVisible()
+      await checkNow(page, 'the address was changed where somebody else is signed in')
     })
 
     test('of customers', async ({ page, shop }) => {
-      await signUp(page, LONG)
+      const email = await signUp(page, LONG)
+      const newEmail = `${LONG.toLowerCase()}.${email}`
+      await call(page.request, api.account.updateProfile, { body: { name: LONG, email: newEmail, password: PASSWORD } })
+      const { token } = await linkTo(newEmail)
       const product = await shop.product({ name: `${LONG} ${unique()}` })
       const items = [{ productId: product.id, quantity: 1 }]
       await check(page, [{ path: '/orders', ready: heading('No orders yet') }])
@@ -76,6 +135,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         { path: '/orders', ready: (on) => on.getByRole('link', { name: paid.number }) },
         { path: `/products/${product.slug}`, ready: heading('Your review') },
         { path: '/account', ready: heading('Password') },
+        { path: `/confirm-email#${token}`, ready: (on) => on.getByLabel('Your password') },
         { path: '/account', ready: heading('Password'), open: click('Delete account') },
       ])
     })

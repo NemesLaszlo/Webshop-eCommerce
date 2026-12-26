@@ -40,7 +40,8 @@ shop.example.com {
 }
 ```
 
-Register in the shop, open the link in the email, and choose a name and a password. Then make your account an admin:
+The first admin needs a mail server that works, because every new account does. Register in the shop, open the link in the email, and choose a name and
+a password. Then make your account an admin:
 
 ```bash
 docker compose exec shop node backend/dist/cli.js admin you@example.com

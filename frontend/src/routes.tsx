@@ -27,9 +27,11 @@ export const router = createBrowserRouter([
           { path: 'products/:slug', lazy: () => import('./shop/ProductPage.tsx') },
           { path: 'cart', lazy: () => import('./shop/CartPage.tsx') },
           { path: 'payment-and-shipping', lazy: () => import('./shop/PaymentAndShippingPage.tsx') },
-          { path: 'login', lazy: () => import('./account/LoginPage.tsx') },
           { path: 'register', lazy: () => import('./account/RegisterPage.tsx') },
-          // The emails of the server lead to these two and to orders/:id.
+          // The emails of the server lead to these five and to orders/:id.
+          { path: 'register/confirm', lazy: () => import('./account/ConfirmRegistrationPage.tsx') },
+          { path: 'confirm-email', lazy: () => import('./account/ConfirmEmailPage.tsx') },
+          { path: 'login', lazy: () => import('./account/LoginPage.tsx') },
           { path: 'forgot-password', lazy: () => import('./account/ForgotPasswordPage.tsx') },
           { path: 'reset-password', lazy: () => import('./account/ResetPasswordPage.tsx') },
           {

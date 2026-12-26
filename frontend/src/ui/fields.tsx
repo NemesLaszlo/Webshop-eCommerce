@@ -27,7 +27,7 @@ export function FieldFrame({ label, hint, error, isLabelHidden = false, classNam
 }
 
 type TextFieldProps = Omit<FieldProps<string>, 'value'> & { value: string | undefined; label: string; hint?: ReactNode; isLabelHidden?: boolean; className?: string; isSecret?: boolean; button?: ReactNode }
-  & Pick<InputHTMLAttributes<HTMLInputElement>, 'type' | 'autoComplete' | 'inputMode'>
+  & Pick<InputHTMLAttributes<HTMLInputElement>, 'type' | 'autoComplete' | 'inputMode' | 'readOnly'>
 
 export function TextField({ label, hint, error, isLabelHidden = false, className = '', isSecret = false, button, value, onChange, type = 'text', ...props }: TextFieldProps) {
   return (
@@ -36,7 +36,7 @@ export function TextField({ label, hint, error, isLabelHidden = false, className
         <div className="relative">
           <input
             {...props} id={id} type={type} value={value ?? ''} aria-invalid={Boolean(error)} aria-describedby={describedBy}
-            onChange={(event) => onChange(isSecret ? event.target.value : toOneLine(event.target.value))} className={`${FIELD} ${button ? 'pr-16' : ''}`}
+            onChange={(event) => onChange(isSecret ? event.target.value : toOneLine(event.target.value))} className={`${FIELD} read-only:bg-ink/5 ${button ? 'pr-16' : ''}`}
           />
           {button}
         </div>

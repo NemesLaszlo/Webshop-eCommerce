@@ -1,29 +1,47 @@
-import { api, MIN_PASSWORD_LENGTH, registerDTO } from '@webshop/shared'
+import { api, registerDTO } from '@webshop/shared'
+import { Mail } from 'lucide-react'
+import { useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router'
 import { call } from '../api/client.ts'
-import { useSessionActions, useUser } from '../api/queries.ts'
+import { useUser } from '../api/queries.ts'
 import { readNextPage, withNext } from '../lib/nextPage.ts'
-import { placeError } from '../lib/serverErrors.ts'
 import { useForm } from '../lib/useForm.ts'
-import { Button, ErrorNote, TextLink } from '../ui/controls.tsx'
-import { PasswordField, TextField } from '../ui/fields.tsx'
+import { Button, ErrorNote, Notice, TextLink } from '../ui/controls.tsx'
+import { TextField } from '../ui/fields.tsx'
 import { AuthPage } from './AuthPage.tsx'
 
 export function Component() {
   const [params] = useSearchParams()
-  const { setUser } = useSessionActions()
-  const form = useForm(registerDTO, { name: '', email: '', password: '' }, async (body) =>
-    setUser(await call(api.account.register, { body }).catch(placeError({ 'account.email_taken': 'email' }))))
+  const [sentTo, setSentTo] = useState('')
+  const form = useForm(registerDTO, { email: '' }, async (body) => {
+    await call(api.account.register, { body })
+    setSentTo(body.email)
+  })
+  // Also the way on when the link was opened in another tab: this one notices it when somebody comes back.
   if (useUser()) return <Navigate to={readNextPage(params)} replace />
+  const signIn = withNext('/login', params)
   return (
-    <AuthPage title="Create an account" below={<>Already a customer? <TextLink to={withNext('/login', params)} replace>Sign in</TextLink></>}>
+    <AuthPage
+      title="Create an account"
+      below={sentTo
+        ? <>Opened the link on another device or in your mail app? <TextLink to={signIn} replace>Sign in here to go on</TextLink></>
+        : <>Already a customer? <TextLink to={signIn} replace>Sign in</TextLink></>}
+    >
       <form noValidate onSubmit={form.submit} className="space-y-4">
-        <TextField {...form.field('name')} label="Name" autoComplete="name" />
+        <p className="text-sm">We send you a link. Open it to choose a name and a password.</p>
         <TextField {...form.field('email')} label="Email" type="email" autoComplete="username" />
-        <PasswordField {...form.field('password')} label="Password" hint={`At least ${MIN_PASSWORD_LENGTH} characters.`} autoComplete="new-password" />
         <ErrorNote>{form.error}</ErrorNote>
-        <Button type="submit" look="primary" className="w-full" isBusy={form.isBusy}>Create account</Button>
+        <Button type="submit" look={sentTo ? 'plain' : 'primary'} className="w-full" isBusy={form.isBusy}>{sentTo ? 'Send again' : 'Send link'}</Button>
       </form>
+      {/* The same words for every address, also when nothing was sent, or anybody could find out who shops here. */}
+      <div role="status">
+        {sentTo && !form.isBusy && !form.error && (
+          <Notice look={{ tone: 'green', icon: Mail }} className="mt-4">
+            <p>Look for our email in the mailbox of <strong>{sentTo}</strong>. The link in it works for 24 hours.</p>
+            <p className="mt-2">Not there? Look in the spam folder, or correct the address and send it again. One address gets at most three emails an hour.</p>
+          </Notice>
+        )}
+      </div>
     </AuthPage>
   )
 }

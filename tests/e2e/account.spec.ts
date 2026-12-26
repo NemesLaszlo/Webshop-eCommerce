@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { api } from '@webshop/shared'
-import { ADDRESS, call, PASSWORD, placeOrder, placePaidOrder, unique } from './support/shop.ts'
-import { comeBack, expect, fillCart, holdBack, menu, signIn, signUp, signUpAdmin, test } from './support/test.ts'
+import { ADDRESS, call, PASSWORD, placeOrder, placePaidOrder } from './support/shop.ts'
+import { comeBack, expect, fillCart, holdBack, linkTo, menu, signIn, signUp, signUpAdmin, test } from './support/test.ts'
 
 test('a forgotten password is replaced with the link from the email, and old sessions end', { tag: '@everywhere' }, async ({ page, openOther, shop }) => {
   const email = await signUp(page)
@@ -125,7 +125,7 @@ test('years after the account was deleted, an order does not say any more who ma
   await customer.goto('/account')
   await customer.getByRole('button', { name: 'Delete account' }).click()
   const dialog = customer.getByRole('dialog')
-  await expect(dialog.getByText('Your name, email and shipping address are removed from an order 8 full calendar years after the year in which you ordered.')).toBeVisible()
+  await expect(dialog.getByText('Your name, email and shipping address, except the country, are removed from an order 8 full calendar years after the year in which you ordered.')).toBeVisible()
   await dialog.getByLabel('Your password').fill(PASSWORD)
   await dialog.getByRole('button', { name: 'Delete account' }).click()
   await expect(menu(customer).getByRole('link', { name: 'Sign in' })).toBeVisible()
@@ -168,7 +168,8 @@ test('somebody who stays on the page while signing out sees that it worked', asy
   file.release()
 })
 
-test('after signing out, the next person starts with nothing of the last one', async ({ page, shop }) => {
+test('after signing out, the next person starts with nothing of the last one', async ({ page, openOther, shop }) => {
+  const nextEmail = await signUp(await openOther(), 'Somebody Else')
   const { id } = await shop.product()
   await signUp(page)
   const order = await placeOrder(page.request, [{ productId: id, quantity: 1 }])
@@ -182,10 +183,6 @@ test('after signing out, the next person starts with nothing of the last one', a
   await expect(page.getByRole('link', { name: 'Cart', exact: true })).toBeVisible()
 
   await menu(page).getByRole('link', { name: 'Sign in' }).click()
-  await page.getByRole('link', { name: 'Create an account' }).click()
-  await page.getByRole('textbox', { name: 'Name' }).fill('Somebody Else')
-  await page.getByRole('textbox', { name: 'Email' }).fill(`${unique()}@example.com`)
-  await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
   // The answer is held back, so that an old one would be seen.
   let release = () => {}
   const isReleased = new Promise<void>((resolve) => { release = resolve })
@@ -193,7 +190,7 @@ test('after signing out, the next person starts with nothing of the last one', a
     await isReleased
     await route.continue()
   })
-  await page.getByRole('button', { name: 'Create account' }).click()
+  await signIn(page, nextEmail)
   await menu(page).getByRole('link', { name: 'Orders' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Orders' })).toBeVisible()
   // Looked at once, without waiting until it is right.
@@ -310,15 +307,23 @@ test('a new email address needs the password, and the form says so at the field'
   await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0)
   await password.fill(PASSWORD)
   await save.click()
-  await expect(page.getByText('Saved.')).toBeVisible()
+  await expect(page.getByText(`We sent a link to new-${email}. Until you open it, your address stays ${email}.`)).toBeVisible()
   await expect(name).toHaveValue('Anna Maria Kiss')
-  expect(await shop.mailTo(email, /./)).toContain(`new-${email}`)
+  await expect(address).toHaveValue(email)
+  await expect(password).toHaveCount(0)
+  expect(await shop.mailTo(email, 'A new email address for your account')).toContain(`new-${email}`)
 
-  // Changed again somewhere else. This page still has the old address, so for the server it is a change.
-  await call(page.request, api.account.updateProfile, { body: { name: 'Anna', email: `newer-${email}`, password: PASSWORD } })
+  // Confirmed somewhere else. This page still has the old address, so for the server it is a change back, which nobody wants.
+  await call(page.request, api.account.confirmEmail, { body: { token: (await linkTo(`new-${email}`)).token, password: PASSWORD } })
   await name.fill(ADDRESS.name)
   await save.click()
-  await expect(password).toHaveAccessibleDescription('Enter your password to change the email.')
+  await expect(page.getByRole('main').getByRole('alert')).toHaveText('The email address of your account has changed. Please check it and save again.')
+  await expect(address).toHaveValue(`new-${email}`)
+  await expect(name).toHaveValue(ADDRESS.name)
+  await expect(password).toHaveCount(0)
+  await save.click()
+  await expect(page.getByText('Saved.')).toBeVisible()
+  expect(await call(page.request, api.account.session, {})).toMatchObject({ user: { name: ADDRESS.name, email: `new-${email}` } })
 })
 
 test('a page that opens does not take the focus out of a field', async ({ page }) => {

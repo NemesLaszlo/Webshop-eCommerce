@@ -17,8 +17,8 @@ Only customers who bought a product can review it, once, and they can change the
 
 ### Ordering
 
-The cart is kept in the browser, without an account. An account is needed to order. Whoever has none makes one on the way and comes back to the
-checkout.
+The cart is kept in the browser, without an account. An account is needed to order. Whoever has none [makes one](#making-an-account) on the way,
+and the cart stays.
 
 ![The checkout with the shipping address and the order](images/checkout.webp)
 
@@ -43,10 +43,24 @@ may ask for an approval. An order that is not paid in time is canceled and costs
 The page of the order shows its state, the address and what happened when. When the way it was paid is known, it is there too, for example "Visa ending in
 4242". Emails arrive when it is paid, shipped or refunded, and when it was canceled because nobody paid.
 
+### Making an account
+
+1. Enter an email address. The page stays open, so a typo can be corrected and the link sent again. One address gets at most three emails an hour.
+2. Open the link in the email. It works for 24 hours. Choose a name and a password, and you are signed in.
+
+Opened in the same browser, the link leads on to the cart, and the page where you began goes on to the checkout when you come back to it. On another
+device, or in the browser of a mail app, make the account there. Then sign in where you began. The cart is still there.
+
+The page says the same whether the address has an account or not. An address that has one gets an email that says so, with the ways to sign in and to
+set a new password.
+
 ### The account
 
 Change the name, email address and password, sign out, or delete the account. A forgotten password is replaced with a link that is sent by email,
 works once and is valid for an hour. A new password signs out everywhere else.
+
+A new email address needs the password and gets a link too. Until somebody opens it and enters the password once more, the account keeps the old address.
+The old address gets an email about the change. If it was not you, set a new password, and the link stops working.
 
 ### On a phone
 
