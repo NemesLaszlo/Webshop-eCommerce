@@ -21,7 +21,7 @@ const PATH = ['pendingPayment', 'paid', 'shipped', 'delivered'] as const
  * then what ended it.
  */
 export function toSteps(order: OrderDTO): OrderStep[] {
-  const { status, moneyBack, cancelReason } = order
+  const { status, cancelReason } = order
   const dates = { pendingPayment: order.createdAt, paid: order.paidAt, shipped: order.shipment?.shippedAt, delivered: order.deliveredAt }
   const steps = PATH.map((step, i): OrderStep => ({
     ...(step === 'pendingPayment' ? { name: 'Ordered', look: ORDERED_LOOK } : { name: STATUS_NAMES[step], look: STATUS_LOOKS[step] }),
@@ -32,8 +32,8 @@ export function toSteps(order: OrderDTO): OrderStep[] {
   if (status === 'cancelled') {
     return [...done, { name: cancelReason ? CANCEL_TEXTS[cancelReason].short : STATUS_NAMES.cancelled, look: STATUS_LOOKS.cancelled, at: order.cancelledAt, isDone: true }]
   }
-  // The shop knows how much went back, but not a single day for it: it can be several refunds.
-  if (status === 'refunded') return [...done, { name: STATUS_NAMES.refunded, look: STATUS_LOOKS.refunded, note: formatMoney(moneyBack.paid, order.currency), isDone: true }]
+  // All of it went back, by refunds or through the bank. There is no single day for it: it can be several of them.
+  if (status === 'refunded') return [...done, { name: STATUS_NAMES.refunded, look: STATUS_LOOKS.refunded, note: formatMoney(order.totals.total, order.currency), isDone: true }]
   if (status === 'paid' && !order.isToBeShipped) return [...done, { name: 'Not shipped', look: { tone: 'gray', icon: Ban }, isDone: true }]
   return steps
 }
