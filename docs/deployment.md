@@ -121,7 +121,7 @@ server refuses the password.
 | `PORT` | `5000`, in Docker `8080` | where the server listens |
 | `TRUST_PROXY` | `0` | how many proxies stand in front, from 0 to 10 |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` or `silent` |
-| `MONGODB_URI` | `mongodb://localhost:27017/webshop?replicaSet=rs0&directConnection=true`, in Docker the database of the Compose file | it must be a replica set, because of the transactions |
+| `MONGODB_URI` | `mongodb://localhost:27017/webshop?replicaSet=rs0&directConnection=true`, in Compose the database of the Compose file | it must be a replica set, because of the transactions |
 
 The image sets `NODE_ENV=production`. To run a real shop without Docker, set it yourself: only then does the shop insist on `https`, block the demo accounts and
 hide the demo texts.

@@ -160,7 +160,7 @@ order has a mark. After you changed from test keys to live ones, or back, the sh
 | An order with real money in a shop with test keys | cannot be refunded, recorded as paid back another way, canceled or paid until the live keys are back, and its goods stay reserved |
 
 The shop does not know the kind of orders from before the end of December 2026. One that still waits for its payment learns it from the next news about it. One that was paid
-does not: it has no mark and counts on the overview. The command below asks Stripe. With `--yes`, it deletes the test orders and marks the real ones.
+does not: it has no mark and counts on the overview. The command below asks Stripe. With `--yes` and the test keys, it deletes the test orders. With the live keys, it marks the real ones.
 
 ### Deleting test orders
 
@@ -275,7 +275,7 @@ docker compose exec shop node backend/dist/cli.js check-stripe
 ```
 
 It prints a line for each check, with `ok`, `PROBLEM` or `not checked`. Only `PROBLEM` ends with the exit code 1. A right that the key lacks is `not checked`, except Payment
-Intents, which is a `PROBLEM`. So read these lines too. The command only tries to read, so it does not show whether the key may pay money back:
+Intents, which is a `PROBLEM`. So read these lines too. For refunds, it only tries to read, so it does not show whether the key may pay money back:
 
 - Stripe takes the secret key, and the key may read what the shop needs. For each right that is missing, it says what the shop loses.
 - The clock of the server is at most 5 minutes off.
