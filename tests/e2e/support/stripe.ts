@@ -40,12 +40,12 @@ async function change(id: string, values: object): Promise<void> {
   if (!response.ok) throw new Error(await response.text())
 }
 export const setPayment = (id: string, status: PaymentStatus, error?: string) => change(id, { status, error })
-/** What became of the refunds of a payment, also of those that follow. */
-export const setRefunds = (id: string, refundStatus: 'pending' | 'succeeded' | 'failed') => change(id, { refundStatus })
+/** What became of the refunds of a payment, also of those that follow. One that failed stays so, as at Stripe, but not with `isAlsoFailed`. */
+export const setRefunds = (id: string, refundStatus: 'pending' | 'succeeded' | 'failed', isAlsoFailed = false) => change(id, { refundStatus, isAlsoFailed })
 
-/** A customer disputes a payment. The shop reads it from Stripe, so the event alone is not enough. */
-export async function setDispute(id: string, paymentId: string, status: string): Promise<void> {
-  const response = await fetch(`${CONTROL_URL}/disputes`, { method: 'POST', body: JSON.stringify({ id, paymentId, status }) })
+/** A customer disputes a payment, or their bank decides. Without `details`, it is about the whole payment. The shop does not know it yet. */
+export async function setDispute(id: string, paymentId: string, status: string, details?: { amount?: number; currency?: string }): Promise<void> {
+  const response = await fetch(`${CONTROL_URL}/disputes`, { method: 'POST', body: JSON.stringify({ id, paymentId, status, details }) })
   if (!response.ok) throw new Error(await response.text())
 }
 
@@ -53,6 +53,12 @@ export async function setDispute(id: string, paymentId: string, status: string):
 export async function tellShop(type: string, object: object): Promise<void> {
   const status = await new StripeStandIn().sendEvent(SHOP_URL, type, object)
   if (status !== 200) throw new Error(`The shop answered ${status} to ${type}`)
+}
+
+/** The same, and the shop hears of it. It reads the dispute from Stripe, so the event alone is not enough. */
+export async function reportDispute(...dispute: Parameters<typeof setDispute>): Promise<void> {
+  await setDispute(...dispute)
+  await tellShop('charge.dispute.updated', { id: dispute[0] })
 }
 
 /** Answers for every address of Stripe that a browser asks. */

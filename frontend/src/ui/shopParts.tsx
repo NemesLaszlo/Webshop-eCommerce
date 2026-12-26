@@ -1,4 +1,4 @@
-import { imageUrl, IMAGE_SIZES, type AddressDTO, type Currency, type ImageSize, type TotalsDTO } from '@webshop/shared'
+import { imageUrl, IMAGE_SIZES, type AddressDTO, type Currency, type ImageSize, type OrderDTO, type TotalsDTO } from '@webshop/shared'
 import { ImageOff, Search, Star } from 'lucide-react'
 import { useState } from 'react'
 import { countryName, useMoney } from '../lib/format.ts'
@@ -39,10 +39,11 @@ export function Rating({ value, count }: { value: number | null; count?: number 
   )
 }
 
-export function Totals({ totals, taxPercent, refunded = 0, currency }: {
+export function Totals({ totals, taxPercent, moneyBack, currency }: {
   totals: TotalsDTO
   taxPercent: number
-  refunded?: number
+  /** Of an order that was paid. */
+  moneyBack?: OrderDTO['moneyBack']
   /** Of the order. Without one, that of the shop. */
   currency?: Currency
 }) {
@@ -54,7 +55,8 @@ export function Totals({ totals, taxPercent, refunded = 0, currency }: {
       <div className={row}><dt>Shipping</dt><dd>{totals.shipping ? money(totals.shipping) : <span className="font-medium text-green">Free</span>}</dd></div>
       <div className={`${row} border-t border-line pt-2.5 font-heading text-lg font-bold`}><dt>Total</dt><dd>{money(totals.total)}</dd></div>
       {taxPercent > 0 && <div className={`${row} text-muted`}><dt>Including tax ({taxPercent}%)</dt><dd>{money(totals.tax)}</dd></div>}
-      {refunded > 0 && <div className={row}><dt>Refunded</dt><dd>−{money(refunded)}</dd></div>}
+      {moneyBack && moneyBack.paid > 0 && <div className={row}><dt>Refunded</dt><dd>−{money(moneyBack.paid)}</dd></div>}
+      {moneyBack && moneyBack.reversed > 0 && <div className={row}><dt>Taken back by the bank</dt><dd>−{money(moneyBack.reversed)}</dd></div>}
     </dl>
   )
 }

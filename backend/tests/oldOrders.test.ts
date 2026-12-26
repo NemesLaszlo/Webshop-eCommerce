@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { OrderDocument } from '../src/database/documents.ts'
 import { createLog } from '../src/log.ts'
 import { startOfKeptYears } from '../src/orders/oldOrder.service.ts'
+import { SHOP_REASONS } from '../src/orders/refund.service.ts'
 import { createJobs, createServices } from '../src/services.ts'
 import { PASSWORD, TestShop, type TestClient } from './support/shop.ts'
 
@@ -154,6 +155,55 @@ describe('what is removed', () => {
     ])
   })
 
+  it('is also why money was paid back another way, but not that it was, nor what Stripe said about a refund', async () => {
+    const { customer, id, intentId } = await oldOrder()
+    shop.stripe.refundRefusal = 'The card is closed.'
+    await refund(id, 1_000)
+    shop.stripe.refundRefusal = null
+    const body = { refundId: crypto.randomUUID(), amount: 1_000, reason: 'To the account of Anna Kiss' }
+    expect((await admin.call(api.admin.settleRefund, { params: { id: id.toHexString() }, body })).status).toBe(200)
+    const tooHigh = { id: 're_too_high', object: 'refund' as const, amount: 5_990, payment_intent: intentId, status: 'succeeded', failure_reason: null, metadata: {} }
+    shop.stripe.refunds.set(tooHigh.id, tooHigh)
+    await shop.stripe.sendEvent(shop.url, 'refund.created', tooHigh)
+    await deleteAccount(customer)
+    const before = await stored(id)
+
+    await runJob()
+    const after = await stored(id)
+    expect(after.refunds[1]).toEqual({ ...before.refunds[1], reason: '' })
+    expect(after.refunds[1]).toMatchObject({ amount: 1_000, isOutsideStripe: true })
+    expect(after.events.slice(-3)).toMatchObject([
+      { type: 'refundFailed', note: 'The card is closed.' }, { type: 'refundSucceeded', by: 'Shop Admin', note: '' }, { type: 'refundFailed', note: before.events.at(-1)?.note },
+    ])
+    expect(JSON.stringify(after)).not.toMatch(/kiss/i)
+  })
+
+  it('is not the note that the shop could not check at Stripe what was paid back another way', async () => {
+    const { customer, id, intentId } = await oldOrder()
+    shop.stripe.refundRefusal = 'The card is closed.'
+    await refund(id, 1_000)
+    shop.stripe.intents.delete(intentId)
+    const { stripe } = shop.config
+    const { refunds } = createServices({ ...shop, config: { ...shop.config, stripe: { ...stripe, secretKey: 'sk_live_other' } }, log: createLog(shop.config) })
+    await refunds.recordOutside(id, { refundId: crypto.randomUUID(), amount: 1_000, reason: 'To the account of Anna Kiss' }, 'Shop Admin')
+    await deleteAccount(customer)
+    await runJob()
+    const { events, personalDataRemovedAt } = await stored(id)
+    expect(personalDataRemovedAt).toEqual(expect.any(Date))
+    expect(events.slice(-2)).toMatchObject([{ type: 'refundRequested', note: SHOP_REASONS.unchecked }, { type: 'refundSucceeded', note: '' }])
+  })
+
+  it('also goes when a refund failed and the bank took all of the money, because then nothing is owed', async () => {
+    const { customer, id, intentId } = await oldOrder()
+    shop.stripe.refundRefusal = 'The card is closed.'
+    await refund(id, 1_000)
+    await shop.stripe.sendEvent(shop.url, 'charge.dispute.closed', shop.stripe.setDispute('dp_all', intentId, 'lost'))
+    await deleteAccount(customer)
+    expect(await stored(id)).toMatchObject({ owedAmount: 1_000, personalDataRemovedAt: null })
+    await runJob()
+    expect((await stored(id)).personalDataRemovedAt).toBeInstanceOf(Date)
+  })
+
   it('is also the note of an event that the job does not know', async () => {
     const { id } = await oldOrderWithoutAccount()
     const event = { type: 'commented' as OrderEventType, at: TOO_OLD, by: 'Shop Admin', note: 'Anna Kiss called' }
@@ -208,19 +258,22 @@ describe('what stays as it is', () => {
     ['has to be shipped', { status: 'paid' }],
     ['has an open dispute', { disputes: [{ id: 'dp_1', isOpen: false }, { id: 'dp_2', isOpen: true }] }],
     ['still owes the customer money', { owedAmount: 1 }],
+    ['still owes a part after the bank took the rest', {
+      owedAmount: 5_990, lostAmount: 5_989, disputes: [{ id: 'dp_1', isOpen: false, status: 'lost', amount: 5_989, currency: 'eur', dueBy: null, isRefundable: false }],
+    }],
     ['has a refund on its way', {
       refundedAmount: 1, refunds: [{ id: 'r1', stripeRefundId: 're_1', amount: 1, status: 'pending', reason: 'Broken', createdAt: TOO_OLD }],
     }],
   ])('is an order that %s', async (_, open) => {
     const { id } = await oldOrderWithoutAccount()
-    const { status, disputes, owedAmount, refundedAmount, refunds } = await stored(id)
+    const { status, disputes, owedAmount, lostAmount = 0, refundedAmount, refunds } = await stored(id)
     await change(id, { $set: open })
     const before = await stored(id)
     await runJob()
     expect(await stored(id)).toEqual(before)
 
     // The same order when nothing is open any more, so it was this that kept it.
-    await change(id, { $set: { status, disputes, owedAmount, refundedAmount, refunds } })
+    await change(id, { $set: { status, disputes, owedAmount, lostAmount, refundedAmount, refunds } })
     await runJob()
     expect((await stored(id)).personalDataRemovedAt).toBeInstanceOf(Date)
   })
@@ -380,8 +433,14 @@ describe('afterwards', () => {
     const { id, intentId } = await oldOrderWithoutAccount()
     await runJob()
     const mailsBefore = await shop.database.mails.countDocuments()
+    shop.stripe.refundRefusal = 'The card is closed.'
+    await refund(id, 500)
+    shop.stripe.refundRefusal = null
+    const body = { refundId: crypto.randomUUID(), amount: 500, reason: 'Bank transfer' }
+    expect((await admin.call(api.admin.settleRefund, { params: { id: id.toHexString() }, body })).data).toMatchObject({ refundedAmount: 500 })
+    expect(await shop.database.mails.countDocuments()).toBe(mailsBefore)
     const { data } = await refund(id, 1_000, 'Late, but fair')
-    expect(data).toMatchObject({ refundedAmount: 1_000, refunds: [{ status: 'succeeded' }] })
+    expect(data).toMatchObject({ refundedAmount: 1_500, refunds: [{ status: 'failed' }, { status: 'succeeded', isOutsideStripe: true }, { status: 'succeeded' }] })
     expect([...shop.stripe.refunds.values()].filter((entry) => entry.payment_intent === intentId)).toHaveLength(1)
     expect(await shop.database.mails.countDocuments()).toBe(mailsBefore)
   })

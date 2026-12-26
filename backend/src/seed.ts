@@ -69,6 +69,7 @@ function createOldOrder(
     refunds: [],
     refundedAmount: 0,
     owedAmount: 0,
+    lostAmount: 0,
     isRestocked: false,
     disputes: [],
     events: [

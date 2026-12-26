@@ -3,19 +3,19 @@ import type { ClientSession, Filter, ObjectId } from 'mongodb'
 import type { Database } from '../database/database.ts'
 import type { OrderDocument, OrderLine } from '../database/documents.ts'
 import { Errors } from '../errors.ts'
+import { HAS_REST, KEEPS_MONEY, keepsMoney } from './orderMoney.ts'
 
 /** What an admin has to look after. The overview counts these orders, and the list of orders can show only them. */
 export const HAS_OPEN_DISPUTE: Filter<OrderDocument> = { 'disputes.isOpen': true }
-export const HAS_OWED_REFUND: Filter<OrderDocument> = { owedAmount: { $gt: 0 } }
+/** The first condition finds the index. The second leaves out what the bank took meanwhile, as `owedOf` does. */
+export const HAS_OWED_REFUND: Filter<OrderDocument> = { owedAmount: { $gt: 0 }, $expr: HAS_REST }
 /**
- * The status can still be paid when the goods are back in the stock, or when the whole amount went back, is on its way or is owed.
- * Such an order must not be shipped. `isToBeShipped` is the same rule for an order that is loaded: change both together.
+ * The status can still be paid when the goods are back in the stock, or when the whole amount went back, is on its way, is owed or was
+ * taken by the bank, each of them for a part or for all. Such an order must not be shipped. `isToBeShipped` is the same rule for an order that
+ * is loaded: change both together.
  */
-export const HAS_TO_BE_SHIPPED: Filter<OrderDocument> = {
-  status: 'paid', isRestocked: false, $expr: { $lt: [{ $add: ['$refundedAmount', '$owedAmount'] }, '$totals.total'] },
-}
-export const isToBeShipped = ({ status, isRestocked, refundedAmount, owedAmount, totals }: OrderDocument): boolean =>
-  status === 'paid' && !isRestocked && refundedAmount + owedAmount < totals.total
+export const HAS_TO_BE_SHIPPED: Filter<OrderDocument> = { status: 'paid', isRestocked: false, $expr: KEEPS_MONEY }
+export const isToBeShipped = (order: OrderDocument): boolean => order.status === 'paid' && !order.isRestocked && keepsMoney(order)
 
 /** Loads orders and changes them. Every change of an order after it was made goes through `change`. */
 export class OrderStore {

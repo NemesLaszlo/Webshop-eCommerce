@@ -4,7 +4,7 @@ import type { Locator, Page } from '@playwright/test'
 import { api, type AdminPaymentDTO, type ImageDTO } from '@webshop/shared'
 import { PICTURE } from './support/app.ts'
 import { ADDRESS, call, PASSWORD, payOrder, placeOrder, placePaidOrder, unique } from './support/shop.ts'
-import { CARDS } from './support/stripe.ts'
+import { CARDS, reportDispute, setRefunds } from './support/stripe.ts'
 import { askForLink, changeSettings, expect, fillCart, finishAccount, holdBack, linkTo, menu, signUp, signUpAdmin, test } from './support/test.ts'
 
 /** A page, with something that is there only when all of it has arrived, and what has to be opened first. */
@@ -145,7 +145,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     test('of customers, with an order in every state', async ({ page, openOther, shop }) => {
       const admin = await openOther()
       await signUpAdmin(admin, shop)
-      await signUp(page)
+      const email = await signUp(page)
       const items = [{ productId: (await shop.product()).id, quantity: 1 }]
       const refund = (id: string, amount: number) =>
         call(admin.request, api.admin.refundOrder, { params: { id }, body: { refundId: crypto.randomUUID(), amount, reason: 'Broken', restock: true } })
@@ -164,6 +164,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await ship(refunded.id)
       await call(admin.request, api.admin.deliverOrder, { params: { id: refunded.id } })
       await refund(refunded.id, refunded.totals.total)
+      const reversed = await placePaidOrder(page.request, items)
+      await reportDispute(`dp_${unique()}`, (await shop.orderOf(email)).paymentIntentId ?? '', 'lost')
       const processing = await placeOrder(page.request, items)
       await payOrder(page.request, processing.id, 'processing')
 
@@ -174,12 +176,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
         { path: `/orders/${shipped.id}`, ready: steps('Shipped') },
         { path: `/orders/${delivered.id}`, ready: steps('Delivered') },
         { path: `/orders/${refunded.id}`, ready: steps('Refunded') },
+        { path: `/orders/${reversed.id}`, ready: (on) => on.getByText('Your bank took the payment back.') },
         { path: `/orders/${processing.id}`, ready: (on) => on.getByText('Your bank is working on the payment.') },
         { path: '/orders', ready: (on) => on.getByRole('link', { name: refunded.number }) },
       ])
       await check(admin, [
         { path: '/admin/orders', ready: (on) => on.getByRole('link', { name: refunded.number }) },
         { path: `/admin/orders/${refunded.id}`, ready: (on) => on.getByText('Stripe fee') },
+        { path: `/admin/orders/${reversed.id}`, ready: (on) => on.getByText('The bank took this payment back') },
       ])
     })
 
@@ -210,7 +214,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     })
 
     test('of admins', async ({ page, shop }) => {
-      await signUpAdmin(page, shop)
+      const email = await signUpAdmin(page, shop)
       const product = await shop.product({ name: `${LONG} ${unique()}`, stock: 1 })
       const order = await placePaidOrder(page.request, [{ productId: product.id, quantity: 1 }])
       const risky = await placePaidOrder(page.request, [{ productId: (await shop.product()).id, quantity: 1 }])
@@ -219,6 +223,18 @@ for (const colorScheme of ['light', 'dark'] as const) {
         const answer: AdminPaymentDTO = { ...payment, charge: payment.charge && { ...payment.charge, risk: 'highest' }, fee: null, left: null, notRead: { part: 'fee', reason: 'notAllowed' } }
         await route.fulfill({ json: answer })
       })
+      /** One more order, and its payment. */
+      const placeNext = async () => {
+        const { id } = await placePaidOrder(page.request, [{ productId: (await shop.product()).id, quantity: 1 }])
+        return { id, paymentId: (await shop.orderOf(email)).paymentIntentId ?? '' }
+      }
+      const [asked, disputed, owed] = [await placeNext(), await placeNext(), await placeNext()]
+      await reportDispute(`dp_${unique()}`, asked.paymentId, 'warning_needs_response')
+      for (const { id, paymentId } of [asked, disputed, owed]) {
+        await setRefunds(paymentId, 'failed')
+        await call(page.request, api.admin.refundOrder, { params: { id }, body: { refundId: crypto.randomUUID(), amount: 1_000, reason: 'Broken', restock: false } })
+      }
+      await reportDispute(`dp_${unique()}`, disputed.paymentId, 'needs_response')
       await check(page, [
         { path: '/admin', ready: heading('Overview') },
         { path: '/admin/orders', ready: (on) => on.getByRole('link', { name: order.number }) },
@@ -226,6 +242,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
         { path: `/admin/orders/${risky.id}`, ready: (on) => on.getByText('Stripe rates this payment a higher fraud risk.') },
         { path: `/admin/orders/${order.id}`, ready: heading('History'), open: click('Mark as shipped') },
         { path: `/admin/orders/${order.id}`, ready: heading('History'), open: click('Refund') },
+        { path: `/admin/orders/${asked.id}`, ready: (on) => on.getByText("The customer's bank asks about this payment") },
+        { path: `/admin/orders/${disputed.id}`, ready: (on) => on.getByText('The customer disputes this payment') },
+        { path: `/admin/orders/${owed.id}`, ready: (on) => on.getByText('The customer is still owed €10.00') },
+        { path: `/admin/orders/${asked.id}`, ready: heading('History'), open: click('Paid back another way') },
         { path: '/admin/products', ready: (on) => on.getByRole('link', { name: product.name }) },
         { path: '/admin/products/new', ready: heading('Add product') },
         { path: `/admin/products/${product.id}`, ready: (on) => on.getByRole('textbox', { name: 'Name' }) },

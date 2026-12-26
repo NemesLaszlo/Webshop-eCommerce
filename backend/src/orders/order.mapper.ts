@@ -1,16 +1,39 @@
-import type { AdminOrderDTO, AdminOrderSummaryDTO, OrderDTO, OrderSummaryDTO, RefundStatus } from '@webshop/shared'
-import type { OrderDocument } from '../database/documents.ts'
+import type { AdminOrderDTO, AdminOrderSummaryDTO, DisputeDTO, OrderDTO, OrderSummaryDTO, RefundDTO } from '@webshop/shared'
+import type { OrderDispute, OrderDocument, OrderRefund } from '../database/documents.ts'
 import { isToBeShipped } from './order.store.ts'
+import { contradictedRefundsOf, disputeStateOf, isBlocked, lostAmountOf, owedOf, refundableOf, sumOfRefunds } from './orderMoney.ts'
 
 const toText = (date: Date | null): string | null => date && date.toISOString()
-
-const sumOfRefunds = (order: OrderDocument, wanted: RefundStatus): number =>
-  order.refunds.reduce((sum, { status, amount }) => (status === wanted ? sum + amount : sum), 0)
 
 /** Missing in the same orders as `paidWith` below. */
 const removalDate = (order: OrderDocument): string | null => toText(order.personalDataRemovedAt ?? null)
 
 const isDisputed = (order: OrderDocument): boolean => order.disputes.some(({ isOpen }) => isOpen)
+
+const toMoneyBack = (order: OrderDocument): OrderDTO['moneyBack'] => {
+  const owed = owedOf(order)
+  return {
+    paid: sumOfRefunds(order, ({ status }) => status === 'succeeded'),
+    paidOutside: sumOfRefunds(order, ({ status, isOutsideStripe }) => status === 'succeeded' && isOutsideStripe === true),
+    pending: sumOfRefunds(order, ({ status }) => status === 'pending'),
+    owed,
+    reversed: lostAmountOf(order),
+    isWaitingForBank: owed > 0 && isBlocked(order),
+  }
+}
+
+const toRefundDTO = ({ id, amount, status, reason, createdAt, isOutsideStripe = false }: OrderRefund, isSucceededAtStripe: boolean): RefundDTO =>
+  ({ id, amount, status, reason, createdAt: createdAt.toISOString(), isOutsideStripe, isSucceededAtStripe })
+
+const toRefundDTOs = (order: OrderDocument): RefundDTO[] => {
+  const contradicted = contradictedRefundsOf(order)
+  return order.refunds.map((refund) => toRefundDTO(refund, contradicted.has(refund.id)))
+}
+
+const toDisputeDTO = (dispute: OrderDispute): DisputeDTO => {
+  const { id, amount = null, currency = null, dueBy = null, isRefundable = false } = dispute
+  return { id, state: disputeStateOf(dispute), amount, currency, dueBy: toText(dueBy), isRefundable }
+}
 
 export const toOrderSummaryDTO = (order: OrderDocument): OrderSummaryDTO => ({
   id: order._id.toHexString(),
@@ -45,15 +68,17 @@ export const toOrderDTO = (order: OrderDocument): OrderDTO => ({
   cancelledAt: toText(order.cancelledAt),
   cancelReason: order.cancelReason,
   refundedAmount: order.refundedAmount,
-  moneyBack: { paid: sumOfRefunds(order, 'succeeded'), pending: sumOfRefunds(order, 'pending'), owed: order.owedAmount },
+  moneyBack: toMoneyBack(order),
 })
 
 export const toAdminOrderDTO = (order: OrderDocument): AdminOrderDTO => ({
   ...toOrderDTO(order),
   customer: { ...order.customer, id: order.customer.id.toHexString() },
-  refunds: order.refunds.map((refund) => ({ ...refund, createdAt: refund.createdAt.toISOString() })),
+  refunds: toRefundDTOs(order),
+  refundable: refundableOf(order),
   isRestocked: order.isRestocked,
   isDisputed: isDisputed(order),
+  disputes: order.disputes.map(toDisputeDTO),
   paymentIntentId: order.paymentIntentId,
   personalDataRemovedAt: removalDate(order),
   events: order.events.map((event) => ({ ...event, at: event.at.toISOString() })),

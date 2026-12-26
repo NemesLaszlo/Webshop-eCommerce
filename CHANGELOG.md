@@ -40,6 +40,11 @@ The shop is new. It shares its name and its idea with the version of 2021, but n
 - When a new connection to the database gets no answer, a request waits 5 seconds for it and no longer 30, then the shop tries again. The log
   gets the warning "A new connection to the database failed".
 - `/health/ready` answers after 3 seconds at the latest that the shop is not ready, also when the database is silent.
+- When a customer wins a dispute, the money counts as gone: it is no revenue, cannot be refunded a second time, and an order that lost all of it is not shipped. The
+  order says until when a dispute has to be answered. When a refund fails, an admin can record that the money went back another way, and the customer gets an email. If you
+  already run the shop: add three events to the webhook in the Stripe Dashboard, `charge.dispute.updated`, `charge.dispute.funds_withdrawn` and
+  `charge.dispute.funds_reinstated`. A dispute that was lost before this update is not counted by itself. An order that missed a refund from the Dashboard, because it
+  did not fit beside a refund that failed later, corrects itself when an admin tries "Paid back another way", or when a refund of it fails. See [Disputes](docs/payments.md#disputes).
 - Emails about orders, payments, parcels and refunds.
 - Docker image and Compose file, health checks, migrations, tests with a real database.
 

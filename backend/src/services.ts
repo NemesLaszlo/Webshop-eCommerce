@@ -15,6 +15,7 @@ import type { Logger } from './log.ts'
 import { MailService } from './mail/mail.service.ts'
 import { MailTemplates } from './mail/templates.ts'
 import { AdminPaymentService } from './orders/adminPayment.service.ts'
+import { DisputeService } from './orders/dispute.service.ts'
 import { OldOrderService } from './orders/oldOrder.service.ts'
 import { OrderService } from './orders/order.service.ts'
 import { OrderStore } from './orders/order.store.ts'
@@ -47,9 +48,10 @@ export function createServices({ database, files, cache, config, log }: Parts) {
 
   const store = new OrderStore(database)
   const gateway = new StripeGateway(config.stripe, shop.name)
-  const refunds = new RefundService({ database, store, gateway, mails, templates, log })
-  const payments = new PaymentService({ database, store, gateway, refunds, mails, templates, limiter, log })
-  const adminPayments = new AdminPaymentService({ store, gateway, limiter, log })
+  const disputes = new DisputeService(store, gateway, log)
+  const refunds = new RefundService({ database, store, gateway, disputes, mails, templates, log })
+  const payments = new PaymentService({ database, store, gateway, disputes, refunds, mails, templates, limiter, log })
+  const adminPayments = new AdminPaymentService({ store, gateway, disputes, limiter, log })
   const orders = new OrderService({ database, shop, store, payments, users, mails, templates, limiter, log })
   const oldOrders = new OldOrderService({ database, shop, store, log })
   const overview = new OverviewService(database, shop)

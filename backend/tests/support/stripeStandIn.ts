@@ -59,6 +59,10 @@ interface Dispute {
   payment_intent: string
   status: string
   reason: string
+  amount: number
+  currency: string
+  is_charge_refundable: boolean
+  evidence_details: { due_by: number | null }
 }
 
 export const WEBHOOK_SECRET = 'whsec_stand_in'
@@ -68,6 +72,8 @@ const CANCELABLE = ['requires_payment_method', 'requires_confirmation', 'require
 const MIN_AMOUNT = 50
 /** For every payment, so that a test can count with it. */
 export const FEE = 113
+/** Until when every dispute has to be answered, in seconds as at Stripe. */
+export const DISPUTE_DUE_BY = Date.UTC(2027, 0, 15) / 1_000
 
 /**
  * Behaves like the small part of Stripe that the shop uses, with a memory: payments change their state, idempotency keys work, and
@@ -88,6 +94,8 @@ export class StripeStandIn {
   downStatus = 500
   /** Which kinds of objects cannot be read, such as `charges`, and with which status: 403 for a key without the right, 500 for an outage. */
   readonly failing = new Map<string, number>()
+  /** Stripe's documentation does not say how it lists the refunds and disputes of a payment that it does not know, so tests try both. */
+  unknownPaymentIsEmpty = false
   /** The status that new refunds get. */
   refundStatus = 'succeeded'
   /** When set, refunds are refused with this message. */
@@ -142,9 +150,17 @@ export class StripeStandIn {
     return transaction
   }
 
-  /** What the bank of the customer does. */
-  setDispute(id: string, intentId: string, status: string): Dispute {
-    const dispute: Dispute = { id, object: 'dispute', payment_intent: intentId, status, reason: 'fraudulent' }
+  /** What the bank of the customer does. Without `details`, it is about the whole payment. */
+  setDispute(id: string, intentId: string, status: string, details: Partial<Pick<Dispute, 'amount' | 'currency' | 'is_charge_refundable'>> = {}): Dispute {
+    const intent = this.intents.get(intentId)
+    if (!intent) throw new Error(`There is no payment ${intentId}`)
+    const dispute: Dispute = {
+      id, object: 'dispute', payment_intent: intentId, status, reason: 'fraudulent', amount: intent.amount, currency: intent.currency,
+      // The bank only asks.
+      is_charge_refundable: status.startsWith('warning_'),
+      evidence_details: { due_by: status.endsWith('needs_response') ? DISPUTE_DUE_BY : null },
+      ...details,
+    }
     this.disputes.set(id, dispute)
     return dispute
   }
@@ -210,6 +226,11 @@ export class StripeStandIn {
     intent.latest_charge = charge.id
   }
 
+  /** Those that did not fail. */
+  private refundsOf(intentId: string): Refund[] {
+    return [...this.refunds.values()].filter((refund) => refund.payment_intent === intentId && !['failed', 'canceled'].includes(refund.status))
+  }
+
   private handle(method: string, url: string, input: URLSearchParams): [number, unknown] {
     const refuse = (message: string, status = 400, code?: string): [number, unknown] => [status, { error: { type: 'invalid_request_error', message, code } }]
     const metadata = Object.fromEntries([...input].flatMap(([name, value]) => (name.startsWith('metadata[') ? [[name.slice(9, -1), value]] : [])))
@@ -245,19 +266,27 @@ export class StripeStandIn {
     if (resource === 'charges') {
       const charge = this.charges.get(id)
       if (!charge) return refuse('No such charge', 404, 'resource_missing')
-      const refunds = [...this.refunds.values()].filter(({ payment_intent, status }) => payment_intent === charge.payment_intent && !['failed', 'canceled'].includes(status))
-      return [200, { ...charge, amount_refunded: refunds.reduce((sum, { amount }) => sum + amount, 0) }]
+      return [200, { ...charge, amount_refunded: this.refundsOf(charge.payment_intent).reduce((sum, { amount }) => sum + amount, 0) }]
     }
     if (resource === 'balance_transactions') {
       const transaction = this.balanceTransactions.get(id)
       return transaction ? [200, transaction] : refuse('No such balance_transaction', 404, 'resource_missing')
     }
 
+    const listedFor = searchParams.get('payment_intent')
+    if (['refunds', 'disputes'].includes(resource) && !id && listedFor && !this.intents.has(listedFor) && !this.unknownPaymentIsEmpty) {
+      return refuse('No such payment_intent', 404, 'resource_missing')
+    }
     if (resource === 'refunds') {
       if (method === 'POST') {
         const intent = this.intents.get(input.get('payment_intent') ?? '')
         if (this.refundRefusal) return refuse(this.refundRefusal)
         if (intent?.status !== 'succeeded') return refuse('This PaymentIntent does not have a successful charge to refund.')
+        const isDisputed = [...this.disputes.values()].some((dispute) =>
+          dispute.payment_intent === intent.id && !dispute.is_charge_refundable && !['won', 'warning_closed'].includes(dispute.status))
+        if (isDisputed) return refuse('The charge has been charged back.', 400, 'charge_disputed')
+        const rest = this.refundsOf(intent.id).reduce((left, { amount }) => left - amount, intent.amount)
+        if (Number(input.get('amount')) > rest) return refuse('Refund amount is greater than unrefunded amount on charge.')
         const refund: Refund = {
           id: `re_${++this.count}`, object: 'refund', amount: Number(input.get('amount')), payment_intent: intent.id,
           status: this.refundStatusOf.get(intent.id) ?? this.refundStatus, failure_reason: null, metadata,
@@ -266,11 +295,15 @@ export class StripeStandIn {
         return [200, refund]
       }
       if (!id) {
-        const data = [...this.refunds.values()].filter((refund) => refund.payment_intent === searchParams.get('payment_intent'))
+        const data = [...this.refunds.values()].filter((refund) => refund.payment_intent === listedFor)
         return [200, { object: 'list', url: '/v1/refunds', has_more: false, data }]
       }
       const refund = this.refunds.get(id)
       return refund ? [200, refund] : refuse('No such refund', 404, 'resource_missing')
+    }
+    if (resource === 'disputes' && !id) {
+      const data = [...this.disputes.values()].filter((dispute) => dispute.payment_intent === listedFor)
+      return [200, { object: 'list', url: '/v1/disputes', has_more: false, data }]
     }
     if (resource === 'disputes') {
       const dispute = this.disputes.get(id)

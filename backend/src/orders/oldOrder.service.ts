@@ -5,6 +5,7 @@ import type { OrderDocument } from '../database/documents.ts'
 import type { Logger } from '../log.ts'
 import type { ShopSettings } from '../settings/shop.ts'
 import { isToBeShipped, type OrderStore } from './order.store.ts'
+import { owedOf } from './orderMoney.ts'
 import { SHOP_REASONS } from './refund.service.ts'
 
 /** Stands where the DTO of an address promises a text that is not empty. */
@@ -30,7 +31,7 @@ export const oldOrdersWithoutAccount = (createdBefore: Date): Document[] => [
 
 /** While something is open, somebody may still have to write to the customer or to answer their bank. */
 const isSettled = (order: OrderDocument): boolean =>
-  order.status !== 'pendingPayment' && !isToBeShipped(order) && order.owedAmount === 0
+  order.status !== 'pendingPayment' && !isToBeShipped(order) && owedOf(order) === 0
   && order.refunds.every(({ status }) => status !== 'pending') && order.disputes.every(({ isOpen }) => !isOpen)
 
 /**
@@ -99,7 +100,7 @@ function clearPersonalData(order: OrderDocument): void {
     if (!isFromShop(refund.reason)) refund.reason = ''
   }
   for (const event of order.events) {
-    // The note of a refund is its reason.
+    // The note of a refund is its reason. One that was paid another way has it on `refundSucceeded`.
     if (!HARMLESS_NOTES.includes(event.type) && !isFromShop(event.note)) event.note = ''
     // Everything else is done by admins, whose names stay.
     if (event.type === 'created' || event.type === 'cancelled') event.by = null

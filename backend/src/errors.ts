@@ -62,4 +62,7 @@ export const Errors = {
   paymentInProgress: () => new AppError('payment.in_progress', 'The bank is still working on this payment.'),
   amountTooSmall: () => new AppError('payment.amount_too_small', 'The total is too small to be paid online. Please add something to your cart.'),
   refundTooHigh: () => new AppError('refund.too_high', 'This is more than what is left of the payment.'),
+  refundDisputed: () => new AppError(
+    'refund.disputed', 'The customer disputes this payment, and their bank decides about it. Nothing can be paid back before that.',
+  ),
 }

@@ -30,9 +30,9 @@ So it makes no difference when a webhook is lost, late, repeated or in the wrong
 help to detect fraud. From the browser, when the customer pays, what is in the payment form; the shop fills in the name, the address and the email address there.
 The form sends the email address only for ways to pay that need it. Stripe does not get the products. Mention this in your privacy policy.
 
-**What the shop keeps:** the id of the payment, how it was paid, such as "Visa" and the last four digits, why the last try failed, and the refunds with their amount, state and
-reason. Everything else that admins see of a payment is read from Stripe when they open the order. When the personal data of an
-[old order](deployment.md#old-orders) is removed, the id, the refunds and their amounts stay. The payment method, why the last try failed and the reasons that admins typed are gone, and admins do not
+**What the shop keeps:** the id of the payment, how it was paid, such as "Visa" and the last four digits, why the last try failed, the refunds with their amount, state and
+reason, and the disputes with their amount, state and the date for an answer. Everything else that admins see of a payment is read from Stripe when they open the order. When the personal data of an
+[old order](deployment.md#old-orders) is removed, the id, the refunds, the disputes and their amounts stay. The payment method, why the last try failed and the reasons that admins typed are gone, and admins do not
 see the receipt any more. Stripe still has what it got.
 
 ## States of an order
@@ -62,6 +62,7 @@ Whoever opens an order as an admin sees its payment as Stripe has it at that mom
 - **Receipt**, a page of Stripe that you can send to a customer.
 
 None of this decides anything in the shop. When Stripe does not answer, or the key may not read a part, the page says so and the rest works.
+Only a dispute that is open here is read again too, in case Stripe's report that it ended got lost. If the bank decided for you, the order can be paid back again at once.
 
 ## When something goes wrong
 
@@ -78,9 +79,42 @@ None of this decides anything in the shop. When Stripe does not answer, or the k
 | Stripe does not know a payment, for example after the keys changed | the order is canceled, and the log has a warning |
 | A payment arrives for a canceled order | it is paid back, and the order stays canceled |
 | The server stops after a refund was requested | the job finishes it, and looks at Stripe first so that nothing is paid back twice |
-| Somebody makes a refund in the Stripe Dashboard | the order takes it over |
-| A refund fails | the order returns to its state before, and the overview of the admins shows it until the money is paid back |
-| A customer disputes a payment | the order is marked, and the admins see it on their overview. Answer it in the Stripe Dashboard |
+| Somebody makes a refund in the Stripe Dashboard | the order takes it over. When it is more than what is left of the order, it is not counted but gets a line in the history, and it is counted when a refund that was in its way fails later. An older order where this already went wrong corrects itself when an admin tries "Paid back another way", or when a refund of it fails |
+| A refund fails | the order returns to its state before, and the order and the overview of the admins show what is owed until it is paid back |
+| It fails again, for example because the card is closed | an admin pays the money another way and records it: see [Paid back another way](#paid-back-another-way) |
+| A refund failed here, but Stripe says that it succeeded or is on its way | it stays failed, and the order tells the admins to look at the payment in the Dashboard before they pay anything back |
+| A customer disputes a payment | the order and the overview show it to the admins: see [Disputes](#disputes) |
+
+## Disputes
+
+A customer can ask their bank to take a payment back. The bank decides, not Stripe and not the shop. Answer in the Stripe Dashboard: the order shows until when, and has
+a link to the payment. The shop writes no email about it.
+
+| At Stripe | The order |
+|---|---|
+| The bank only asks (`warning_needs_response`, `warning_under_review`) | shows a notice. A refund still works, and a full one can end it |
+| The dispute is open | shows a notice. Stripe pays nothing back until the bank has decided, so there is no refund. What a failed refund still owes waits too |
+| Won, or the bank stopped asking | is as before |
+| Lost, or paid back by Stripe before it became a dispute (`prevented`) | the money is gone. It is no revenue, cannot be refunded, and nobody owes it. When all of it is gone, the order is refunded and is not shipped |
+
+- When a part was lost, the rest of the order goes on, and can still be refunded.
+- When the dispute is in another currency than the order, nobody can say how much of the order it is. All that is left of the payment counts as gone.
+- A lost dispute can be won later, for example after an appeal. Then the order is again what it was, and what was owed before is owed again.
+- **The goods of a lost order stay out of the stock.** If they came back, add them under "Products". When the bank decides for you later, take them out there again
+  before you ship. Otherwise they are counted twice.
+
+## Paid back another way
+
+When a refund failed, "Paid back another way" on the order records that you pay the money yourself, for example by bank transfer. It moves no money.
+
+1. Record it first. The shop asks Stripe for the refunds and disputes of the payment, and refuses when nothing is owed any more or a dispute is open.
+2. Send the money only after that worked. From then on, the amount counts as paid back, and the shop never asks Stripe to pay it too.
+
+When the payment belongs to another Stripe account, because the live keys were changed, the shop cannot ask. It records the amount all the same, and the history of the order says
+that nobody checked it. Look in the old account yourself before you send the money.
+
+The customer gets an email that the money comes another way, without the reason that you typed. While a bank only asks about the payment, the shop warns you but lets you
+record it: the bank could still take the payment back, and the customer would have the money twice. A refund through Stripe is the safe way when it works.
 
 ## Setting up Stripe
 
@@ -96,7 +130,7 @@ A restricted key (`rk_`) is safer than the secret key, because it can only do wh
 |---|---|---|
 | Payment Intents | write | nobody can pay |
 | Charges and Refunds | write | no refunds, and orders do not show how they were paid |
-| Disputes | read | a dispute does not reach the overview |
+| Disputes | read | the shop does not know about disputes, and "Paid back another way" cannot be recorded |
 | Balance | read | admins do not see the Stripe fee |
 
 When a right is missing, the log has a line with the answer of Stripe, which names the key and says that it lacks access or permissions. For what is only shown, it is
@@ -115,7 +149,7 @@ The [Stripe CLI](https://docs.stripe.com/stripe-cli) sends the events of your te
 starts.
 
 ```bash
-stripe listen --forward-to localhost:5000/api/webhooks/stripe --events payment_intent.succeeded,payment_intent.processing,payment_intent.payment_failed,payment_intent.canceled,refund.created,refund.updated,refund.failed,charge.dispute.created,charge.dispute.closed
+stripe listen --forward-to localhost:5000/api/webhooks/stripe --events payment_intent.succeeded,payment_intent.processing,payment_intent.payment_failed,payment_intent.canceled,refund.created,refund.updated,refund.failed,charge.dispute.created,charge.dispute.updated,charge.dispute.closed,charge.dispute.funds_withdrawn,charge.dispute.funds_reinstated
 ```
 
 This is for `npm run dev`. With `docker compose up`, the shop listens on port 8080, so write `localhost:8080` instead.
@@ -125,14 +159,14 @@ comes back. Refunds and disputes that are made in the Dashboard do not arrive.
 
 ### The webhook online
 
-Add an [endpoint](https://dashboard.stripe.com/webhooks) with the address `https://<your shop>/api/webhooks/stripe` and these nine events. Its
+Add an [endpoint](https://dashboard.stripe.com/webhooks) with the address `https://<your shop>/api/webhooks/stripe` and these twelve events. Its
 signing secret goes into `STRIPE_WEBHOOK_SECRET`.
 
 | Event | What the shop does |
 |---|---|
 | `payment_intent.succeeded`, `.processing`, `.payment_failed`, `.canceled` | reads the payment from Stripe and brings the order to the same state |
 | `refund.created`, `.updated`, `.failed` | reads the refund. One that was made in the Dashboard is added to its order |
-| `charge.dispute.created`, `.closed` | reads the dispute, and marks the order or removes the mark |
+| `charge.dispute.created`, `.updated`, `.closed`, `.funds_withdrawn`, `.funds_reinstated` | reads the dispute, and counts the money that the bank took or gave back |
 
 An event without a valid signature is refused. When the shop cannot handle one, it answers with an error, and Stripe sends it again for up to three days.
 Payments of other systems in the same Stripe account are ignored.
@@ -145,7 +179,7 @@ Payments of other systems in the same Stripe account are ignored.
 4. Open the shop only with HTTPS, and with `PUBLIC_URL` set to its real address. The form of Stripe and the way back from a bank need it.
 5. Set the name that customers see on their bank statement, in the Stripe Dashboard. A name that they do not know is a common reason for disputes.
 6. Buy something with a real card, pay it back as an admin, and look for both in the Dashboard.
-7. Decide who answers disputes. There is a deadline, and the shop shows them only on the overview.
+7. Decide who answers disputes. There is a deadline, and the shop shows them only on the overview and on the order.
 
 ### Test cards
 
