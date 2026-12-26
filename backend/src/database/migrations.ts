@@ -138,7 +138,7 @@ const MIGRATIONS: Migration[] = [
   },
   {
     name: '2026-12-26-stripe-status',
-    // Its only document is found by the id and needs no index. The version before does not know the collection.
+    // Its documents are found by the id and need no index. The version before does not know the collection.
     run: async ({ db }) => {
       if (!(await db.listCollections({ name: 'stripeStatus' }).hasNext())) await db.createCollection('stripeStatus')
     },

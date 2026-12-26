@@ -177,7 +177,7 @@ export interface OrderDocument {
   paymentIntentId: string | null
   /**
    * Whether the payment is about real money, as Stripe said when it was opened. Null or missing means that the shop does not know it: there is no
-   * payment, or it is older than this field. The next time that Stripe tells something about the payment fills it in, and so does `delete-test-orders`.
+   * payment, or it is older than this field. While an order waits for its payment, the next answer of Stripe fills it in. For all others, `delete-test-orders` asks.
    */
   isLive?: boolean | null
   isPaymentProcessing: boolean
