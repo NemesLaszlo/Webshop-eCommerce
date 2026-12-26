@@ -43,6 +43,9 @@ not available, name opus for the run and record that the second opinion was lost
 
 - Uncommitted changes that are not yours belong to someone: never overwrite, stage or revert them; ask.
 - One end-to-end run at a time: the runs share their ports. Review agents read, never build.
+- Two builders at the same time get a git worktree each below `.local/worktrees/`, for parts that share no files, for example the server
+  and the pages. Run `npm ci` in it first: without a `node_modules` of its own, `@webshop/shared` silently comes from the main folder.
+  `_Plans/` is git-ignored and not in it, so give them its full path.
 
 ## Never
 
@@ -53,13 +56,15 @@ not available, name opus for the run and record that the second opinion was lost
 
 ## This repository
 
+How code is written in `backend/` and `frontend/`, with the patterns to follow, is in the `CLAUDE.md` of each folder. What holds for all of it is here.
+
 ### Layout
 
 | Path | What |
 |---|---|
 | `shared/` | Every endpoint with who may call it, what it takes and what it returns; the error codes; how money is counted. The server and the web client both use it |
 | `backend/src/` | The server: `accounts/`, `catalog/`, `orders/` (with payments and refunds), `mail/`, `jobs/`, `database/`, `storage/` (files in a folder, S3 or Azure), `http/`. `services.ts` puts them together |
-| `backend/tests/` | Tests against a real MongoDB, with a stand-in for Stripe; `stripe-contract.test.ts` checks the stand-in's side against Stripe |
+| `backend/tests/` | Tests against a real MongoDB, with a stand-in for Stripe; `stripe-contract.test.ts` sends the requests of the shop to `stripe-mock`, or to a test account when a key is set |
 | `frontend/src/` | The pages: `shop/`, `orders/`, `account/`, `admin/`, with `ui/` (own controls), `api/` (typed calls), `layout/` and `lib/` |
 | `frontend/tests/` | Tests of what the pages decide without a browser |
 | `tests/e2e/` | The shop in real browsers, as a production build. `support/` has the stand-in for the browser part of Stripe |
@@ -92,7 +97,36 @@ npm run test:e2e                              # needs Docker too, and once: npx 
 
 With `STRIPE_MOCK_URL` or `STRIPE_TEST_SECRET_KEY` set, `npm test` also checks the requests against `stripe-mock` or a test
 account. With `S3_TEST_ENDPOINT` or `AZURE_TEST_CONNECTION_STRING` set, it also runs the tests of the storage against a stand-in: see
-`storage.test.ts`, and `ci.yml` for the images.
+`storage.test.ts`, and `ci.yml` for the images. A part of the tests runs with `npx vitest run --project backend orders` or `npx playwright test account --project chromium`.
+
+| Changed | Also run or update |
+|---|---|
+| Something people see | all browsers, and the pictures of the guide: `node scripts/screenshots.ts`, which says at its top what it needs |
+| `backend/src/orders/` | the tests against Stripe, and `docs/payments.md` |
+| `backend/src/storage/` | `storage.test.ts` against all three stores |
+| A setting | `.env.example` and the table in `docs/deployment.md` |
+| A collection, a job, an endpoint | `docs/architecture.md`, and the diagram when its boxes change: `bash scripts/diagrams.sh` |
+
+### Environment quick reference
+
+| What | Address |
+|---|---|
+| Pages while developing (`npm run dev`) | http://localhost:5173, which passes `/api` on to the server |
+| Server while developing | http://localhost:5000, with the description of the API at `/api/openapi.json` |
+| Database and mailbox while developing (`docker compose -f compose.dev.yaml up -d`) | port 27017, and http://localhost:8025 |
+| The whole shop in Docker (`docker compose --profile mailbox up -d --build --wait`) | http://localhost:8080, mailbox http://localhost:8026 |
+| End-to-end tests | ports 5280 and 5281 |
+
+Settings come from `.env` in the main folder; `.env.example` explains each one. `npm run cli -- seed` fills an empty shop with demo data.
+
+### Local test infrastructure
+
+- The tests start MongoDB in Docker by themselves. `bash scripts/test-database.sh` keeps one running and prints the line to set.
+- Stripe has a stand-in on the server (`backend/tests/support/stripeStandIn.ts`) and one in the browser (`tests/e2e/support/stripe.ts`). No test needs an account.
+- An agent may start any container that a test needs. Name it `webshop-test-<purpose>`, open its ports only on 127.0.0.1, and remove it at the end.
+- In the tests no email leaves the shop: it stays in the `mails` collection, where `shop.mailsTo()` reads it. While developing, emails go to the mailbox on
+  this computer, never to a real server.
+- Not testable here: money that really moves, bank debits that take days, a real domain with its certificate, delivery of emails. Say so in the report.
 
 ### Hard invariants and one-way doors
 
@@ -113,3 +147,10 @@ account. With `S3_TEST_ENDPOINT` or `AZURE_TEST_CONNECTION_STRING` set, it also 
 ### Versions
 
 There are no releases. `main` is the current version. A change that users or operators notice gets a line in `CHANGELOG.md`.
+
+## Skill sources
+
+| Skill | Source |
+|---|---|
+| `start-work`, `plan-feature`, `review-plan`, `implement`, `review-code`, `finish-work`, `investigate`, `security-scan` | [claude-code-harness](https://github.com/NemesLaszlo/claude-code-harness), adapted to this shop |
+| `unslop` | [cursor/plugins (pstack)](https://github.com/cursor/plugins/tree/main/pstack/skills/unslop), MIT, see `.claude/skills/unslop/LICENSE` |

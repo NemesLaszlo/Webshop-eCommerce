@@ -40,7 +40,8 @@ model that did not find it. It reviews one of two scopes:
    Use `files` whenever a repo's working tree also holds other work (`repos.sh` shows the counts): reviewing someone
    else's in-flight edits as part of this task is a wrong scope. The script prints the size and recommends the deep
    tier above 30 files or 1,500 changed lines. Secret-bearing files are listed as withheld and never read.
-2. **The ground truth** the reviewers read: `AGENTS.md`, `REVIEW.md`, the plan (`_Plans/<folder>/PLAN.md` and `DECISIONS.md`) if any, then the pack (`files.txt`, `scope.diff`,
+2. **The ground truth** the reviewers read: `AGENTS.md`, `REVIEW.md`, the `CLAUDE.md` of `backend/` and `frontend/` when the scope
+   touches them, the plan (`_Plans/<folder>/PLAN.md` and `DECISIONS.md`) if any, then the pack (`files.txt`, `scope.diff`,
    and `delta.diff` from round 2), then the touched files in full.
 3. **Review at the tier** `scope.sh` recommends (the owner can name another):
    - **Light** (a small change, nothing on a sensitive area; a few minutes): one fresh agent on **opus** with the pack
@@ -82,7 +83,7 @@ model that did not find it. It reviews one of two scopes:
    "Not covered". Number new findings on from the last round.
 6. **Act on a change** (the owner's own work):
    - Fix every real finding outside sensitive areas, minors and nits included. Group them by file and hand each group
-     to the builder agent that owns it (`clean-code-architect` for the server, `shared`, tests and docs, `frontend-developer` for
+     to the builder agent that owns it (`clean-code-architect` for the server, `shared`, their tests and docs, `frontend-developer` for `tests/e2e` and
      `frontend`, `devops-automator` for Docker and workflows), with the findings, the files
      and the plan context; never fix from the main context. A security fix gets its approach from the
      `security-vulnerability-scanner` first. A fix that moves a rule or a doc updates it in the same change.
@@ -94,7 +95,8 @@ model that did not find it. It reviews one of two scopes:
      touched a file outside a `files` scope, start a new pack that includes it. The next round's reviewers read
      `delta.diff` and the open findings, not the whole scope, look for what the fixes broke, and flip `fixed` to
      `verified` by reading the new code and naming the test that covers it. A re-review round is always one fresh
-     agent on **opus** (fable when the delta touches a sensitive area), whatever the first round's tier: the delta is
+     agent on **opus** (fable when the delta touches a sensitive area), whatever the first round's tier (a `commits` scope has
+     no next round: start a `since` pack from the commit in its `end` file): the delta is
      small, and the first round already had its second opinion. Repeat until a round turns up nothing new.
    - **Someone else's code** (a `commits` scope that is not the owner's): review, never fix; the findings go to the
      owner to pass on.

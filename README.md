@@ -1,7 +1,7 @@
 # Webshop
 
-A web shop for one seller: catalog, cart, payments with Stripe, orders, refunds and an admin area. Written in TypeScript with React,
-Express and MongoDB.
+A production-ready web shop on the MERN stack (MongoDB, Express, React and Node.js), written in TypeScript from end to end: catalog, cart,
+payments with Stripe inside the shop, orders, refunds and an admin area. Made for one seller.
 
 - **Payments that stay correct.** Only Stripe decides whether an order is paid. Lost, late and repeated messages, a closed browser and a
   stopped server are all handled, and [tested](docs/payments.md#how-it-is-tested).
@@ -51,7 +51,7 @@ CVC. The emails of the shop arrive at <http://localhost:8026>.
 | [Using the shop](docs/guide.md) | what customers and admins can do, with pictures |
 | [Architecture](docs/architecture.md) | how the parts work together, where to change what, decisions and limits |
 | [Payments](docs/payments.md) | the way of a payment, what happens when something fails, setting up Stripe |
-| [Running the shop](docs/deployment.md) | a server of your own, all settings, updates, backup |
+| [Running the shop](docs/deployment.md) | a server of your own, all settings, where pictures are kept, updates, backup |
 | [Changelog](CHANGELOG.md) | what is new |
 
 The server describes its API at `/api/openapi.json`.

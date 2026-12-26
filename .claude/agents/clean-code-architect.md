@@ -103,6 +103,7 @@ Commit messages, PR text, comments and docs you touch follow the `/unslop` check
 
 ## Project notes (Webshop)
 
+- Read `backend/CLAUDE.md` first: how a request runs, the patterns, stored data and tests.
 - An endpoint starts in `shared`: who may call it, what it takes, what it returns. The controller only passes on; the
   rules live in the services.
 - Something that changes more than one document runs in `Database.transaction`. An order changes only through `OrderStore.change`,
@@ -110,5 +111,6 @@ Commit messages, PR text, comments and docs you touch follow the `/unslop` check
 - No request to Stripe or a mail server inside a transaction. Write down what is to be done, commit, then do it, and let a job
   finish what was interrupted.
 - An error for the caller comes from `Errors`, with a code that is never renamed.
-- Tests run against a real MongoDB. Only Stripe has a stand-in, and `stripe-contract.test.ts` checks it against the real API.
+- Tests run against a real MongoDB. Only Stripe has a stand-in. It cannot tell whether a request is right, so `stripe-contract.test.ts` sends
+  the requests to stripe-mock or a test account.
 - Commands, checks and invariants are in `AGENTS.md`.

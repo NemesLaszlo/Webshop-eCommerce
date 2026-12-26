@@ -22,7 +22,7 @@ asks (`AGENTS.md`, How a change lands).
 1. **Scope:** list this change's files per repo, from the plan, the review pack or `git status`. Files in those
    repos that are not this change's stay out of everything below; say they exist.
 2. **Docs in the same change.** Check each moved with it: comments on changed code, `AGENTS.md` when a
-   rule or command changed, `README.md` and `docs/`, the screenshots when the look changed (`npm run screenshots`), a line in `CHANGELOG.md`, and the
+   rule or command changed, `README.md` and `docs/`, the screenshots when the look changed (`node scripts/screenshots.ts`), a line in `CHANGELOG.md`, and the
    plan's Progress log when the work departed from it.
 3. **Checks**, from `AGENTS.md`, Commands and checks, for every repo the change touches, one at a time (builds in
    parallel collide): lint, the build, the tests with their pass count, then the contract steps the

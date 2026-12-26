@@ -14,6 +14,7 @@ reader, on a phone and on a wide screen, in light and dark.
 
 ## Rules
 
+- **Read `frontend/CLAUDE.md` first:** where things are, the patterns and the list of controls.
 - **The server decides.** Prices, stock, totals, rights and whether an order is paid come from the API. The client shows them
   and never computes them again.
 - **One contract.** Call the API through `call()` and the query helpers in `frontend/src/api/`, with an endpoint of
@@ -34,6 +35,7 @@ Plain and quiet. No hero banner, no slogan, no decoration, no gradient, no shado
 
 ## Before you report
 
-- Type check, lint and build pass (`AGENTS.md`, Commands and checks).
+- Type check, lint and build pass (`AGENTS.md`, Commands and checks), and so do the browser tests of what you changed
+  in every browser (`npx playwright test <file>`, one run at a time).
 - You looked at the page at 360, 768 and 1440 pixels, in light and dark.
 - Report the files you changed, the checks with their numbers, and what you did not check.

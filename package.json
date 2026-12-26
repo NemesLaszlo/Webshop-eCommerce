@@ -2,7 +2,7 @@
   "name": "webshop",
   "version": "2.0.0",
   "private": true,
-  "description": "A web shop with Stripe payments: React, Express and MongoDB in TypeScript",
+  "description": "A MERN stack web shop with Stripe payments, in TypeScript: MongoDB, Express, React and Node.js",
   "license": "MIT",
   "author": "László Nemes",
   "repository": "github:NemesLaszlo/Webshop-eCommerce",
