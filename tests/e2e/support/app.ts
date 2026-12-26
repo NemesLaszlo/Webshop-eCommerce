@@ -3,7 +3,7 @@ import { join } from 'node:path'
 /** Everything that the tests take from the server, so that a file that moves is changed only here. */
 export { readConfig } from '../../../backend/src/config.ts'
 export { Database } from '../../../backend/src/database/database.ts'
-export type { OrderDocument } from '../../../backend/src/database/documents.ts'
+export type { OrderDocument, PolicyVersionDocument } from '../../../backend/src/database/documents.ts'
 export { createLog } from '../../../backend/src/log.ts'
 export { createServices, type Services } from '../../../backend/src/services.ts'
 export { openFileStore } from '../../../backend/src/storage/fileStore.ts'

@@ -3,6 +3,7 @@ import { rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { MongoClient } from 'mongodb'
 import { SERVER, startMongo, StripeStandIn, WEBHOOK_SECRET } from './app.ts'
+import { PAGES } from './pages.ts'
 import { CONTROL_PORT, shopSettings, STORAGE_FOLDER } from './settings.ts'
 
 /**
@@ -14,6 +15,7 @@ const mongoUri = new URL(uri)
 mongoUri.pathname = '/e2e'
 const client = await new MongoClient(mongoUri.href).connect()
 await client.db().dropDatabase()
+await client.db().collection('policyVersions').insertMany(PAGES)
 await rm(STORAGE_FOLDER, { recursive: true, force: true })
 
 const stripe = new StripeStandIn()

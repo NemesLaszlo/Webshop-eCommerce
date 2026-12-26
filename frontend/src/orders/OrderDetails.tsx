@@ -5,6 +5,7 @@ import { PageHeading, Section } from '../ui/page.tsx'
 import { Address, Totals } from '../ui/shopParts.tsx'
 import { StatusBadge } from '../ui/toned.tsx'
 import { OrderLines } from './OrderLines.tsx'
+import { OrderPolicies } from './OrderPolicies.tsx'
 import { OrderState } from './OrderState.tsx'
 import { OrderSteps } from './OrderSteps.tsx'
 import { isPayable } from './useOrder.ts'
@@ -30,6 +31,7 @@ export function OrderDetails({ order }: { order: OrderDTO }) {
             {order.paidWith && (
               <dl className="mt-1.5 flex flex-wrap justify-between gap-x-4 text-sm"><dt>Paid with</dt><dd className="[overflow-wrap:anywhere]">{paidWithText(order.paidWith)}</dd></dl>
             )}
+            <div className="mt-1.5"><OrderPolicies policies={order.policies} /></div>
           </div>
         </Section>
       </div>
