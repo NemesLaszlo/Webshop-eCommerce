@@ -3,7 +3,7 @@ import type { Currency } from '@webshop/shared'
 import { isLocal } from '../settings/server.ts'
 import { isLive } from '../settings/stripe.ts'
 import { HANDLED_EVENTS } from './payment.service.ts'
-import { clockProblemOf, stripeProblemOf, type ListName, type StripeGateway, type StripeProblem } from './stripe.gateway.ts'
+import { clockProblemOf, stripeProblemOf, wordsOf, type ListName, type StripeGateway, type StripeProblem } from './stripe.gateway.ts'
 import type { StripeStatus } from './stripeStatus.ts'
 
 export interface CheckLine {
@@ -18,6 +18,9 @@ type Arrival = 'arrived' | 'thin' | 'nothing' | 'notTried'
 const AMOUNT = 50_000
 const ARRIVAL_TIME = 30_000
 const POLL_INTERVAL = 500
+
+/** What Stripe allows for the shortened descriptor. The rest of the 22 characters is for `statementSuffixOf`. */
+const MAX_SHORT_NAME = 10
 
 /** What a restricted key has to read, with the name of the right in the Stripe Dashboard. Without the first one, the shop cannot work. */
 const RIGHTS: { list: ListName; right: string; name: string; loss: string }[] = [
@@ -209,11 +212,17 @@ export class StripeCheck {
     ].filter((text) => text !== false)
     const own = account.default_currency
     const currency = own && own !== this.currency ? ` It counts in ${own.toUpperCase()} and the shop in ${this.currency.toUpperCase()}, so Stripe converts each payment, for a fee.` : ''
-    if (missing.length === 0) return { name, result: 'ok', text: `It takes payments and pays out.${currency}` }
+    const { payments, card_payments: cards } = account.settings ?? {}
+    const isCut = !cards?.statement_descriptor_prefix && (payments?.statement_descriptor?.length ?? 0) > MAX_SHORT_NAME
+    const shortName = isCut
+      ? ` Its text for the bank statement is longer than ${MAX_SHORT_NAME} characters, and there is no shortened one. Stripe cuts it where the number of the order follows, so set a shortened descriptor in the Stripe Dashboard.`
+      : ''
+    const notes = `${currency}${shortName}`
+    if (missing.length === 0) return { name, result: 'ok', text: `It takes payments and pays out.${notes}` }
     // Payments of the test mode work without all of it.
     return isLive(this.secretKey)
-      ? { name, result: 'problem', text: `${missing.join(' ')}${currency}` }
-      : { name, result: 'ok', text: `It is ready for tests. Before you take real money: ${missing.join(' ')}${currency}` }
+      ? { name, result: 'problem', text: `${missing.join(' ')}${notes}` }
+      : { name, result: 'ok', text: `It is ready for tests. Before you take real money: ${missing.join(' ')}${notes}` }
   }
 }
 
@@ -230,8 +239,6 @@ async function attempt<T>(request: () => Promise<T>): Promise<{ value: T; proble
 
 const modeOf = (isLiveMode: boolean): string => (isLiveMode ? 'live' : 'test')
 const isRefusedRight = ({ type }: StripeProblem): boolean => type === 'StripePermissionError'
-/** Never the message. */
-const wordsOf = ({ type, code }: StripeProblem): string => (code ? `${type}, ${code}` : type)
 
 const localAddress = (name: string): CheckLine => ({ name, result: 'notChecked', text: 'PUBLIC_URL is a local address, which Stripe cannot reach.' })
 

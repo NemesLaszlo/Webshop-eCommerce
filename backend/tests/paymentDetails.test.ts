@@ -1,6 +1,8 @@
 import { api } from '@webshop/shared'
 import { ObjectId } from 'mongodb'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { createLog } from '../src/log.ts'
+import { createServices } from '../src/services.ts'
 import { TestShop } from './support/shop.ts'
 import { FEE } from './support/stripeStandIn.ts'
 
@@ -212,6 +214,20 @@ describe('the payment of an order for admins', () => {
       expect(requests).toHaveLength(3)
       expect(requests.join()).not.toContain('disputes')
     })
+
+    it.each([['a test order with live keys', false, 'sk_live_stand_in'], ['a real order with test keys', true, 'sk_test_stand_in']])(
+      'asks nothing about the dispute of %s, and says that the payment is not known', async (_, isLive, secretKey) => {
+        const { order, intentId, shown } = await disputedOrder()
+        await shop.database.orders.updateOne({ _id: new ObjectId(order.id) }, { $set: { isLive } })
+        Object.assign(shop.stripe.intents.get(intentId) ?? {}, { livemode: isLive })
+        const before = await shown()
+        const { adminPayments } = createServices({ ...shop, log: createLog(shop.config), config: { ...shop.config, stripe: { ...shop.config.stripe, secretKey } } })
+        const requests = await requestsOf(async () => {
+          expect(await adminPayments.get(new ObjectId(order.id), new ObjectId())).toEqual({ ...nothing, state: 'unknown' })
+        })
+        expect(requests).toEqual([`GET /v1/payment_intents/${intentId}`])
+        expect(await shown()).toEqual(before)
+      })
 
     it.each([['no answer', 500], ['a key without the right', 403]])('shows the payment as before and keeps the dispute: %s', async (_, status) => {
       const { order, intentId, shown } = await disputedOrder()

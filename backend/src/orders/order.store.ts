@@ -38,6 +38,11 @@ export const isToBeShipped = (order: OrderDocument): boolean =>
 export const IS_TEST_ORDER: Filter<OrderDocument> = { $or: [{ isLive: false }, { isLive: { $ne: true }, paymentIntentId: null, paidAt: { $ne: null } }] }
 export const isTestOrder = ({ isLive, paymentIntentId, paidAt }: Pick<OrderDocument, 'isLive' | 'paymentIntentId' | 'paidAt'>): boolean =>
   isLive === false || (isLive !== true && paymentIntentId === null && paidAt !== null)
+/**
+ * The orders that the overview counts and that wait for an admin. `isLive`: the shop runs with live keys. With test keys it is all of them, or somebody
+ * who tries out the shop would see nothing.
+ */
+export const countedOrders = (isLive: boolean): Filter<OrderDocument> => (isLive ? { $nor: [IS_TEST_ORDER] } : {})
 
 /** Loads orders and changes them. Every change of an order after it was made goes through `change`. */
 export class OrderStore {

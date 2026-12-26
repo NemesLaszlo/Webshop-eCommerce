@@ -246,6 +246,20 @@ describe('the domain and the account', () => {
     expect(live.textOf('Account')).toMatch(/details.*cannot take payments.*no payouts.*bank statement.*USD.*EUR/)
     expect((await check()).problems).toEqual([])
   })
+
+  it.each([
+    ['is long and has no shortened one', 'SHOP OF ANNA', null, true], ['is long and has a shortened one', 'SHOP OF ANNA', 'ANNA', false],
+    ['has 10 characters', 'ANNAS SHOP', null, false],
+  ])('a name on the bank statement that %s', async (_, name, prefix, isCut) => {
+    onCancel(sendCanceled)
+    shop.stripe.account = { ...ACCOUNT, settings: { payments: { statement_descriptor: name }, card_payments: { statement_descriptor_prefix: prefix } } }
+    for (const keys of [{}, { secretKey: 'sk_live_stand_in', publishableKey: 'pk_live_stand_in' }]) {
+      const { problems, textOf } = await check({ keys })
+      // The payments work all the same.
+      expect(problems).toEqual([])
+      expect(textOf('Account').includes('set a shortened descriptor')).toBe(isCut)
+    }
+  })
 })
 
 const runCommand = async () => {

@@ -28,11 +28,13 @@ const stored = (id: string) => shop.services.store.get(new ObjectId(id))
 const setCaughtUp = (caughtUpTo: Date) => shop.services.stripeStatus.setCaughtUp(caughtUpTo)
 
 /** The same shop as another server, which can be online, with a log that the test can read. */
-const createServer = ({ isOnline = false } = {}) => {
+const createServer = ({ isOnline = false, isLive = false } = {}) => {
   const lines: string[] = []
   const log = createLog({ logLevel: 'info', isProduction: true }, { write: (line) => void lines.push(line) })
   const { database, files, cache, config } = shop
-  const services = createServices({ database, files, cache, log, config: { ...config, isOnline, shop: { ...config.shop, alertEmail: ALERTS } } })
+  const services = createServices({ database, files, cache, log, config: {
+    ...config, isOnline, shop: { ...config.shop, alertEmail: ALERTS }, stripe: { ...config.stripe, ...(isLive && { secretKey: 'sk_live_stand_in' }) },
+  } })
   const problems = () => lines.map((line) => JSON.parse(line) as { level: number; msg: string; type?: string }).filter(({ level }) => level >= 40)
   return { services, lines, problems, run: () => services.eventCatchUp.run() }
 }
@@ -347,6 +349,71 @@ describe('after a break of 40 days', () => {
     expect(mails).toHaveLength(1)
     expect(mails[0]?.text).toContain(`since ${since.toISOString().slice(0, 10)}`)
     expect((await status()).caughtUpTo?.getTime()).toBeGreaterThan(Date.now() - MINUTE)
+  })
+})
+
+describe('a live shop that ran on test keys for a while', () => {
+  const live = () => createServer({ isOnline: true, isLive: true })
+
+  it('goes on where its live keys stopped, and finds a refund from the time between', async () => {
+    const { services, run } = live()
+    const { id, intentId } = await paidOrder()
+    Object.assign(shop.stripe.intents.get(intentId) ?? {}, { livemode: true })
+    await shop.database.orders.updateOne({ _id: new ObjectId(id) }, { $set: { isLive: true } })
+    const stoppedAt = ago(3 * DAY)
+    await services.stripeStatus.setCaughtUp(stoppedAt)
+    refundUnheard('re_between', intentId, 100, ago(2 * DAY))
+    await shop.services.eventCatchUp.run()
+    expect((await status()).caughtUpTo?.getTime()).toBeGreaterThan(Date.now() - MINUTE)
+    expect(await services.stripeStatus.read()).toMatchObject({ caughtUpTo: stoppedAt, watchedSince: stoppedAt })
+    expect((await stored(id)).refunds).toEqual([])
+    await run()
+    expect((await stored(id)).refundedAmount).toBe(100)
+    expect(await shop.mailsTo(ALERTS)).toHaveLength(1)
+  })
+
+  it('hears of an event that did not arrive, also when a newer one of a test did', async () => {
+    const { services, run } = live()
+    await services.stripeStatus.setCaughtUp(ago(DAY))
+    shop.stripe.addEvent('payment_intent.canceled', { id: 'pi_real', object: 'payment_intent', metadata: {} }, ago(20 * MINUTE))
+    expect(await shop.stripe.sendEvent(shop.url, 'customer.created', { id: 'cus_test' })).toBe(200)
+    await run()
+    expect((await services.overview.get()).webhook.missedAt).not.toBeNull()
+    expect((await shop.services.overview.get()).webhook.missedAt).toBeNull()
+  })
+
+  it('is told when that took so long that Stripe has forgotten events', async () => {
+    const { services, run } = live()
+    const since = ago(40 * DAY)
+    await services.stripeStatus.setCaughtUp(since)
+    await shop.services.eventCatchUp.run()
+    await run()
+    expect((await shop.database.mails.find({ to: ALERTS }).toArray()).map(({ text }) => text)).toEqual([expect.stringContaining(`since ${since.toISOString().slice(0, 10)}`)])
+  })
+})
+
+describe('after an update from the version that did not tell the modes apart', () => {
+  const setBefore = (caughtUpTo: Date) => shop.database.stripeStatus.insertOne({ _id: 'webhook', caughtUpTo, watchedSince: caughtUpTo })
+
+  it('everything that Stripe has is looked at once more, because the last place can be that of the other keys', async () => {
+    await setBefore(ago(10 * MINUTE))
+    const { id, intentId } = await paidOrder()
+    refundUnheard('re_before', intentId, 100, ago(20 * DAY))
+    const { run, problems } = createServer({ isOnline: true })
+    await run()
+    expect((await stored(id)).refundedAmount).toBe(100)
+    expect(problems()).toEqual([])
+    expect(await shop.mailsTo(ALERTS)).toEqual([])
+  })
+
+  it('a break of 40 days is told once, and not again when the shop goes live later', async () => {
+    const since = ago(40 * DAY)
+    await setBefore(since)
+    await createServer({ isOnline: true }).run()
+    await shop.database.stripeStatus.updateMany({}, { $unset: { alerted: 1 } })
+    await createServer({ isOnline: true }).run()
+    await createServer({ isOnline: true, isLive: true }).run()
+    expect((await shop.database.mails.find({ to: ALERTS }).toArray()).map(({ text }) => text)).toEqual([expect.stringContaining(`since ${since.toISOString().slice(0, 10)}`)])
   })
 })
 

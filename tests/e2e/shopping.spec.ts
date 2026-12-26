@@ -375,7 +375,7 @@ test('an order that is too small for Stripe is cancelled, and its products are i
   await expect(page.getByRole('textbox', { name: `Quantity of ${product.name}` })).toHaveValue('2')
   // Later, the page only knows what the order says.
   await page.goto(`/orders/${order.id}`)
-  await expect(page.getByText('It could not be paid, so we canceled it.')).toBeVisible()
+  await expect(page.getByText('The payment did not work, so we canceled the order. You can order again.')).toBeVisible()
 })
 
 test('a cart that costs more than one payment can be says so', async ({ page, shop }) => {

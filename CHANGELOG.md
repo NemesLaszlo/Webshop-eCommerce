@@ -50,7 +50,7 @@ The shop is new. It shares its name and its idea with the version of 2021, but n
   did not fit beside a refund that failed later, corrects itself when an admin tries "Paid back another way", or when a refund of it fails. See [Disputes](docs/payments.md#disputes).
 - The shop asks Stripe every 15 minutes for events that the webhook did not bring, so a refund from the Dashboard or a dispute is not lost. If you already run the shop
   with a restricted key, give it the right to read Events.
-- Orders remember whether they were paid with test keys or with real money. A shop with live keys leaves test orders and demo orders out of the revenue and does not
+- Orders remember whether they were paid with test keys or with real money. A shop with live keys leaves test orders and demo orders out of the numbers on the overview and does not
   refund them, and `npm run cli -- delete-test-orders` deletes them. It never deletes an order with real money. Orders that exist already are known after the command has asked Stripe
   with their test keys.
 - Card customers see the number of the order on their bank statement, such as `NO 100002`.

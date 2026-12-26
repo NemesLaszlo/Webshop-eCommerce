@@ -161,7 +161,7 @@ An order remembers whether its payment was a test or real money. After you chang
 
 | Order | With the keys of the other kind |
 |---|---|
-| A test order in a shop with live keys | does not count as revenue, and cannot be refunded or recorded as paid back another way. Close a withdrawal from it. A refund on its way stays as it is. When nobody paid it, it is canceled |
+| A test order in a shop with live keys | does not count on the overview, and cannot be refunded or recorded as paid back another way. Close a withdrawal from it. A refund on its way stays as it is. When nobody paid it, it is canceled |
 | An order with real money in a shop with test keys | cannot be refunded, recorded as paid back another way, canceled or paid until the live keys are back, and its goods stay reserved |
 
 The shop does not know this for orders from before the end of December 2026. The next paragraph is about them, and about another account of the same kind.
@@ -217,6 +217,7 @@ It prints a line for each check, with `ok`, `PROBLEM` or `not checked`, and ends
 - A payment can be opened, with a text for the bank statement as an order has it, and the publishable key belongs to the same account.
 - The event of this payment arrives at the webhook. This takes up to 30 seconds.
 - The webhook endpoint gets all twelve events, the domain is registered for Apple Pay, Google Pay and Link, and the account can take payments and pay out.
+- The name on the bank statement leaves room for the number of the order. When it does not, the line has a note, and the exit code stays the same.
 
 It charges nobody. At Stripe it opens one payment of 500.00, or 50,000 yen, without a payment method, and cancels it right away. You see it in the Dashboard as canceled. When
 you stop the command in between, the payment stays there as incomplete, which charges nobody either. Its id is in the output, so you can cancel it in the
@@ -234,6 +235,8 @@ Dashboard or a dispute is found although its event was lost. What the shop knows
 
 - Stripe keeps events for 30 days. When the shop was away for longer, the log has an error with the time to look at in the Dashboard.
 - When Stripe does not answer, the next run starts at the same place again.
+- Live and test keys have a place of their own. When a live shop ran on test keys for a while, the search with the live keys goes on where it stopped, up to
+  30 days back.
 - When the clock of the server is more than 5 minutes off, the run ends with an error in the log that says so, and nothing is lost: once the clock is right, the
   next run starts at the same place. With a clock that is ahead, the webhook refuses every event until then.
 - An event that can never be handled, for example because Stripe does not know its object, is in the log and does not stop the others. After you gave a
@@ -263,14 +266,16 @@ does not name the customer.
 4. Add the webhook in live mode, with a secret of its own. With a live key, the server refuses a secret that is too short to be a real one.
 5. Open the shop only with HTTPS, and with `PUBLIC_URL` set to its real address. The form of Stripe and the way back from a bank need it.
 6. Set the name that customers see on their bank statement, in the Stripe Dashboard. A name that they do not know is a common reason for disputes. For cards, the shop adds
-   the number of the order, such as `NO 100002`.
+   the number of the order, such as `NO 100002`. Stripe puts the number behind your name and cuts what is longer than 22 characters together. So when the name has more than 10
+   characters, also set the shortened descriptor there, with 2 to 10 characters. It stands in front of the number.
 7. Run [`check-stripe`](#checking-the-setup) with the live keys.
 8. Buy something with a real card, pay it back as an admin, and look for both in the Dashboard.
 9. Decide who answers disputes. There is a deadline, and the shop shows them only on the overview and on the order.
 
 ### Deleting test orders
 
-This command deletes the orders that were paid with test keys and those of the demo data. Without `--yes`, it only says what it would do:
+This command deletes the orders that were paid with test keys and those of the demo data. Without `--yes`, it only says what it would do. It names
+every order by its number, and says whether the keys are test or live ones:
 
 ```bash
 docker compose exec shop node backend/dist/cli.js delete-test-orders
@@ -280,13 +285,14 @@ docker compose exec shop node backend/dist/cli.js delete-test-orders --yes
 On your computer, it is `npm run cli -- delete-test-orders`. Make a [backup](deployment.md#backup) first, because it cannot be undone.
 
 - **It never deletes an order with real money.** It asks Stripe about each payment, and only a test may go. An order whose payment Stripe does not know with these keys stays,
-  unless it is marked as a test and the keys are live ones. An order without a payment stays too.
+  unless it is marked as a test and the keys are live ones. An unpaid order without a payment stays too.
 - Run it with the test keys that the orders were made with. Live keys do not know test payments, so with them the shop cannot tell what an order from before the end of
   December 2026 was.
 - Goods that were neither shipped nor returned go back into the stock. A payment that is still open is canceled first. While a bank works on one, its order stays.
 - Accounts, reviews and emails that wait stay. Remove test accounts and their reviews as an admin. Pictures that only these orders used are deleted by the
   job that looks for unused ones. The numbers of the deleted orders are not used again.
-- When it is stopped, run it again. It goes on with what is left.
+- When it is stopped, run it again. It goes on with what is left. When Stripe is the reason, it says whether Stripe did not answer, or the key is wrong or lacks a right, and
+  ends with the exit code 1.
 
 ### Test cards
 

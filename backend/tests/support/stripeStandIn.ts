@@ -388,7 +388,8 @@ export class StripeStandIn {
     if (resource === 'events') {
       const types = [...searchParams].filter(([name]) => name.startsWith('types[')).map(([, type]) => type)
       const since = Number(searchParams.get('created[gte]'))
-      const all = this.events.filter(({ type, created }) => types.includes(type) && created >= since)
+      const paymentOf = (object: object): unknown => ('payment_intent' in object ? object.payment_intent : 'id' in object ? object.id : null)
+      const all = this.events.filter(({ type, created, data }) => types.includes(type) && created >= since && !isHidden(String(paymentOf(data.object))))
       const start = all.findIndex((event) => event.id === searchParams.get('starting_after')) + 1
       const end = start + Number(searchParams.get('limit') ?? 10)
       return [200, { object: 'list', url: '/v1/events', has_more: end < all.length, data: all.slice(start, end) }]

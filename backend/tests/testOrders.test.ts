@@ -1,4 +1,4 @@
-import { api, ORDER_POLICY_SLUGS } from '@webshop/shared'
+import { api, ORDER_POLICY_SLUGS, type QueryAdminOrdersDTO } from '@webshop/shared'
 import { ObjectId } from 'mongodb'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OrderDocument } from '../src/database/documents.ts'
@@ -19,7 +19,7 @@ beforeEach(async () => {
   await shop.database.orders.deleteMany({})
   await shop.database.mails.deleteMany({})
   shop.stripe.requests.length = 0
-  Object.assign(shop.stripe, { isDown: false, refundStatus: 'succeeded', beforeAnswer: null })
+  Object.assign(shop.stripe, { isDown: false, downStatus: 500, downMessage: 'Out of order', refundStatus: 'succeeded', beforeAnswer: null })
 })
 afterEach(() => vi.restoreAllMocks())
 
@@ -104,6 +104,45 @@ describe('the mode of an order', () => {
     await set(old.id, { isLive: null })
     expect(await live().overview.get()).toMatchObject({ orderCount: 2, revenue: real.total + old.total })
     expect(await shop.services.overview.get()).toMatchObject({ orderCount: 4 })
+  })
+
+  it('decides in the same way what waits for an admin, on the overview and in the list', async () => {
+    const dispute = { id: 'dp_1', isOpen: true, status: 'needs_response', amount: 100, currency: 'eur', dueBy: null, isRefundable: false }
+    const statement = { statedAt: new Date(), name: 'Anna Kiss', email: 'anna@example.com', isSignedIn: true, productIds: null, isOpen: true, closedAt: null, closedBy: null }
+    const addOneOfEach = async (make: typeof pay) => {
+      await make()
+      await set((await make()).id, { disputes: [dispute], isRestocked: true })
+      await set((await make()).id, { owedAmount: 100, isRestocked: true })
+      await set((await make()).id, { withdrawals: [statement] })
+    }
+    await addOneOfEach(pay)
+    await demo()
+    const counts = async ({ overview }: TestShop['services']) => {
+      const { toShipCount, openDisputeCount, owedRefundCount, withdrawalCount } = await overview.get()
+      return { toShipCount, openDisputeCount, owedRefundCount, withdrawalCount }
+    }
+    const all = (number: number) => ({ toShipCount: number, openDisputeCount: number, owedRefundCount: number, withdrawalCount: number })
+    const listed = async ({ orders }: TestShop['services'], filter: Partial<QueryAdminOrdersDTO> = {}) =>
+      (await orders.query({ page: 1, pageSize: 50, ...filter })).items.map(({ isTest }) => isTest)
+    const [toShip, needsAttention] = [{ toShip: true }, { needsAttention: true }]
+    expect(await counts(live())).toEqual(all(0))
+    expect([await listed(live(), toShip), await listed(live(), needsAttention)]).toEqual([[], []])
+
+    await addOneOfEach(payForReal)
+    expect(await counts(live())).toEqual(all(1))
+    expect(await listed(live(), toShip)).toEqual([false])
+    expect(await listed(live(), needsAttention)).toEqual([false, false, false])
+    // The one of the demo data waits to be shipped too.
+    expect(await counts(shop.services)).toEqual({ ...all(2), toShipCount: 3 })
+    expect(await listed(shop.services, toShip)).toHaveLength(3)
+    expect(await listed(shop.services, needsAttention)).toHaveLength(6)
+
+    const number = (await shop.database.orders.findOne({ isLive: false }))?.number ?? ''
+    for (const services of [live(), shop.services]) {
+      expect((await listed(services)).toSorted()).toEqual([false, false, false, false, true, true, true, true, true])
+      expect(await listed(services, { status: 'paid' })).toHaveLength(9)
+      expect(await listed(services, { search: number })).toEqual([true])
+    }
   })
 
   it.each([['a test order in a live shop', pay, live, /test order/], ['a real order in a test shop', payForReal, () => shop.services, /real money/]] as const)(
@@ -191,7 +230,7 @@ describe('delete-test-orders', () => {
     expect(describeReport(plan).join()).toContain('--yes')
     const done = await run()
     expect(done).toEqual({ ...plan, isReal: true })
-    expect(done).toEqual({ isReal: true, deleted: [paid.number, waiting.number], restocked: [paid.number, waiting.number], kept: NOTHING_KEPT, realCount: 0, isInterrupted: false })
+    expect(done).toEqual({ isReal: true, deleted: [paid.number, waiting.number], restocked: [paid.number, waiting.number], kept: NOTHING_KEPT, realCount: 0, isLive: false, isInterrupted: false, problem: null })
     expect(await numbers()).toEqual([])
   })
 
@@ -338,7 +377,7 @@ describe('delete-test-orders', () => {
     }
     const stopped = await run()
     expect(stopped).toMatchObject({ deleted: [first.number], isInterrupted: true })
-    expect(describeReport(stopped).join()).toContain('Stripe did not answer')
+    expect(describeReport(stopped).join()).toContain('Stripe did not answer as expected (StripeAPIError)')
     Object.assign(shop.stripe, { isDown: false, beforeAnswer: null })
     // The server stops after the order was closed.
     const { payments } = shop.services
@@ -351,6 +390,39 @@ describe('delete-test-orders', () => {
     expect((await stored(second.id)).status).toBe('cancelled')
     expect((await run()).deleted).toEqual([second.number])
     expect(await Promise.all([first.stock(), second.stock()])).toEqual([10, 10])
+  })
+
+  it.each([
+    [401, 'StripeAuthenticationError', 'Stripe does not accept STRIPE_SECRET_KEY'], [403, 'StripePermissionError', 'lacks a right'],
+    [500, 'StripeAPIError', 'Stripe did not answer as expected'],
+  ])('says why it stopped when Stripe answers %i, without the words of Stripe', async (downStatus, type, words) => {
+    const { number } = await pay()
+    Object.assign(shop.stripe, { isDown: true, downStatus, downMessage: 'Invalid API Key provided: sk_test_stand_in' })
+    const report = await run()
+    expect(report).toMatchObject({ deleted: [], isInterrupted: true, problem: { type } })
+    const text = describeReport(report).join('\n')
+    expect(text).toContain(words)
+    expect(text).toContain(`(${type}`)
+    expect(text).not.toMatch(/sk_test|Invalid API/)
+    expect(await numbers()).toEqual([number])
+  })
+
+  it('names every order, however many they are, and the kind of the keys', async () => {
+    const report = await run(false)
+    const many = Array.from({ length: 45 }, (_, index) => String(200_000 + index))
+    const text = describeReport({ ...report, deleted: many, restocked: many, kept: { ...report.kept, unknown: many } })
+    expect(text.filter((line) => line.includes(many.join(', ')))).toHaveLength(3)
+    expect(text[0]).toBe('STRIPE_SECRET_KEY is a test key.')
+    expect(describeReport(await run(false, live()))[0]).toBe('STRIPE_SECRET_KEY is a live key.')
+  })
+
+  it('goes on when another run deletes an order while Stripe is asked about it', async () => {
+    const [gone, next] = [await pay(), await pay()]
+    await set(gone.id, { isLive: null })
+    shop.stripe.beforeAnswer = async (request) => {
+      if (request === `GET /v1/payment_intents/${gone.intentId}`) await shop.database.orders.deleteOne({ _id: new ObjectId(gone.id) })
+    }
+    expect(await run()).toMatchObject({ deleted: [next.number], kept: { changed: [gone.number] }, isInterrupted: false })
   })
 
   it('looks once more when it deletes: an order that became a real one or is gone is left alone', async () => {
@@ -390,7 +462,13 @@ describe('delete-test-orders', () => {
     const { number, customer } = await pay()
     const plan = await runCommand(shop, ['delete-test-orders'])
     expect(plan.text).toContain(`Would delete 1 test and demo orders: ${number}`)
-    expect((await runCommand(shop, ['delete-test-orders', '--Yes'])).text).toContain('Commands for the shop')
+    expect(plan.text).toContain('STRIPE_SECRET_KEY is a test key.')
+    const mistyped = await runCommand(shop, ['delete-test-orders', '--Yes'])
+    expect(mistyped).toMatchObject({ code: 1, text: expect.stringContaining('Commands for the shop') as string })
+    Object.assign(shop.stripe, { isDown: true, downStatus: 401 })
+    const interrupted = await runCommand(shop, ['delete-test-orders', '--yes'])
+    expect(interrupted).toMatchObject({ code: 1, text: expect.stringContaining('Stripe does not accept STRIPE_SECRET_KEY') as string })
+    shop.stripe.isDown = false
     expect(await numbers()).toEqual([number])
     const done = await runCommand(shop, ['delete-test-orders', '--yes'])
     expect(done.text).toContain(`Deleted 1 test and demo orders: ${number}`)

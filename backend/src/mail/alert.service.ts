@@ -29,10 +29,11 @@ export class AlertService {
     if (this.address) await this.mails.queue(this.address, this.templates.orderAlert(kind, order, amount), session)
   }
 
-  /** At most once a day for each kind of problem. Write the problem down in `StripeStatus` first. */
+  /** At most once a day for each kind of problem. */
   async aboutEvents(problem: EventProblem): Promise<void> {
     const { address } = this
     if (!address) return
+    await this.stripeStatus.prepare()
     await this.database.transaction(async (session) => {
       if (await this.stripeStatus.claimAlert(problem.kind, session)) await this.mails.queue(address, this.templates.eventAlert(problem), session)
     })

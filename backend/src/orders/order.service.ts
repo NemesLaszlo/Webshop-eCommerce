@@ -19,7 +19,7 @@ import type { PolicyService } from '../shop/policy.service.ts'
 import type { RateLimiter } from '../shop/rateLimiter.ts'
 import { toAdminOrderSummaryDTO, toOrderSummaryDTO } from './order.mapper.ts'
 import {
-  addEvent, HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_TO_BE_SHIPPED, HAS_WITHDRAWAL_TO_PAY_BACK, isToBeShipped, type OrderStore,
+  addEvent, countedOrders, HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_TO_BE_SHIPPED, HAS_WITHDRAWAL_TO_PAY_BACK, isToBeShipped, type OrderStore,
 } from './order.store.ts'
 import { keepsMoney } from './orderMoney.ts'
 import { MAX_FAILED_TRIES, type PaymentService } from './payment.service.ts'
@@ -52,6 +52,7 @@ export class OrderService {
   private readonly mails: MailService
   private readonly templates: MailTemplates
   private readonly limiter: RateLimiter
+  private readonly isLive: boolean
   private readonly log: Logger
 
   constructor(services: {
@@ -64,6 +65,8 @@ export class OrderService {
     mails: MailService
     templates: MailTemplates
     limiter: RateLimiter
+    /** The shop runs with live keys. */
+    isLive: boolean
     log: Logger
   }) {
     this.database = services.database
@@ -75,6 +78,7 @@ export class OrderService {
     this.mails = services.mails
     this.templates = services.templates
     this.limiter = services.limiter
+    this.isLive = services.isLive
     this.log = services.log
   }
 
@@ -114,6 +118,8 @@ export class OrderService {
     if (input.status) conditions.push({ status: input.status })
     if (input.needsAttention) conditions.push({ $or: [HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_WITHDRAWAL_TO_PAY_BACK] })
     if (input.toShip) conditions.push(HAS_TO_BE_SHIPPED)
+    // So these two show what the overview counts.
+    if (input.needsAttention || input.toShip) conditions.push(countedOrders(this.isLive))
     if (input.search) {
       const text = containsText(input.search)
       conditions.push({ $or: [{ number: input.search }, { 'customer.name': text }, { 'customer.email': text }] })

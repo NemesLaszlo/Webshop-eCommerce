@@ -1,8 +1,10 @@
 import { MAX_LOW_STOCK_NAMED, type OverviewDTO } from '@webshop/shared'
+import type { Filter } from 'mongodb'
 import type { Database } from '../database/database.ts'
+import type { OrderDocument } from '../database/documents.ts'
 import type { ShopSettings } from '../settings/shop.ts'
 import type { PolicyService } from '../shop/policy.service.ts'
-import { HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_TO_BE_SHIPPED, HAS_WITHDRAWAL_TO_PAY_BACK, IS_TEST_ORDER } from './order.store.ts'
+import { countedOrders, HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_TO_BE_SHIPPED, HAS_WITHDRAWAL_TO_PAY_BACK } from './order.store.ts'
 import { REST } from './orderMoney.ts'
 import type { StripeStatus } from './stripeStatus.ts'
 
@@ -15,7 +17,7 @@ export class OverviewService {
   private readonly lowStock: number
   private readonly policies: PolicyService
   private readonly stripeStatus: StripeStatus
-  private readonly isLive: boolean
+  private readonly counted: Filter<OrderDocument>
 
   /** `isLive`: the shop runs with live keys. */
   constructor(database: Database, { lowStock }: ShopSettings, policies: PolicyService, stripeStatus: StripeStatus, isLive: boolean) {
@@ -23,16 +25,16 @@ export class OverviewService {
     this.lowStock = lowStock
     this.policies = policies
     this.stripeStatus = stripeStatus
-    this.isLive = isLive
+    this.counted = countedOrders(isLive)
   }
 
   async get(): Promise<OverviewDTO> {
     const today = new Date().setUTCHours(0, 0, 0, 0)
     const from = new Date(today - (DAYS - 1) * DAY)
+    const count = (orders: Filter<OrderDocument>) => this.database.orders.countDocuments({ ...orders, ...this.counted })
     const [paid, toShipCount, openDisputeCount, owedRefundCount, lowStock, emptyPages, withdrawalCount, webhook] = await Promise.all([
       this.database.orders.aggregate<{ _id: string; revenue: number; orderCount: number }>([
-        // With test keys they all count, or somebody who tries out the shop would see nothing.
-        { $match: { paidAt: { $gte: from }, ...(this.isLive && { $nor: [IS_TEST_ORDER] }) } },
+        { $match: { paidAt: { $gte: from }, ...this.counted } },
         {
           $group: {
             _id: { $dateToString: { date: '$paidAt', format: '%Y-%m-%d' } },
@@ -41,12 +43,12 @@ export class OverviewService {
           },
         },
       ]).toArray(),
-      this.database.orders.countDocuments(HAS_TO_BE_SHIPPED),
-      this.database.orders.countDocuments(HAS_OPEN_DISPUTE),
-      this.database.orders.countDocuments(HAS_OWED_REFUND),
+      count(HAS_TO_BE_SHIPPED),
+      count(HAS_OPEN_DISPUTE),
+      count(HAS_OWED_REFUND),
       this.database.products.find({ isActive: true, stock: { $lte: this.lowStock } }).sort({ stock: 1, _id: 1 }).limit(MAX_LOW_STOCK_NAMED).toArray(),
       this.policies.listEmpty(),
-      this.database.orders.countDocuments(HAS_WITHDRAWAL_TO_PAY_BACK),
+      count(HAS_WITHDRAWAL_TO_PAY_BACK),
       this.stripeStatus.summary(),
     ])
     const byDay = new Map(paid.map((day) => [day._id, day]))

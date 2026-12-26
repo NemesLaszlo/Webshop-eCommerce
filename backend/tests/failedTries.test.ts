@@ -135,7 +135,7 @@ describe('a try to pay that failed', () => {
     }
     await orders(tester, Array.from({ length: 10 }, (_, index) => `ch_${index}`))
     await orders(unlucky, Array.from({ length: 9 }, (_, index) => `ch_${index}`))
-    await expect(place(tester)).rejects.toThrow(/unpaid|not paid|too many/i)
+    await expect(place(tester)).rejects.toMatchObject({ code: 'order.too_many_unpaid' })
     expect((await place(unlucky)).id).toBeTruthy()
   })
 })

@@ -177,7 +177,7 @@ export interface OrderDocument {
   paymentIntentId: string | null
   /**
    * Whether the payment is about real money, as Stripe said when it was opened. Null or missing means that the shop does not know it: there is no
-   * payment, or it is older than this field. Only `delete-test-orders` asks Stripe about those.
+   * payment, or it is older than this field. The next time that Stripe tells something about the payment fills it in, and so does `delete-test-orders`.
    */
   isLive?: boolean | null
   isPaymentProcessing: boolean
@@ -260,6 +260,7 @@ export interface JobLeaseDocument {
  * for the first time.
  */
 export interface StripeStatusDocument {
+  /** `live` or `test`, for the keys it is about. The version before had one for both, `webhook`. */
   _id: string
   /** The last event that the shop took. */
   accepted?: {

@@ -112,8 +112,8 @@ There is one exception. Some years after the order, `OldOrderService` removes th
 once, by the index on `createdAt`, and changes each one in a transaction of its own that looks at the order again. So a refund that starts at the same moment wins,
 and a run that was stopped leaves the rest to the next one. `personalDataRemovedAt` says when it happened.
 
-`stripeStatus` has one document. It says when the webhook took an event the last time, when it refused one, and since when and until when the events
-of Stripe were looked at. The events themselves are not kept, because every one is only a reason to ask Stripe.
+`stripeStatus` has one document for live keys and one for test keys, so a shop that ran on test keys for a while goes on where its live
+keys stopped. Each says when the webhook took an event the last time, when it refused one, and since when and until when the events of Stripe were looked at. The events themselves are not kept, because every one is only a reason to ask Stripe.
 
 Migrations run when the server starts. Each one runs once, and other servers wait for it.
 

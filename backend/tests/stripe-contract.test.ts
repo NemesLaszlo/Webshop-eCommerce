@@ -26,8 +26,8 @@ const createGateway = (secretKey: string, apiUrl = '', publishableKey = 'pk_test
 describe.skipIf(!mockUrl)('stripe-mock', () => {
   it('accepts every request that the shop sends', async () => {
     const gateway = createGateway('sk_test_123', mockUrl)
-    for (const number of ['100001', '1000000']) {
-      expect(statementSuffixOf(number)).toMatch(/^NO \d{6,7}$/)
+    for (const [number, suffix] of [['100001', 'NO 100001'], ['9999999', 'NO 9999999']] as const) {
+      expect(statementSuffixOf(number)).toBe(suffix)
       expect((await gateway.createIntent({ ...order(), number })).object).toBe('payment_intent')
     }
     expect((await gateway.getIntent('pi_1'))?.object).toBe('payment_intent')

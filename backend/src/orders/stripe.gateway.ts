@@ -47,6 +47,8 @@ export function stripeProblemOf(error: unknown): StripeProblem | null {
   }
   return null
 }
+/** For a person. Never the message. */
+export const wordsOf = ({ type, code }: StripeProblem): string => (code ? `${type}, ${code}` : type)
 
 /** The same idempotency key came with another request before. */
 const isKeyUsedOtherwise = (error: unknown): boolean => error instanceof AppError && error.cause instanceof Stripe.errors.StripeIdempotencyError
