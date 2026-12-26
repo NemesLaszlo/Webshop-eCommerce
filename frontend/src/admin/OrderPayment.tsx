@@ -1,13 +1,13 @@
-import type { AdminOrderDTO, RefundDTO } from '@webshop/shared'
+import type { AdminOrderDTO, Currency, RefundDTO } from '@webshop/shared'
 import { CircleAlert, ExternalLink } from 'lucide-react'
 import { useConfig } from '../api/queries.ts'
 import { formatDateTime, REFUND_NAMES, useMoney } from '../lib/format.ts'
 import { Section } from '../ui/page.tsx'
 import { LINK } from '../ui/styles.ts'
-import { canRefund } from './refundable.ts'
 
 /** The payment at Stripe and every refund of it. */
 export function OrderPayment({ order }: { order: AdminOrderDTO }) {
+  const money = useMoney(order.currency)
   return (
     <Section title="Payment">
       <div className="space-y-2 text-sm">
@@ -18,8 +18,10 @@ export function OrderPayment({ order }: { order: AdminOrderDTO }) {
       {order.refunds.length > 0 && (
         <>
           <h3 className="mt-5 mb-2 text-sm font-semibold">Refunds</h3>
+          {/* Not in the entry that failed: a later refund may have paid it by now. */}
+          {order.moneyBack.owed > 0 && <p className="mb-3 text-sm font-medium text-danger">The customer is still owed {money(order.moneyBack.owed)}. Start a new refund.</p>}
           <ul className="space-y-2">
-            {order.refunds.toReversed().map((refund) => <Refund key={refund.id} refund={refund} order={order} />)}
+            {order.refunds.toReversed().map((refund) => <Refund key={refund.id} refund={refund} currency={order.currency} />)}
           </ul>
         </>
       )}
@@ -37,8 +39,8 @@ function StripeLink({ paymentIntentId }: { paymentIntentId: string }) {
   )
 }
 
-function Refund({ refund, order }: { refund: RefundDTO; order: AdminOrderDTO }) {
-  const money = useMoney(order.currency)
+function Refund({ refund, currency }: { refund: RefundDTO; currency: Currency }) {
+  const money = useMoney(currency)
   const isFailed = refund.status === 'failed'
   return (
     <li className={`rounded-md border px-3 py-2.5 text-sm ${isFailed ? 'border-danger' : 'border-line'}`}>
@@ -48,9 +50,7 @@ function Refund({ refund, order }: { refund: RefundDTO; order: AdminOrderDTO }) 
       </div>
       <p className="mt-0.5 text-muted [overflow-wrap:anywhere]">{formatDateTime(refund.createdAt)}. {refund.reason}</p>
       {isFailed && (
-        <p className="mt-1.5">
-          The customer did not get this money. The reason is in the history.{canRefund(order) && ' You can start a new refund.'}
-        </p>
+        <p className="mt-1.5">This refund failed. The reason is in the history.</p>
       )}
     </li>
   )

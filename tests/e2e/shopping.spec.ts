@@ -405,7 +405,7 @@ test('an order that was paid after its end says what became of the money', async
   await setRefunds(paymentId, 'failed')
   await tellShop('refund.failed', { id: (await shop.orderOf(email)).refunds[0]?.stripeRefundId })
   await page.reload()
-  await expect(state.getByText('A refund of €34.90 did not work, so we still owe you this money')).toBeVisible()
+  await expect(state.getByText('A refund did not work, so we still owe you €34.90 and have to send it again.')).toBeVisible()
   await expect(state.getByText('Your payment came after that.')).toBeVisible()
   await expect(state.getByText('We did not receive any money')).toHaveCount(0)
 })

@@ -6,7 +6,7 @@ import { keepAnswer, read, useRefresh } from '../api/queries.ts'
 import { useSentIds } from '../lib/useSentIds.ts'
 import { ConfirmDialog } from '../ui/ConfirmDialog.tsx'
 import { Button, ErrorNote, Note } from '../ui/controls.tsx'
-import { canRefund, remainingOf } from './refundable.ts'
+import { canRefund } from './refundable.ts'
 import { RefundDialog } from './RefundDialog.tsx'
 import { ShipDialog } from './ShipDialog.tsx'
 
@@ -65,16 +65,14 @@ export function OrderActions({ order }: { order: AdminOrderDTO }) {
 
   const shown: { text: string; isError?: boolean } | undefined = result && 'refundId' in result
     ? REFUND_RESULTS[order.refunds.find(({ id }) => id === result.refundId)?.status ?? 'pending'] : result
-  // Not when the goods are back in the stock, or the whole amount is on its way back already.
-  const canShip = order.status === 'paid' && !order.isRestocked && remainingOf(order) > 0
   return (
     <>
       <div ref={resultPlace} tabIndex={-1} className="outline-none">
         {shown && <div className="mb-4">{shown.isError ? <ErrorNote>{shown.text}</ErrorNote> : <Note>{shown.text}</Note>}</div>}
       </div>
-      {(canShip || order.status === 'shipped' || canRefund(order)) && (
+      {(order.isToBeShipped || order.status === 'shipped' || canRefund(order)) && (
         <div className="mb-6 flex flex-wrap gap-2">
-          {canShip && <Button look="primary" onClick={() => setOpen('ship')}>Mark as shipped</Button>}
+          {order.isToBeShipped && <Button look="primary" onClick={() => setOpen('ship')}>Mark as shipped</Button>}
           {order.status === 'shipped' && <Button look="primary" onClick={() => setOpen('deliver')}>Mark as delivered</Button>}
           {canRefund(order) && <Button onClick={openRefund}>Refund</Button>}
         </div>

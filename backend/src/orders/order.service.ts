@@ -17,7 +17,7 @@ import type { MailService } from '../mail/mail.service.ts'
 import type { MailTemplates } from '../mail/templates.ts'
 import type { RateLimiter } from '../shop/rateLimiter.ts'
 import { toAdminOrderSummaryDTO, toOrderSummaryDTO } from './order.mapper.ts'
-import { addEvent, HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_TO_BE_SHIPPED, type OrderStore } from './order.store.ts'
+import { addEvent, HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_TO_BE_SHIPPED, isToBeShipped, type OrderStore } from './order.store.ts'
 import type { PaymentService } from './payment.service.ts'
 
 /** How long the goods are held for somebody who has not paid. */
@@ -111,9 +111,8 @@ export class OrderService {
   ship(orderId: ObjectId, input: ShipOrderDTO, by: string): Promise<OrderDocument> {
     return this.store.change(orderId, async (order, session) => {
       if (order.status !== 'paid') throw Errors.orderWrongStatus()
-      // The whole amount is on its way back, and only the answer of the bank is missing.
-      if (order.refundedAmount === order.totals.total) throw Errors.orderWrongStatus('This order is being refunded.')
       if (order.isRestocked) throw Errors.orderWrongStatus('The goods of this order are back in the stock.')
+      if (!isToBeShipped(order)) throw Errors.orderWrongStatus('The customer gets the money for this order back.')
       order.status = 'shipped'
       order.shipment = { ...input, shippedAt: new Date() }
       addEvent(order, 'shipped', by, [input.carrier, input.trackingNumber].filter(Boolean).join(' '))

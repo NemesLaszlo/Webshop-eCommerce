@@ -53,7 +53,7 @@ function MoneyBack({ order: { moneyBack: { paid, pending, owed }, currency } }: 
     <>
       {paid > 0 && <p>We paid back {money(paid)}. Your bank may need 5 to 10 days until you see it.</p>}
       {pending > 0 && <p>A refund of {money(pending)} is on its way. We send you an email when it is paid back.</p>}
-      {owed > 0 && <p>A refund of {money(owed)} did not work, so we still owe you this money and have to send it again. You do not have to do anything.</p>}
+      {owed > 0 && <p>A refund did not work, so we still owe you {money(owed)} and have to send it again. You do not have to do anything.</p>}
     </>
   )
 }
@@ -66,7 +66,7 @@ function describe(order: OrderDTO): ReactNode {
         ? <>{lead('Your bank is working on the payment.')}<p>This can take a while. You can close this page: we send you an email when the payment is there.</p></>
         : <>{lead('This order is waiting for your payment.')}{reservedUntil && <p className="text-muted">We hold the products until {formatTime(reservedUntil)}.</p>}</>
     case 'paid':
-      if (paid + pending === order.totals.total) return lead('We are paying back this order.')
+      if (!order.isToBeShipped) return lead('This order will not be shipped.')
       return <>{lead('Thank you. We received your payment.')}<p>We send you an email when the parcel is on its way.</p></>
     case 'shipped':
       return (

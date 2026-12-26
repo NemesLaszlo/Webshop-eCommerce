@@ -119,6 +119,8 @@ export const orderDTO = orderSummaryDTO.omit({ total: true }).extend({
   /** Why the last try to pay did not work. */
   paymentError: z.string().nullable(),
   paidAt: dateSchema.nullable(),
+  /** A paid order waits for its parcel. False for a paid order means that its goods or all of its money went back, so none will be sent. */
+  isToBeShipped: z.boolean(),
   shipment: shipmentDTO.nullable(),
   deliveredAt: dateSchema.nullable(),
   /** Both null unless the order was cancelled. */
@@ -207,7 +209,7 @@ export const overviewDTO = z.object({
   /** Paid orders of the last 30 days, minus what was refunded of them. */
   revenue: z.int(),
   orderCount: z.int(),
-  /** Paid orders whose goods can go out: they are not back in the stock, and not all of the money goes back. */
+  /** The orders with `isToBeShipped`. */
   toShipCount: z.int(),
   /** Orders with a dispute that is still open. One order can be in this number and in the next. */
   openDisputeCount: z.int(),

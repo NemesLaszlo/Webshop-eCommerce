@@ -1,5 +1,6 @@
 import type { AdminOrderDTO, AdminOrderSummaryDTO, OrderDTO, OrderSummaryDTO, RefundStatus } from '@webshop/shared'
 import type { OrderDocument } from '../database/documents.ts'
+import { isToBeShipped } from './order.store.ts'
 
 const toText = (date: Date | null): string | null => date && date.toISOString()
 
@@ -32,6 +33,7 @@ export const toOrderDTO = (order: OrderDocument): OrderDTO => ({
   isPaymentProcessing: order.isPaymentProcessing,
   paymentError: order.paymentError,
   paidAt: toText(order.paidAt),
+  isToBeShipped: isToBeShipped(order),
   shipment: order.shipment && { ...order.shipment, shippedAt: order.shipment.shippedAt.toISOString() },
   deliveredAt: toText(order.deliveredAt),
   cancelledAt: toText(order.cancelledAt),

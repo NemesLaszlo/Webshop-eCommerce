@@ -247,7 +247,7 @@ test('an open order follows the bank: the payment, and a refund that fails later
   await expect(page.getByText('The refund is on its way.')).toBeVisible()
   // The customer does not read about a parcel, and not that the money is there.
   await customer.goto(`/orders/${order.id}`)
-  await expect(customer.getByText('We are paying back this order.')).toBeVisible()
+  await expect(customer.getByText('This order will not be shipped.')).toBeVisible()
   await expect(customer.getByText('A refund of €34.90 is on its way.')).toBeVisible()
 
   await setRefunds(paymentId, 'failed')
@@ -255,6 +255,22 @@ test('an open order follows the bank: the payment, and a refund that fails later
   await page.clock.fastForward(11_000)
   await expect(page.getByRole('alert')).toHaveText('The refund failed. The reason is in the history below.')
   await expect(page.getByText('The refund is on its way.')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Mark as shipped' })).toHaveCount(0)
+  await customer.reload()
+  await expect(customer.getByText('This order will not be shipped.')).toBeVisible()
+  await expect(customer.getByText('A refund did not work, so we still owe you €34.90')).toBeVisible()
+  await expect(customer.getByText('when the parcel is on its way')).toHaveCount(0)
+
+  // What is owed is said once for the order. After a new refund, nothing invites to pay it a second time.
+  const payment = page.getByRole('region', { name: 'Payment' })
+  await expect(payment.getByText('The customer is still owed €34.90. Start a new refund.')).toBeVisible()
+  await setRefunds(paymentId, 'succeeded')
+  await page.getByRole('button', { name: 'Refund' }).click()
+  await dialog.getByLabel('Reason').fill('Lost, second try')
+  await dialog.getByRole('button', { name: 'Refund €34.90' }).click()
+  await expect(page.getByText('The money is paid back, and the customer gets an email.')).toBeVisible()
+  await expect(payment.getByText('This refund failed. The reason is in the history.')).toBeVisible()
+  await expect(payment.getByText(/still owed|new refund/)).toHaveCount(0)
 })
 
 test('the overview leads to the orders that can be shipped, and to no others', async ({ page, openOther, shop }) => {
@@ -264,6 +280,11 @@ test('the overview leads to the orders that can be shipped, and to no others', a
   await signUpAdmin(page, shop)
   const [toShip, restocked] = [await placePaidOrder(customer.request, [{ productId: id, quantity: 1 }]), await placePaidOrder(customer.request, [{ productId: id, quantity: 1 }])]
   await call(page.request, api.admin.refundOrder, { params: { id: restocked.id }, body: { refundId: crypto.randomUUID(), amount: 1_000, reason: 'Broken', restock: true } })
+  // The customer is not promised a parcel either.
+  await customer.goto(`/orders/${restocked.id}`)
+  await expect(customer.getByText('This order will not be shipped.')).toBeVisible()
+  await expect(customer.getByText('We paid back €10.00.')).toBeVisible()
+  await expect(customer.getByText('when the parcel is on its way')).toHaveCount(0)
   await page.goto('/admin')
   await page.getByRole('link', { name: /^\d+ paid orders?$/ }).click()
   await expect(page.getByRole('checkbox', { name: 'Only what has to be shipped' })).toBeChecked()

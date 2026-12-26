@@ -194,6 +194,7 @@ describe('the way of the parcel', () => {
     const params = { id: order.id }
     await admin.call(api.admin.refundOrder, { params, body: { refundId: crypto.randomUUID(), amount: 1_000, reason: 'Changed their mind', restock: true } })
     expect((await admin.call(api.admin.shipOrder, { params, body: { carrier: 'GLS' } })).error?.code).toBe('order.wrong_status')
+    expect((await admin.call(api.admin.order, { params })).data.isToBeShipped).toBe(false)
     // The overview counts the orders that its link shows.
     const toShip = async () => ({
       count: (await admin.call(api.admin.overview, {})).data.toShipCount,
@@ -204,6 +205,42 @@ describe('the way of the parcel', () => {
     expect(await toShip()).toEqual({ count: 0, ids: [] })
     await other.pay(second.intentId)
     expect(await toShip()).toEqual({ count: 1, ids: [second.order.id] })
+  })
+
+  it('does not begin when all of the money goes back or is owed, but does when only a part is', async () => {
+    await using other = await TestShop.open()
+    const [admin, customer] = [await other.admin(), await other.customer()]
+    const paid = async () => {
+      const { order, intentId } = await other.placeOrder(customer, [{ productId: (await other.product()).id, quantity: 1 }])
+      await other.pay(intentId)
+      const params = { id: order.id }
+      return {
+        id: order.id, total: order.totals.total,
+        refund: (amount: number) => admin.call(api.admin.refundOrder, { params, body: { refundId: crypto.randomUUID(), amount, reason: 'Broken', restock: false } }),
+        ship: async () => (await admin.call(api.admin.shipOrder, { params, body: { carrier: 'GLS' } })).error?.code,
+        customerSees: async () => (await customer.call(api.orders.get, { params })).data.isToBeShipped,
+      }
+    }
+    const toShip = async () => ({
+      count: (await admin.call(api.admin.overview, {})).data.toShipCount,
+      ids: (await admin.call(api.admin.orders, { query: { toShip: 'true' } })).data.items.map(({ id }) => id),
+    })
+    const [all, part, onItsWay] = [await paid(), await paid(), await paid()]
+    other.stripe.refundRefusal = 'Your balance is too low.'
+    await all.refund(all.total)
+    await part.refund(part.total - 1)
+    Object.assign(other.stripe, { refundRefusal: null, refundStatus: 'pending' })
+    await onItsWay.refund(onItsWay.total)
+    expect(await toShip()).toEqual({ count: 1, ids: [part.id] })
+    expect([await all.customerSees(), await part.customerSees(), await onItsWay.customerSees()]).toEqual([false, true, false])
+    expect([await all.ship(), await onItsWay.ship()]).toEqual(['order.wrong_status', 'order.wrong_status'])
+
+    // A part is there again and the rest is still owed, which is together all of it.
+    other.stripe.refundStatus = 'succeeded'
+    await all.refund(1_000)
+    expect(await all.ship()).toBe('order.wrong_status')
+    expect(await part.ship()).toBeUndefined()
+    expect(await toShip()).toEqual({ count: 0, ids: [] })
   })
 
   it('is found by the number and by the customer', async () => {
