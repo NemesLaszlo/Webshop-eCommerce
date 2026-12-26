@@ -134,11 +134,18 @@ test('years after the account was deleted, an order does not say any more who ma
   const main = page.getByRole('main')
   await expect(main.getByText(email)).toBeVisible()
   await expect(main.getByText('TRACK-123').first()).toBeVisible()
+  const payment = page.getByRole('region', { name: 'Payment' })
+  await expect(payment.getByText('Visa ending in 4242')).toBeVisible()
+  await expect(payment.getByRole('link', { name: 'Open the receipt' })).toBeVisible()
   await shop.removeOldOrderData(order.id)
   await page.reload()
   await expect(page.getByRole('region', { name: 'Customer' })).toHaveText(/Personal data removed on \w+ \d+, \d{4}$/)
   await expect(page.getByRole('region', { name: 'Ship to' })).toHaveText(/Hungary$/)
   for (const gone of [email, ADDRESS.name, ADDRESS.line1, 'TRACK-123']) await expect(main.getByText(gone)).toHaveCount(0)
+  // The amounts stay. How it was paid is not there, and not called unknown.
+  await expect(payment.getByText('Charged')).toBeVisible()
+  await expect(payment.getByText('Payment method')).toHaveCount(0)
+  await expect(payment.getByRole('link', { name: 'Open the receipt' })).toHaveCount(0)
 
   // It can still be paid back, and the page does not promise an email.
   await page.getByRole('button', { name: 'Refund' }).click()

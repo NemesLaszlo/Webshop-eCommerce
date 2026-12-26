@@ -31,7 +31,10 @@ export function CategoryChoice({ value, onChange }: { value: string; onChange: (
     const firstNew = names.findIndex((name) => !shown.includes(name))
     flushSync(() => setOpen(true))
     // The button is gone, so the focus goes to what came in its place. "All" stands before the names.
-    row.current?.querySelectorAll('button')[firstNew + 1]?.focus()
+    const next = row.current?.querySelectorAll('button')[firstNew + 1]
+    next?.focus()
+    // The focus alone does not scroll when a part of it can be seen already.
+    next?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
 
   return (
@@ -51,7 +54,7 @@ function Choice({ look, text, ...props }: ButtonHTMLAttributes<HTMLButtonElement
   return (
     <button
       {...props} type="button"
-      className="inline-flex min-h-10 max-w-60 shrink-0 items-center gap-2 rounded-full border border-line bg-surface py-1 pr-3.5 pl-1.5 text-sm font-medium transition-colors hover:border-accent aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-on-accent pointer-coarse:min-h-11"
+      className="inline-flex min-h-10 max-w-60 shrink-0 scroll-mx-4 items-center gap-2 rounded-full border border-line bg-surface py-1 pr-3.5 pl-1.5 text-sm font-medium transition-colors hover:border-accent aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-on-accent pointer-coarse:min-h-11"
     >
       {/* The check says it too, because a fill is gone when the system sets the colors. */}
       <Disc look={props['aria-pressed'] ? { ...look, icon: Check } : look} size="small" />

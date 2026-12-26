@@ -12,6 +12,7 @@ import type { PaymentState, UncheckedPayment } from '../lib/nextPage.ts'
 import { reword, TOO_MANY_PAYMENT_CALLS } from '../lib/serverErrors.ts'
 import { Button, ButtonLink, ErrorNote } from '../ui/controls.tsx'
 import { Loading } from '../ui/page.tsx'
+import { PaymentNotes } from './PaymentNotes.tsx'
 import { stripeQuery, useStripeAppearance } from './stripe.ts'
 import { isPayable } from './useOrder.ts'
 
@@ -177,20 +178,23 @@ function Fields({ order }: { order: OrderDTO }) {
     )
   }
   return (
-    <form noValidate onSubmit={(event) => void pay(event)} className="space-y-4">
-      {state === 'loading' && <Loading />}
-      <PaymentElement
-        onReady={() => setState((current) => (current === 'loading' ? 'ready' : current))} onLoadError={() => setState('broken')}
-        options={{
-          layout: { type: 'accordion', defaultCollapsed: false },
-          defaultValues: { billingDetails: toBillingDetails(order, email) },
-          // Stripe's own account would open more fields as soon as the card is typed, and push the button away.
-          wallets: { link: 'never' },
-        }}
-      />
-      <ErrorNote>{error}</ErrorNote>
-      {state !== 'loading' && <Button type="submit" look="primary" isBusy={state === 'busy'} className="w-full">{state === 'busy' ? 'Paying…' : `Pay ${money(order.totals.total)}`}</Button>}
-    </form>
+    <div className="space-y-5">
+      <form noValidate onSubmit={(event) => void pay(event)} className="space-y-4">
+        {state === 'loading' && <Loading />}
+        <PaymentElement
+          onReady={() => setState((current) => (current === 'loading' ? 'ready' : current))} onLoadError={() => setState('broken')}
+          options={{
+            layout: { type: 'accordion', defaultCollapsed: false },
+            defaultValues: { billingDetails: toBillingDetails(order, email) },
+            // Stripe's own account would open more fields as soon as the card is typed, and push the button away.
+            wallets: { link: 'never' },
+          }}
+        />
+        <ErrorNote>{error}</ErrorNote>
+        {state !== 'loading' && <Button type="submit" look="primary" isBusy={state === 'busy'} className="w-full">{state === 'busy' ? 'Paying…' : `Pay ${money(order.totals.total)}`}</Button>}
+      </form>
+      {state !== 'loading' && <PaymentNotes />}
+    </div>
   )
 }
 

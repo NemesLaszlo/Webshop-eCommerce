@@ -216,7 +216,9 @@ export class StripeStandIn {
     const { pathname, searchParams } = new URL(url, 'http://stripe')
     const [, , resource = '', id = '', action] = pathname.split('/')
     const failure = this.failing.get(resource)
-    if (failure) return refuse(failure === 403 ? 'The provided key does not have the required permissions for this endpoint.' : 'Out of order', failure)
+    if (failure === 403) return refuse('The provided key does not have the required permissions for this endpoint.', failure)
+    if (failure === 404) return refuse('No such object', failure, 'resource_missing')
+    if (failure) return refuse('Out of order', failure)
 
     if (resource === 'payment_intents') {
       if (method === 'POST' && !id) {

@@ -32,6 +32,8 @@ async function picture(page: Page): Promise<Buffer> {
   await page.waitForTimeout(1_000)
   // The bar of tools that Stripe shows with test keys. Customers never see it.
   await page.locator('iframe[title="Stripe developer tools frame"]').evaluateAll((frames) => { for (const frame of frames) frame.remove() })
+  // The test cards, which the shop itself shows only with test keys.
+  await page.getByRole('note', { name: 'Test cards' }).evaluateAll((notes) => { for (const note of notes) note.remove() })
   return page.screenshot()
 }
 

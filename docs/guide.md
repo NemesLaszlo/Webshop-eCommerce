@@ -25,6 +25,9 @@ checkout.
 Prices and stock are checked again when the order is sent. If something has changed, the page says what, and nothing is ordered before the
 customer agrees.
 
+The page "Payment and shipping", linked at the bottom of every page, says how to pay, who sees which data, how refunds work, what shipping costs, where
+the shop ships to and how much tax is in the prices. Shipping costs, countries and tax come from the settings.
+
 ### Paying
 
 ![The order with the payment form of Stripe](images/payment.webp)
@@ -32,10 +35,13 @@ customer agrees.
 The goods are held for 30 minutes. The form offers what is switched on in the Stripe Dashboard. When a card is declined, the customer can try
 another one. An order that waits for its payment can also be paid later from "Orders".
 
+Notes below the form say three things. Stripe handles the payment, and the shop never sees the card number. The customer is charged when they pay, and the bank
+may ask for an approval. An order that is not paid in time is canceled and costs nothing. With test keys, the test cards of Stripe are listed there too.
+
 ![The paid order](images/order.webp)
 
-The page of the order shows its state, the address and what happened when. Emails arrive when it is paid, shipped or refunded, and when it was
-canceled because nobody paid.
+The page of the order shows its state, the address and what happened when. When the way it was paid is known, it is there too, for example "Visa ending in
+4242". Emails arrive when it is paid, shipped or refunded, and when it was canceled because nobody paid.
 
 ### The account
 
@@ -65,6 +71,10 @@ failed, a box at the top says so and leads to these orders.
 
 Search by number, name or email address, or show only what has to be shipped or needs attention. Open an order to mark it as shipped, with the
 carrier and, if there is one, the tracking number, and later as delivered. The customer gets an email when it is shipped.
+
+The order shows its payment as Stripe has it when you open the page: status, payment method, what was charged and refunded, the Stripe fee, the net
+amount, the risk and the receipt. "Refresh" reads it once more, for example when the fee was not there yet. When a part is missing, the page says why, and the
+rest of the order works as usual. More about it is in [Payments](payments.md#the-payment-on-the-admin-page).
 
 ![The dialog for a refund](images/admin-refund.webp)
 

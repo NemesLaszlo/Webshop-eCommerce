@@ -9,8 +9,10 @@ The shop is new. It shares its name and its idea with the version of 2021, but n
 - Orders take their goods from the stock, hold them for 30 minutes and return them when nobody pays. While a bank is still working on a payment,
   they stay held.
 - An order keeps how it was paid, such as the brand and the last four digits of a card. Admins can read the payment from Stripe: what was charged and
-  paid back, the fee, the risk and the receipt. A restricted key needs the right to read charges and the balance for it; without them, orders
-  are still paid as before.
+  paid back, the fee, the risk and the receipt. A restricted key needs two more rights for it, Charges and Refunds (write) and Balance
+  (read). Without them, orders are still paid as before.
+- A page about payment and shipping, linked in the footer. Shipping costs, countries and tax on it come from the settings. Notes below the
+  payment form say what happens with the payment. With test keys, the test cards of Stripe are there too.
 - The server decides prices and totals, and only Stripe says whether an order is paid. Before, the browser could set all of it.
 - Accounts with password reset, limits against guessing, and deletion.
 - Orders of deleted accounts lose the name, the address and other personal data some years later, for good. The default is 8 full calendar years;
