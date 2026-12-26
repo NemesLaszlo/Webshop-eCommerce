@@ -256,8 +256,8 @@ export interface JobLeaseDocument {
 }
 
 /**
- * What the shop knows about the events of Stripe: one document with the id `webhook`. Each part is written alone, and is missing until it happened
- * for the first time.
+ * What the shop knows about the events of Stripe: one document for live keys and one for test keys. Each part is written alone, and is missing
+ * until it happened for the first time.
  */
 export interface StripeStatusDocument {
   /** `live` or `test`, for the keys it is about. The version before had one for both, `webhook`. */

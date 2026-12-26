@@ -258,6 +258,7 @@ const LIMITS: Record<string, [keyof Config['limits'], limit: number, window: num
   LIMIT_PASSWORD_RESET_ACCOUNT: ['passwordResetAccount', 3, HOUR, 100],
   LIMIT_RESET_TOKEN: ['resetToken', 20, HOUR, 100],
   LIMIT_WITHDRAWAL: ['withdrawal', 10, 15 * MINUTE, 100],
+  LIMIT_WITHDRAWAL_MAILBOX: ['withdrawalMailbox', 20, 15 * MINUTE, 100],
   LIMIT_ORDER: ['order', 30, HOUR, 100_000],
   LIMIT_PAYMENT: ['payment', 60, MINUTE, 100_000],
 }

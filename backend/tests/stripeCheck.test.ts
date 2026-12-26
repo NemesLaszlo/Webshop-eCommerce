@@ -231,10 +231,12 @@ describe('the domain and the account', () => {
     const { problems, textOf } = await check()
     expect(problems).toEqual(['Domain for wallets'])
     expect(textOf('Domain for wallets')).toContain(text)
+    expect(textOf('Domain for wallets')).toContain('customers do not see Apple Pay and Google Pay.')
   })
 
-  it('a domain names what is not active on it', async () => {
-    shop.stripe.paymentMethodDomains.splice(0, Infinity, { ...DOMAIN, apple_pay: { status: 'inactive', status_details: { error_message: 'secret words' } } })
+  it('a domain names what is not active on it, but not Link, which the payment form never shows', async () => {
+    const inactive = { status: 'inactive', status_details: { error_message: 'secret words' } }
+    shop.stripe.paymentMethodDomains.splice(0, Infinity, { ...DOMAIN, apple_pay: inactive, link: inactive })
     expect((await check()).textOf('Domain for wallets')).toBe('shop.example is registered. Not active there: Apple Pay.')
   })
 

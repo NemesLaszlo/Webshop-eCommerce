@@ -188,7 +188,8 @@ the whole order, and when and by whom it was closed.
 - **The form tells nobody whether an order exists.** It answers 204 whether there is one or not. The email goes to the typed address, which has to be the one of the order or of its account. When the
   account has another one, it goes there too.
 - **The name in the form is typed by a stranger** and is in that email, so its rule lets no web address, email address or number through.
-- **The limit** `LIMIT_WITHDRAWAL` counts for each network at the form, and for each customer who is signed in. It counts before the order is looked up.
+- **The limits.** `LIMIT_WITHDRAWAL` counts for each network at the form, and for each customer who is signed in. `LIMIT_WITHDRAWAL_MAILBOX` counts for each email
+  address that is typed into the form, which slows down somebody who tries order numbers for a customer from many networks. Both count before the order is looked up.
 - **The index** on `withdrawals.isOpen` holds only orders with an open statement that are paid, shipped or delivered. The overview and the list of what needs attention use it.
   `HAS_WITHDRAWAL_TO_PAY_BACK` is the rule for the database, and `hasWithdrawalToPayBack` the same one for an order that is loaded.
 

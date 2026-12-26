@@ -31,7 +31,8 @@ const RIGHTS: { list: ListName; right: string; name: string; loss: string }[] = 
   { list: 'balanceTransactions', right: 'Balance', name: 'Read fees', loss: 'Admins do not see the fee of Stripe.' },
   { list: 'events', right: 'Events', name: 'Read events', loss: 'The shop does not find what the webhook did not bring.' },
 ]
-const WALLETS = { apple_pay: 'Apple Pay', google_pay: 'Google Pay', link: 'Link', paypal: 'PayPal', amazon_pay: 'Amazon Pay', klarna: 'Klarna' } as const
+/** Without Link, which `PaymentForm` never shows. */
+const WALLETS = { apple_pay: 'Apple Pay', google_pay: 'Google Pay', paypal: 'PayPal', amazon_pay: 'Amazon Pay', klarna: 'Klarna' } as const
 
 /**
  * Finds out whether Stripe is set up right for this shop. It is safe with live keys: all it writes at Stripe is one payment that nobody can pay,
@@ -189,10 +190,10 @@ export class StripeCheck {
     if (isLocal(this.publicUrl)) return localAddress(name)
     const { hostname } = this.publicUrl
     const { value: domains, problem } = await attempt(() => this.gateway.listPaymentMethodDomains(hostname))
-    if (!domains) return unread(name, problem, 'Payment Method Domains', 'Whether customers see Apple Pay, Google Pay and Link is not known.')
+    if (!domains) return unread(name, problem, 'Payment Method Domains', 'Whether customers see Apple Pay and Google Pay is not known.')
     const domain = domains.find(({ enabled }) => enabled)
     if (!domain) {
-      return { name, result: 'problem', text: `${hostname} is ${domains.length ? 'switched off' : 'not registered'}. Without it, customers do not see Apple Pay, Google Pay and Link.` }
+      return { name, result: 'problem', text: `${hostname} is ${domains.length ? 'switched off' : 'not registered'}. Without it, customers do not see Apple Pay and Google Pay.` }
     }
     // Stripe leaves out a way to pay that an account cannot have.
     const states: Partial<Pick<typeof domain, keyof typeof WALLETS>> = domain
