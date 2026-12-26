@@ -279,7 +279,7 @@ It prints a line for each check, with `ok`, `PROBLEM` or `not checked`, and ends
 - The clock of the server is at most 5 minutes off.
 - A payment can be opened, with a text for the bank statement as an order has it, and the publishable key belongs to the same account.
 - The event of this payment arrives at the webhook. This takes up to 30 seconds.
-- The webhook endpoint gets all twelve events, the domain is registered for wallets, and the account can take payments and pay out. The endpoint and the domain are not
+- The webhook endpoint gets all twelve events, the domain is registered for Apple Pay and Google Pay, and the account can take payments and pay out. The endpoint and the domain are not
   checked when `PUBLIC_URL` is a local address.
 - The name on the bank statement leaves room for the number of the order. When it does not, the line has a note, and the exit code stays the same.
 

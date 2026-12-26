@@ -37,7 +37,9 @@ export class StripeStatus {
   }
 
   /** The shop took this event, whether it had to do something or not. */
-  async accept({ type, created, data: { object } }: Stripe.Event): Promise<void> {
+  async accept({ type, created, livemode, data: { object } }: Stripe.Event): Promise<void> {
+    // With the secret of the test endpoint next to live keys, events of tests arrive and no live ones. They must not look like a webhook that works.
+    if (livemode !== (this.id === 'live')) return
     const objectId = 'id' in object && typeof object.id === 'string' ? object.id : null
     const isCheck = object.object === 'payment_intent' && object.metadata.purpose === CHECK_PURPOSE
     // A shop with test keys and without a secret takes events from anybody. A time in the far future would hide for ever that events are missing.

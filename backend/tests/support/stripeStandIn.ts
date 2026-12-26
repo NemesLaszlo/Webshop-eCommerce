@@ -72,6 +72,7 @@ interface StripeEvent {
   id: string
   object: 'event'
   type: string
+  livemode: boolean
   /** In seconds. */
   created: number
   data: { object: object }
@@ -202,7 +203,7 @@ export class StripeStandIn {
 
   /** Something happened at Stripe, and nobody told the shop. */
   addEvent(type: string, object: object, created = new Date()): StripeEvent {
-    const event: StripeEvent = { id: `evt_${++this.count}`, object: 'event', type, created: Math.floor(created.getTime() / 1_000), data: { object: structuredClone(object) } }
+    const event: StripeEvent = { id: `evt_${++this.count}`, object: 'event', type, livemode: false, created: Math.floor(created.getTime() / 1_000), data: { object: structuredClone(object) } }
     this.events.push(event)
     this.events.sort((a, b) => b.created - a.created)
     return event

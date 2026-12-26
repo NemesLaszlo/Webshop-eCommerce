@@ -68,9 +68,10 @@ Read [Updating](docs/deployment.md#updating) before the update, and make a [back
   can be 30 seconds old in the catalog, and 60 on a page that stays open. The checkout always uses the real price and stock. `CACHE_CATALOG_LIFETIME` changes the first 30,
   `CACHE=none` turns the cache off, `CACHE_MAX_SIZE` limits its memory, and `REDIS_PASSWORD` and `REDIS_PREFIX` are for a Redis of your own. See
   [Cache](docs/deployment.md#cache).
-- Settings for how long sessions, links and reservations last, for the limits against guessing and for withdrawals (`LIMIT_WITHDRAWAL`), for the size and number of pictures,
+- Settings for how long sessions, links and reservations last, for the limits against guessing and for withdrawals (`LIMIT_WITHDRAWAL`, `LIMIT_WITHDRAWAL_MAILBOX`), for the size and number of pictures,
   and for when a product is running out. Without them, all stays as it was. When settings are wrong, the start names all of them at once. See
   [Settings](docs/deployment.md#settings).
 - When a new connection to the database gets no answer, a request waits 5 seconds for it and no longer 30, then the shop tries again. The log gets the warning
   "A new connection to the database failed".
+- A shop that is online with `TRUST_PROXY=0` writes a warning to its log when it starts.
 - `/health/ready` answers after 3 seconds at the latest that the shop is not ready, also when the database is silent.

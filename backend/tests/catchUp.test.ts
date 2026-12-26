@@ -1,5 +1,6 @@
 import { api } from '@webshop/shared'
 import { ObjectId } from 'mongodb'
+import type Stripe from 'stripe'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createLog } from '../src/log.ts'
 import { createJobs, createServices } from '../src/services.ts'
@@ -382,6 +383,15 @@ describe('a live shop that ran on test keys for a while', () => {
     expect((await shop.services.overview.get()).webhook.missedAt).toBeNull()
   })
 
+  it('does not take the event of a test for a sign that its webhook works', async () => {
+    const { services } = live()
+    const event = shop.stripe.addEvent('customer.created', { id: 'cus_test' }) as unknown as Stripe.Event
+    await services.stripeStatus.accept(event)
+    expect((await services.overview.get()).webhook.acceptedAt).toBeNull()
+    await services.stripeStatus.accept({ ...event, livemode: true })
+    expect((await services.overview.get()).webhook.acceptedAt).not.toBeNull()
+  })
+
   it('is told when that took so long that Stripe has forgotten events', async () => {
     const { services, run } = live()
     const since = ago(40 * DAY)
@@ -475,7 +485,7 @@ describe('an event that the webhook did not bring', () => {
 
   it('is not hidden by an event with a time in the future, and the clock may be a little behind', async () => {
     const send = async (created: Date) => {
-      const event = { id: 'evt_future', object: 'event', type: 'customer.created', created: Math.floor(created.getTime() / 1_000), data: { object: { id: 'cus_1' } } }
+      const event = { id: 'evt_future', object: 'event', type: 'customer.created', livemode: false, created: Math.floor(created.getTime() / 1_000), data: { object: { id: 'cus_1' } } }
       expect(await shop.stripe.deliver(shop.url, event)).toBe(200)
     }
     const slightlyLater = new Date(Math.floor(Date.now() / 1_000) * 1_000 + 2 * MINUTE)
