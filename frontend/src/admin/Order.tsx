@@ -5,7 +5,7 @@ import { OrderPolicies } from '../orders/OrderPolicies.tsx'
 import { TextLink } from '../ui/controls.tsx'
 import { PageHeading, Section } from '../ui/page.tsx'
 import { Address } from '../ui/shopParts.tsx'
-import { StatusBadge } from '../ui/toned.tsx'
+import { Badge, StatusBadge } from '../ui/toned.tsx'
 import { AdminOrderLines } from './AdminOrderLines.tsx'
 import { DetailRow } from './DetailRow.tsx'
 import { MoneyNotices } from './MoneyNotices.tsx'
@@ -13,15 +13,22 @@ import { OrderActions } from './OrderActions.tsx'
 import { OrderHistory } from './OrderHistory.tsx'
 import { OrderPayment } from './OrderPayment.tsx'
 import { OrderWithdrawal } from './OrderWithdrawal.tsx'
+import { TEST_LOOK, useIsTestAmongReal } from './testOrder.ts'
 
 const CANCEL_REASON_NAMES: Record<CancelReason, string> = {
   customer: 'The customer canceled it', expired: 'It was not paid in time', newCheckout: 'The customer started another checkout', shop: 'The shop or Stripe canceled it',
 }
 
 export function Order({ order }: { order: AdminOrderDTO }) {
+  const isTest = useIsTestAmongReal(order)
   return (
     <>
-      <PageHeading title={`Order ${order.number}`}><StatusBadge status={order.status} /></PageHeading>
+      <PageHeading title={`Order ${order.number}`}>
+        <div className="flex flex-wrap gap-2">
+          {isTest && <Badge look={TEST_LOOK}>Test</Badge>}
+          <StatusBadge status={order.status} />
+        </div>
+      </PageHeading>
       <MoneyNotices order={order} />
       <OrderWithdrawal order={order} />
       <OrderActions order={order} />

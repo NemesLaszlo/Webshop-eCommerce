@@ -65,3 +65,6 @@ export function Note({ isSuccess = false, children }: {
 }) {
   return <Notice look={isSuccess ? { tone: 'green', icon: CircleCheck } : { tone: 'blue', icon: Info }} role="status">{children}</Notice>
 }
+
+/** Something to type or to look for, as it is written. */
+export const Code = ({ children }: { children: string }) => <code className="font-mono text-[0.92em]">{children}</code>

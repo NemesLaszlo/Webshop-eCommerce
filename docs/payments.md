@@ -31,7 +31,7 @@ So it makes no difference when a webhook is lost, late, repeated or in the wrong
 help to detect fraud. From the browser, when the customer pays, what is in the payment form; the shop fills in the name, the address and the email address there.
 The form sends the email address only for ways to pay that need it. Stripe does not get the products. Mention this in your privacy policy.
 
-**What the shop keeps:** the id of the payment, how it was paid, such as "Visa" and the last four digits, why the last try failed, the refunds with their amount, state and
+**What the shop keeps:** the id of the payment, whether it was real money or a test, the ids of the tries that failed, how it was paid, such as "Visa" and the last four digits, why the last try failed, the refunds with their amount, state and
 reason, and the disputes with their amount, state and the date for an answer. Everything else that admins see of a payment is read from Stripe when they open the order. When the personal data of an
 [old order](deployment.md#old-orders) is removed, the id, the refunds, the disputes and their amounts stay. The payment method, why the last try failed and the reasons that admins typed are gone, and admins do not
 see the receipt any more. Stripe still has what it got.
@@ -72,6 +72,7 @@ Only a dispute that is open here is read again too, in case Stripe's report that
 | The order is sent twice | the same `checkoutId` returns the order that exists |
 | The price or the stock changed | the order is refused, and the page shows what is new |
 | The card is declined | the order waits, and the customer can try another card |
+| The tenth try to pay one order fails | the payment and the order are canceled, and the goods go back into the stock. Whoever tries out stolen cards gets no more of them for it. After ten such orders in 24 hours, the account cannot place another |
 | The customer closes the page | the order can be paid from "Orders" until its time is over |
 | Nobody pays for 30 minutes, or as long as `SHOP_RESERVATION_MINUTES` says | the payment is canceled at Stripe, then the goods go back into the stock |
 | The customer pays at the moment the order is canceled | Stripe allows only one of the two; the order follows it |
@@ -111,7 +112,7 @@ When a refund failed, "Paid back another way" on the order records that you pay 
 1. Record it first. The shop asks Stripe for the refunds and disputes of the payment, and refuses when nothing is owed any more or a dispute is open.
 2. Send the money only after that worked. From then on, the amount counts as paid back, and the shop never asks Stripe to pay it too.
 
-When the payment belongs to another Stripe account, because the live keys were changed, the shop cannot ask. It records the amount all the same, and the history of the order says
+When the payment belongs to another Stripe account, because the keys were changed, the shop cannot ask. It records the amount all the same, and the history of the order says
 that nobody checked it. Look in the old account yourself before you send the money.
 
 The customer gets an email that the money comes another way, without the reason that you typed. While a bank only asks about the payment, the shop warns you but lets you
@@ -155,6 +156,15 @@ A restricted key (`rk_`) is safer than the secret key, because it can only do wh
 
 When a right is missing, the log has a line with the answer of Stripe, which names the key and says that it lacks access or permissions. For what is only shown, it is
 `How an order was paid could not be read` or `A part of a payment could not be read`. An order becomes paid all the same, as long as the first right is there.
+
+An order remembers whether its payment was a test or real money. After you changed from test keys to live ones, or back, the shop leaves refunds of the other kind alone:
+
+| Order | With the keys of the other kind |
+|---|---|
+| A test order in a shop with live keys | does not count on the overview, and cannot be refunded or recorded as paid back another way. Close a withdrawal from it. A refund on its way stays as it is. When nobody paid it, it is canceled |
+| An order with real money in a shop with test keys | cannot be refunded, recorded as paid back another way, canceled or paid until the live keys are back, and its goods stay reserved |
+
+The shop does not know this for orders from before the end of December 2026. The next paragraph is about them, and about another account of the same kind.
 
 Finish open payments and refunds before you change to the keys of another account, because the new keys do not see them. An order that
 waits for such a payment is canceled, and such a refund is shown as failed. Look in the old account whether the money went back before you
@@ -204,9 +214,10 @@ It prints a line for each check, with `ok`, `PROBLEM` or `not checked`, and ends
 
 - Stripe takes the secret key, and the key may read what the shop needs. For each right that is missing, it says what the shop loses.
 - The clock of the server is at most 5 minutes off.
-- A payment can be opened, and the publishable key belongs to the same account.
+- A payment can be opened, with a text for the bank statement as an order has it, and the publishable key belongs to the same account.
 - The event of this payment arrives at the webhook. This takes up to 30 seconds.
-- The webhook endpoint gets all twelve events, the domain is registered for Apple Pay, Google Pay and Link, and the account can take payments and pay out.
+- The webhook endpoint gets all twelve events, the domain is registered for Apple Pay and Google Pay, and the account can take payments and pay out.
+- The name on the bank statement leaves room for the number of the order. When it does not, the line has a note, and the exit code stays the same.
 
 It charges nobody. At Stripe it opens one payment of 500.00, or 50,000 yen, without a payment method, and cancels it right away. You see it in the Dashboard as canceled. When
 you stop the command in between, the payment stays there as incomplete, which charges nobody either. Its id is in the output, so you can cancel it in the
@@ -224,6 +235,8 @@ Dashboard or a dispute is found although its event was lost. What the shop knows
 
 - Stripe keeps events for 30 days. When the shop was away for longer, the log has an error with the time to look at in the Dashboard.
 - When Stripe does not answer, the next run starts at the same place again.
+- Live and test keys have a place of their own. When a live shop ran on test keys for a while, the search with the live keys goes on where it stopped, up to
+  30 days back.
 - When the clock of the server is more than 5 minutes off, the run ends with an error in the log that says so, and nothing is lost: once the clock is right, the
   next run starts at the same place. With a clock that is ahead, the webhook refuses every event until then.
 - An event that can never be handled, for example because Stripe does not know its object, is in the log and does not stop the others. After you gave a
@@ -249,13 +262,38 @@ does not name the customer.
 ### Before you take real money
 
 1. Activate your account at Stripe, and choose the ways to pay for live mode. They are separate from those of the test mode.
-2. Put the live keys into `.env`, both of them. The server refuses to start with one of each.
-3. Add the webhook in live mode, with a secret of its own. With a live key, the server refuses a secret that is too short to be a real one.
-4. Open the shop only with HTTPS, and with `PUBLIC_URL` set to its real address. The form of Stripe and the way back from a bank need it.
-5. Set the name that customers see on their bank statement, in the Stripe Dashboard. A name that they do not know is a common reason for disputes.
-6. Run [`check-stripe`](#checking-the-setup) with the live keys.
-7. Buy something with a real card, pay it back as an admin, and look for both in the Dashboard.
-8. Decide who answers disputes. There is a deadline, and the shop shows them only on the overview and on the order.
+2. [Delete your test orders](#deleting-test-orders), while the test keys are still in `.env`.
+3. Put the live keys into `.env`, both of them. The server refuses to start with one of each.
+4. Add the webhook in live mode, with a secret of its own. With a live key, the server refuses a secret that is too short to be a real one.
+5. Open the shop only with HTTPS, and with `PUBLIC_URL` set to its real address. The form of Stripe and the way back from a bank need it.
+6. Set the name that customers see on their bank statement, in the Stripe Dashboard. A name that they do not know is a common reason for disputes. For cards, the shop adds
+   the number of the order, such as `NO 100002`. Stripe puts the number behind your name and cuts what is longer than 22 characters together. So when the name has more than 10
+   characters, also set the shortened descriptor there, with 2 to 10 characters. It stands in front of the number.
+7. Run [`check-stripe`](#checking-the-setup) with the live keys.
+8. Buy something with a real card, pay it back as an admin, and look for both in the Dashboard.
+9. Decide who answers disputes. There is a deadline, and the shop shows them only on the overview and on the order.
+
+### Deleting test orders
+
+This command deletes the orders that were paid with test keys and those of the demo data. Without `--yes`, it only says what it would do. It names
+every order by its number, and says whether the keys are test or live ones:
+
+```bash
+docker compose exec shop node backend/dist/cli.js delete-test-orders
+docker compose exec shop node backend/dist/cli.js delete-test-orders --yes
+```
+
+On your computer, it is `npm run cli -- delete-test-orders`. Make a [backup](deployment.md#backup) first, because it cannot be undone.
+
+- **It never deletes an order with real money.** It asks Stripe about each payment, and only a test may go. An order whose payment Stripe does not know with these keys stays,
+  unless it is marked as a test and the keys are live ones. An unpaid order without a payment stays too.
+- Run it with the test keys that the orders were made with. Live keys do not know test payments, so with them the shop cannot tell what an order from before the end of
+  December 2026 was.
+- Goods that were neither shipped nor returned go back into the stock. A payment that is still open is canceled first. While a bank works on one, its order stays.
+- Accounts, reviews and emails that wait stay. Remove test accounts and their reviews as an admin. Pictures that only these orders used are deleted by the
+  job that looks for unused ones. The numbers of the deleted orders are not used again.
+- When it is stopped, run it again. It goes on with what is left. When Stripe is the reason, it says whether Stripe did not answer, or the key is wrong or lacks a right, and
+  ends with the exit code 1.
 
 ### Test cards
 

@@ -5,8 +5,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { api, type Endpoint, type ErrorDTO } from '@webshop/shared'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { readConfig } from '../src/config.ts'
 import { withLease } from '../src/database/lease.ts'
 import { createApp } from '../src/http/app.ts'
+import { warnAboutMissingProxy } from '../src/http/proxyWarning.ts'
 import { createLog } from '../src/log.ts'
 import { MailService } from '../src/mail/mail.service.ts'
 import { toNetwork } from '../src/shop/rateLimiter.ts'
@@ -210,6 +212,23 @@ describe('the server', () => {
     resolve()
     expect(await long).toBe(true)
     expect(await withLease(shop.database, 'long', async () => {}, 300)).toBe(true)
+  })
+})
+
+describe('the number of proxies at the start of the shop', () => {
+  const online = { NODE_ENV: 'production', PUBLIC_URL: 'https://shop.example' }
+
+  it.each<[string, Record<string, string>, boolean]>([
+    ['online without a proxy', online, true],
+    ['online with a proxy', { ...online, TRUST_PROXY: '1' }, false],
+    ['on this computer', { ...online, PUBLIC_URL: 'http://localhost:8080' }, false],
+    ['for trying', {}, false],
+  ])('%s', (_, env, isWarned) => {
+    const lines: string[] = []
+    const log = createLog({ logLevel: 'info', isProduction: true }, { write: (line) => void lines.push(line) })
+    warnAboutMissingProxy(readConfig({ STRIPE_SECRET_KEY: 'sk_test_1', STRIPE_PUBLISHABLE_KEY: 'pk_test_1', STRIPE_WEBHOOK_SECRET: 'whsec_1', ...env }), log)
+    expect(lines.map((line) => JSON.parse(line) as object))
+      .toMatchObject(isWarned ? [{ level: 40, msg: expect.stringMatching(/number of proxies in TRUST_PROXY/) as string }] : [])
   })
 })
 

@@ -6,6 +6,7 @@ import { readConfigOrExit } from './config.ts'
 import { Database } from './database/database.ts'
 import { migrate } from './database/migrations.ts'
 import { createApp } from './http/app.ts'
+import { warnAboutMissingProxy } from './http/proxyWarning.ts'
 import { JobRunner } from './jobs/jobRunner.ts'
 import { createLog } from './log.ts'
 import { warnAboutTestMailbox } from './mail/testMailbox.ts'
@@ -18,6 +19,7 @@ const STOP_TIMEOUT = 8_000
 const config = readConfigOrExit()
 const log = createLog(config)
 warnAboutTestMailbox(config, log)
+warnAboutMissingProxy(config, log)
 
 const files = await openFileStore(config.storage)
 const cache = await openCache(config, log)

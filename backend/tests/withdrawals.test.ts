@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OrderDocument } from '../src/database/documents.ts'
+import { Errors } from '../src/errors.ts'
 import { createApp } from '../src/http/app.ts'
 import { createLog } from '../src/log.ts'
 import { HAS_WITHDRAWAL_TO_PAY_BACK } from '../src/orders/order.store.ts'
@@ -14,7 +15,7 @@ let shop: TestShop
 let admin: TestClient
 beforeAll(async () => {
   // The limit has tests of its own, with its default.
-  shop = await TestShop.open({ LIMIT_WITHDRAWAL: '100/15m', TRUST_PROXY: '1' })
+  shop = await TestShop.open({ LIMIT_WITHDRAWAL: '100/15m', LIMIT_WITHDRAWAL_MAILBOX: '100/15m', TRUST_PROXY: '1' })
   admin = await shop.admin('Shop Admin')
 })
 afterAll(() => shop[Symbol.asyncDispose]())
@@ -449,6 +450,37 @@ describe('the limit', () => {
     expect(await withdrawals()).toEqual([])
     expect((await sendForm(form(order), other, '192.0.2.2')).status).toBe(204)
     expect(await withdrawals()).toHaveLength(1)
+  })
+
+  it('stops the twenty-first form for one address from any network, however it is typed, and nobody else', async () => {
+    await using other = await TestShop.open({ TRUST_PROXY: '1' })
+    const [order, neighbor] = [await paidOrder({ at: other }), await paidOrder({ at: other })]
+    const { email } = order.customer
+    let network = 0
+    const send = (body: ReturnType<typeof form>) => sendForm(body, other, `2001:db8:0:${(network++).toString(16)}::1`)
+    // The same address for the search of the order, so the same for the limit.
+    const typed = [email, email.toUpperCase(), ` ${email} `]
+    for (let i = 0; i < 20; i++) expect((await send(form(order, { orderNumber: '1', email: typed[i % 3] ?? '' }))).status).toBe(204)
+    const refusals = await Promise.all([order.number, '1', neighbor.number].map((orderNumber) => send(form(order, { orderNumber }))))
+    // The same for a right and for a wrong number, and the same as from the limit of a network.
+    for (const { status, error } of refusals) {
+      expect([status, error?.code, error?.message]).toEqual([429, 'generic.too_many_requests', Errors.tooManyRequests().message])
+    }
+    const withdrawalsOf = async ({ id }: Placed) => (await other.services.store.get(new ObjectId(id))).withdrawals
+    expect(await withdrawalsOf(order)).toEqual([])
+    expect((await send(form(neighbor))).status).toBe(204)
+    expect(await withdrawalsOf(neighbor)).toHaveLength(1)
+    // A stranger used up the tries, but the account still works.
+    expect((await withdraw(order)).status).toBe(200)
+    expect(await withdrawalsOf(order)).toHaveLength(1)
+  })
+
+  it('of an address does not count what the limit of the network refuses, so one network alone cannot use it up', async () => {
+    await using other = await TestShop.open({ TRUST_PROXY: '1' })
+    const order = await paidOrder({ at: other })
+    for (let i = 0; i < 25; i++) await sendForm(form(order, { orderNumber: '1' }), other)
+    expect((await sendForm(form(order), other, '192.0.2.2')).status).toBe(204)
+    expect((await other.services.store.get(new ObjectId(order.id))).withdrawals).toHaveLength(1)
   })
 
   it('stops the eleventh statement of a customer, and nobody else', async () => {

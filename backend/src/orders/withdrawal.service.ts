@@ -58,11 +58,13 @@ export class WithdrawalService {
 
   /**
    * For somebody who cannot sign in, such as after the account was deleted or blocked. The caller learns nothing: whoever types the address of
-   * somebody else would find out what that person ordered. Only the limit is told, and it counts before the order is looked up.
+   * somebody else would find out what that person ordered. Only the limits are told, and they count before the order is looked up.
    */
   async withdrawByNumber({ name, orderNumber, email }: WithdrawByNumberDTO, ip: string): Promise<void> {
     const statedAt = new Date()
     await this.limiter.check('withdrawal', ip)
+    // After the network, so that one that is stopped does not use up the tries of the customer.
+    await this.limiter.check('withdrawalMailbox', email)
     const found = await this.database.orders.findOne({ number: orderNumber }, { projection: { _id: 1 } })
     if (!found) return
     await this.store.change(found._id, async (order, session) => {

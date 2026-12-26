@@ -275,6 +275,8 @@ export const adminOrderDTO = orderDTO.extend({
   isDisputed: z.boolean(),
   disputes: z.array(disputeDTO),
   paymentIntentId: z.string().nullable(),
+  /** No real money was in it: it was paid with test keys, or it is from the demo data. False when the shop does not know it. */
+  isTest: z.boolean(),
   /** Since then the name, the email and the address are gone, and the texts in their place mean nothing. Only the country is still true. */
   personalDataRemovedAt: dateSchema.nullable(),
   /** All statements, the oldest first. Only the last one can be open. */
@@ -339,7 +341,8 @@ export const adminOrderSummaryDTO = orderSummaryDTO.extend({
   isDisputed: z.boolean(),
   /** A statement is open, and money of the order is left. */
   hasWithdrawalToPayBack: z.boolean(),
-  /** See `adminOrderDTO`. */
+  /** This and the next one: see `adminOrderDTO`. */
+  isTest: z.boolean(),
   personalDataRemovedAt: dateSchema.nullable(),
 }).meta({ id: 'AdminOrderSummaryDTO' })
 export type AdminOrderSummaryDTO = z.infer<typeof adminOrderSummaryDTO>

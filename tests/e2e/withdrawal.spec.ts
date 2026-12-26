@@ -321,7 +321,7 @@ test('nothing says that a withdrawal arrived unless the server took it', async (
   await page.route(address, (route) => route.abort())
   await check('The shop cannot be reached. Please check your connection.')
   await page.route(address, (route) => route.fulfill({ status: 429, json: { code: 'generic.too_many_requests', message: 'Too many attempts. Please wait a while, then try again.' } }))
-  await check('Too many attempts. Please wait a while, then try again.')
+  await check('Too many attempts. Please wait a while, then try again. Your withdrawal is not recorded yet. You can also open the order and withdraw there, or write to us.')
   // The version before does not know the address.
   await page.route(address, (route) => route.fulfill({ status: 404, json: { code: 'generic.not_found', message: 'There is nothing at this address.' } }))
   await check('There is nothing at this address.')

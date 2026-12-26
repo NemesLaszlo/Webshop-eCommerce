@@ -16,6 +16,7 @@ interface Intent {
   latest_charge: string | null
   livemode: boolean
   payment_method_types: string[]
+  statement_descriptor_suffix: string | null
 }
 
 /** One try to pay. */
@@ -71,6 +72,7 @@ interface StripeEvent {
   id: string
   object: 'event'
   type: string
+  livemode: boolean
   /** In seconds. */
   created: number
   data: { object: object }
@@ -87,6 +89,8 @@ export const WEBHOOK_SECRET = 'whsec_stand_in'
 const CANCELABLE = ['requires_payment_method', 'requires_confirmation', 'requires_action', 'processing']
 /** For euros. */
 const MIN_AMOUNT = 50
+/** At most 22 characters, one letter at least, and none of the characters that Stripe forbids. */
+const STATEMENT_SUFFIX = /^(?=.*[A-Za-z])[^<>\\'"*]{1,22}$/
 /** For every payment, so that a test can count with it. */
 export const FEE = 113
 /** Until when every dispute has to be answered, in seconds as at Stripe. */
@@ -136,7 +140,7 @@ export class StripeStandIn {
   clockLead = 0
   /** Runs before an answer is sent, to put something in between. */
   beforeAnswer: ((request: string) => Promise<void>) | null = null
-  private readonly answers = new Map<string, unknown>()
+  private readonly answers = new Map<string, { text: string; body: unknown }>()
   private readonly server: Server
   private readonly stripe = new Stripe('sk_test_stand_in')
   private count = 0
@@ -199,7 +203,7 @@ export class StripeStandIn {
 
   /** Something happened at Stripe, and nobody told the shop. */
   addEvent(type: string, object: object, created = new Date()): StripeEvent {
-    const event: StripeEvent = { id: `evt_${++this.count}`, object: 'event', type, created: Math.floor(created.getTime() / 1_000), data: { object: structuredClone(object) } }
+    const event: StripeEvent = { id: `evt_${++this.count}`, object: 'event', type, livemode: false, created: Math.floor(created.getTime() / 1_000), data: { object: structuredClone(object) } }
     this.events.push(event)
     this.events.sort((a, b) => b.created - a.created)
     return event
@@ -227,6 +231,11 @@ export class StripeStandIn {
     return response.status
   }
 
+  /** As if the request had come before, for example from another version of the shop. */
+  remember(key: string, text: string, body: unknown): void {
+    this.answers.set(key, { text, body: structuredClone(body) })
+  }
+
   /** What the real Stripe does with its idempotency keys after a day. */
   forgetKeys(): void {
     this.answers.clear()
@@ -237,7 +246,7 @@ export class StripeStandIn {
     for await (const chunk of req) text += String(chunk)
     const request = `${req.method} ${req.url}`
     this.requests.push(request)
-    if (text) this.inputs.push(decodeURIComponent(text))
+    if (text) this.inputs.push(text)
     const send = (status: number, body: unknown) => {
       // Without this header, the package of Stripe would try again and make the tests slow.
       const date = new Date(Date.now() + this.clockLead).toUTCString()
@@ -247,8 +256,11 @@ export class StripeStandIn {
     const key = req.headers['idempotency-key']
     const known = typeof key === 'string' && req.method === 'POST' ? this.answers.get(key) : undefined
     if (this.failing.get(new URL(req.url ?? '', 'http://stripe').pathname.split('/')[2] ?? '') === 0) return void req.socket.destroy()
-    const [status, body] = known ? [200, known] : this.handle(req.method ?? '', req.url ?? '', new URLSearchParams(text), req.headers.authorization)
-    if (typeof key === 'string' && status === 200) this.answers.set(key, structuredClone(body))
+    if (known && known.text !== text) {
+      return send(400, { error: { type: 'idempotency_error', message: 'Keys for idempotent requests can only be used with the same parameters they were first used with.' } })
+    }
+    const [status, body] = known ? [200, known.body] : this.handle(req.method ?? '', req.url ?? '', new URLSearchParams(text), req.headers.authorization)
+    if (typeof key === 'string' && status === 200) this.answers.set(key, { text, body: structuredClone(body) })
     // As it is now, even if something changes while the answer is held back.
     const copy = structuredClone(body)
     await this.beforeAnswer?.(request)
@@ -294,6 +306,9 @@ export class StripeStandIn {
     if (failure === 403) return refuse('The provided key does not have the required permissions for this endpoint.', failure)
     if (failure === 404) return refuse('No such object', failure, 'resource_missing')
     if (failure) return refuse(this.downMessage, failure)
+    // As at Stripe, the keys of one mode know nothing of the other.
+    const isLive = authorization.includes('_live_')
+    const isHidden = (intentId: string | null | undefined): boolean => (this.intents.get(intentId ?? '')?.livemode ?? isLive) !== isLive
     const list = (data: object[]): [number, unknown] => [200, { object: 'list', url: `/v1/${resource}`, has_more: false, data }]
 
     if (resource === 'webhook_endpoints') return list(this.webhookEndpoints)
@@ -304,17 +319,20 @@ export class StripeStandIn {
       if (method === 'GET' && !id) return list([...this.intents.values()].slice(0, 1))
       if (method === 'POST' && !id) {
         if (Number(input.get('amount')) < MIN_AMOUNT) return refuse('Amount must be at least €0.50 eur', 400, 'amount_too_small')
+        const suffix = input.get('statement_descriptor_suffix')
+        if (suffix !== null && !STATEMENT_SUFFIX.test(suffix)) return refuse('The statement descriptor suffix is not valid.')
         const intentId = `pi_${++this.count}`
         const intent: Intent = {
           id: intentId, object: 'payment_intent', amount: Number(input.get('amount')), amount_received: 0, currency: input.get('currency') ?? '',
           status: 'requires_payment_method', client_secret: `${intentId}_secret_${this.count}`, metadata, last_payment_error: null,
-          cancellation_reason: null, latest_charge: null, livemode: authorization.includes('_live_'), payment_method_types: ['card', 'link'],
+          cancellation_reason: null, latest_charge: null, livemode: isLive, payment_method_types: ['card', 'link'],
+          statement_descriptor_suffix: suffix,
         }
         this.intents.set(intentId, intent)
         return [200, intent]
       }
       const intent = this.intents.get(id)
-      if (!intent) return refuse('No such payment_intent', 404, 'resource_missing')
+      if (!intent || isHidden(id)) return refuse('No such payment_intent', 404, 'resource_missing')
       const [, publishableKey] = /^Bearer (pk_.*)/.exec(authorization) ?? []
       if (publishableKey && !(this.publishableKey.test(publishableKey) && searchParams.get('client_secret') === intent.client_secret)) {
         return refuse(`No such payment_intent for ${publishableKey} and ${searchParams.get('client_secret')}`, 404, 'resource_missing')
@@ -346,6 +364,7 @@ export class StripeStandIn {
     if (resource === 'refunds') {
       if (method === 'POST') {
         const intent = this.intents.get(input.get('payment_intent') ?? '')
+        if (isHidden(intent?.id)) return refuse('No such payment_intent', 404, 'resource_missing')
         if (this.refundRefusal) return refuse(this.refundRefusal)
         if (intent?.status !== 'succeeded') return refuse('This PaymentIntent does not have a successful charge to refund.')
         const isDisputed = [...this.disputes.values()].some((dispute) =>
@@ -365,12 +384,13 @@ export class StripeStandIn {
         return [200, { object: 'list', url: '/v1/refunds', has_more: false, data }]
       }
       const refund = this.refunds.get(id)
-      return refund ? [200, refund] : refuse('No such refund', 404, 'resource_missing')
+      return refund && !isHidden(refund.payment_intent) ? [200, refund] : refuse('No such refund', 404, 'resource_missing')
     }
     if (resource === 'events') {
       const types = [...searchParams].filter(([name]) => name.startsWith('types[')).map(([, type]) => type)
       const since = Number(searchParams.get('created[gte]'))
-      const all = this.events.filter(({ type, created }) => types.includes(type) && created >= since)
+      const paymentOf = (object: object): unknown => ('payment_intent' in object ? object.payment_intent : 'id' in object ? object.id : null)
+      const all = this.events.filter(({ type, created, data }) => types.includes(type) && created >= since && !isHidden(String(paymentOf(data.object))))
       const start = all.findIndex((event) => event.id === searchParams.get('starting_after')) + 1
       const end = start + Number(searchParams.get('limit') ?? 10)
       return [200, { object: 'list', url: '/v1/events', has_more: end < all.length, data: all.slice(start, end) }]
@@ -381,7 +401,7 @@ export class StripeStandIn {
     }
     if (resource === 'disputes') {
       const dispute = this.disputes.get(id)
-      return dispute ? [200, dispute] : refuse('No such dispute', 404, 'resource_missing')
+      return dispute && !isHidden(dispute.payment_intent) ? [200, dispute] : refuse('No such dispute', 404, 'resource_missing')
     }
     return refuse('Unrecognized request URL', 404)
   }

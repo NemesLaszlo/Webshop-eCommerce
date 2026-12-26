@@ -57,6 +57,11 @@ export const limitSettings = z.object({
   LIMIT_RESET_TOKEN: rule('20/1h', TRIES),
   /** One address, or one customer who is signed in: slows down finding the order of somebody whose email address is known. */
   LIMIT_WITHDRAWAL: rule('10/15m', TRIES),
+  /**
+   * One mailbox in the form without a sign-in, and all addresses: the same with many networks. More than LIMIT_WITHDRAWAL, so one network alone
+   * cannot use it up. A short time, because a stranger can keep the customer from the form. With an account, they can still withdraw there.
+   */
+  LIMIT_WITHDRAWAL_MAILBOX: rule('20/15m', TRIES),
   /** One customer. */
   LIMIT_ORDER: rule('30/1h', REQUESTS),
   /** Each of them can ask Stripe, which has a limit of its own for the whole shop. */
@@ -74,6 +79,7 @@ export const limitSettings = z.object({
   passwordResetAccount: values.LIMIT_PASSWORD_RESET_ACCOUNT,
   resetToken: values.LIMIT_RESET_TOKEN,
   withdrawal: values.LIMIT_WITHDRAWAL,
+  withdrawalMailbox: values.LIMIT_WITHDRAWAL_MAILBOX,
   order: values.LIMIT_ORDER,
   payment: values.LIMIT_PAYMENT,
 }))

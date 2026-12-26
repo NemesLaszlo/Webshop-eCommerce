@@ -98,7 +98,7 @@ The first admin is made on the [command line](deployment.md#on-one-server). Admi
 
 ![Paid orders to ship, products that run out, and the revenue of 30 days](images/admin-overview.webp)
 
-What has to be shipped, what runs out, which [pages](#pages) customers cannot read, and the revenue of the last 30 days without refunds and lost disputes. When a
+What has to be shipped, what runs out, which [pages](#pages) customers cannot read, and the revenue of the last 30 days without refunds and lost disputes. In a shop with live keys, [test orders](#orders) count neither here nor in the box at the top. When a
 customer disputes a payment, a bank asks about one, a refund failed, or a customer [withdrew](#when-a-customer-withdraws), a box at the top says so and leads to these orders. The same box names the pages that customers cannot read.
 
 ### Orders
@@ -112,6 +112,9 @@ and Returns that it was placed under.
 The order shows its payment as Stripe has it when you open the page: status, payment method, what was charged and refunded, the Stripe fee, the net
 amount, the risk and the receipt. "Refresh" reads it once more, for example when the fee was not there yet. When a part is missing, the page says why, and the
 rest of the order works as usual. More about it is in [Payments](payments.md#the-payment-on-the-admin-page).
+
+In a shop with live keys, orders that were paid with test keys and those of the demo data have the mark "Test". No real money was in them, so they cannot be paid back. The
+overview does not count them, and they are not among the orders that have to be shipped or need attention. The list without these two filters shows them. See [Deleting test orders](payments.md#deleting-test-orders).
 
 ![The dialog for a refund](images/admin-refund.webp)
 

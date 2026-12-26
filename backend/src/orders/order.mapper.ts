@@ -3,7 +3,7 @@ import {
   type WithdrawalDTO,
 } from '@webshop/shared'
 import type { OrderDispute, OrderDocument, OrderRefund, OrderWithdrawal } from '../database/documents.ts'
-import { hasWithdrawalToPayBack, isToBeShipped, withdrawalRequestOf } from './order.store.ts'
+import { hasWithdrawalToPayBack, isTestOrder, isToBeShipped, withdrawalRequestOf } from './order.store.ts'
 import { contradictedRefundsOf, disputeStateOf, isBlocked, lostAmountOf, owedOf, refundableOf, sumOfRefunds } from './orderMoney.ts'
 
 const toText = (date: Date | null): string | null => date && date.toISOString()
@@ -65,7 +65,7 @@ export const toOrderSummaryDTO = (order: OrderDocument): OrderSummaryDTO => ({
 
 export const toAdminOrderSummaryDTO = (order: OrderDocument): AdminOrderSummaryDTO => ({
   ...toOrderSummaryDTO(order), customerName: order.customer.name, customerEmail: order.customer.email, isDisputed: isDisputed(order),
-  hasWithdrawalToPayBack: hasWithdrawalToPayBack(order), personalDataRemovedAt: removalDate(order),
+  hasWithdrawalToPayBack: hasWithdrawalToPayBack(order), isTest: isTestOrder(order), personalDataRemovedAt: removalDate(order),
 })
 
 export const toOrderDTO = (order: OrderDocument): OrderDTO => ({
@@ -102,6 +102,7 @@ export const toAdminOrderDTO = (order: OrderDocument): AdminOrderDTO => ({
   isDisputed: isDisputed(order),
   disputes: order.disputes.map(toDisputeDTO),
   paymentIntentId: order.paymentIntentId,
+  isTest: isTestOrder(order),
   personalDataRemovedAt: removalDate(order),
   withdrawals: (order.withdrawals ?? []).map(toAdminWithdrawalDTO),
   payBackBy: payBackDay(order),

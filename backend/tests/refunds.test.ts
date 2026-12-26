@@ -858,18 +858,33 @@ describe('refunds', () => {
       const withKey = (secretKey: string) =>
         createServices({ ...shop, config: { ...shop.config, stripe: { ...shop.config.stripe, secretKey } }, log: createLog(shop.config) }).refunds
       const input = (amount = 4_000) => ({ refundId: crypto.randomUUID(), amount, reason: 'Bank transfer' })
+      const setMode = (id: string, isLive: boolean | null) => shop.database.orders.updateOne({ _id: new ObjectId(id) }, { $set: { isLive } })
+      /** With real money, as the shop has it from the live keys of the account before. */
+      const owingForReal = async () => {
+        const placed = await owing()
+        await setMode(placed.order.id, true)
+        Object.assign(shop.stripe.intents.get(placed.intentId) ?? {}, { livemode: true })
+        return placed
+      }
 
-      it.each([['an error', false], ['an empty list', true]])('are recorded with a note, when its lists answer %s', async (_, unknownPaymentIsEmpty) => {
+      it.each([
+        ['a real order with live keys, and its lists answer an error', true, 'sk_live_other', false],
+        ['a real order with live keys, and its lists answer an empty list', true, 'sk_live_other', true],
+        ['an order of unknown mode with live keys', null, 'sk_live_other', false],
+        ['a test order with the test keys of another account', false, 'sk_test_other', false],
+      ])('are recorded with a note: %s', async (_, isLive, secretKey, unknownPaymentIsEmpty) => {
         const { order, intentId } = await owing()
+        await setMode(order.id, isLive)
         shop.stripe.unknownPaymentIsEmpty = unknownPaymentIsEmpty
         shop.stripe.intents.delete(intentId)
-        const { refundedAmount, owedAmount, events } = await withKey('sk_live_other').recordOutside(new ObjectId(order.id), input(), 'Admin')
+        const { refundedAmount, owedAmount, events } = await withKey(secretKey).recordOutside(new ObjectId(order.id), input(), 'Admin')
         expect([refundedAmount, owedAmount]).toEqual([4_000, 0])
         expect(events.slice(-2).map(({ type, by, note }) => [type, by, note])).toEqual([['refundRequested', null, UNCHECKED], ['refundSucceeded', 'Admin', 'Bank transfer']])
       })
 
-      it('are not recorded with a test key, because the payment can be a live one', async () => {
+      it('are not recorded with a test key when nobody knows the mode, because the payment can be a live one', async () => {
         const { order, intentId, record } = await owing()
+        await setMode(order.id, null)
         const before = await stored(order.id)
         shop.stripe.intents.delete(intentId)
         for (const isEmpty of [false, true]) {
@@ -880,7 +895,7 @@ describe('refunds', () => {
       })
 
       it.each([400, 401, 403, 429, 500, 503])('are not recorded when Stripe only answers with %i', async (downStatus) => {
-        const { order } = await owing()
+        const { order } = await owingForReal()
         const before = await stored(order.id)
         Object.assign(shop.stripe, { isDown: true, downStatus })
         await expect(withKey('sk_live_other').recordOutside(new ObjectId(order.id), input(), 'Admin')).rejects.toMatchObject({ code: 'payment.unavailable' })
@@ -890,6 +905,7 @@ describe('refunds', () => {
       it('are still refused above what is owed, and while a stored dispute is open', async () => {
         const { order, intentId } = await owing()
         await dispute(intentId, 'needs_response')
+        await setMode(order.id, true)
         shop.stripe.intents.delete(intentId)
         const refunds = withKey('sk_live_other')
         await expect(refunds.recordOutside(new ObjectId(order.id), input(), 'Admin')).rejects.toMatchObject({ code: 'refund.disputed' })
@@ -909,7 +925,7 @@ describe('refunds', () => {
       })
 
       it('have no note when Stripe knows it', async () => {
-        const { order } = await owing()
+        const { order } = await owingForReal()
         const { events } = await withKey('sk_live_other').recordOutside(new ObjectId(order.id), input(), 'Admin')
         expect(events.map(({ note }) => note)).not.toContain(UNCHECKED)
       })

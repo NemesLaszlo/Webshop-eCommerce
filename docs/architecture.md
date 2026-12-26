@@ -29,6 +29,7 @@ cancel: defineEndpoint({
 | What an order may do | `backend/src/orders/order.service.ts` |
 | What happens after a payment | `backend/src/orders/payment.service.ts`, see [Payments](payments.md) |
 | What the shop looks up when an event of Stripe was lost | `backend/src/orders/eventCatchUp.service.ts` |
+| Which orders `delete-test-orders` may delete | `backend/src/orders/testOrder.service.ts` |
 | What `check-stripe` looks at | `backend/src/orders/stripeCheck.ts` |
 | What a refund or a dispute does to the money of an order | `backend/src/orders/orderMoney.ts` |
 | What happens when a customer withdraws | `backend/src/orders/withdrawal.service.ts`, `takesWithdrawal` in `shared/src/orders.ts` |
@@ -111,8 +112,8 @@ There is one exception. Some years after the order, `OldOrderService` removes th
 once, by the index on `createdAt`, and changes each one in a transaction of its own that looks at the order again. So a refund that starts at the same moment wins,
 and a run that was stopped leaves the rest to the next one. `personalDataRemovedAt` says when it happened.
 
-`stripeStatus` has one document. It says when the webhook took an event the last time, when it refused one, and since when and until when the events
-of Stripe were looked at. The events themselves are not kept, because every one is only a reason to ask Stripe.
+`stripeStatus` has one document for live keys and one for test keys, so a shop that ran on test keys for a while goes on where its live
+keys stopped. Each says when the webhook took an event the last time, when it refused one, and since when and until when the events of Stripe were looked at. The events themselves are not kept, because every one is only a reason to ask Stripe.
 
 Migrations run when the server starts. Each one runs once, and other servers wait for it.
 
@@ -187,7 +188,8 @@ the whole order, and when and by whom it was closed.
 - **The form tells nobody whether an order exists.** It answers 204 whether there is one or not. The email goes to the typed address, which has to be the one of the order or of its account. When the
   account has another one, it goes there too.
 - **The name in the form is typed by a stranger** and is in that email, so its rule lets no web address, email address or number through.
-- **The limit** `LIMIT_WITHDRAWAL` counts for each network at the form, and for each customer who is signed in. It counts before the order is looked up.
+- **The limits.** `LIMIT_WITHDRAWAL` counts for each network at the form, and for each customer who is signed in. `LIMIT_WITHDRAWAL_MAILBOX` counts for each email
+  address that is typed into the form, which slows down somebody who tries order numbers for a customer from many networks. Both count before the order is looked up.
 - **The index** on `withdrawals.isOpen` holds only orders with an open statement that are paid, shipped or delivered. The overview and the list of what needs attention use it.
   `HAS_WITHDRAWAL_TO_PAY_BACK` is the rule for the database, and `hasWithdrawalToPayBack` the same one for an order that is loaded.
 

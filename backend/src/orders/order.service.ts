@@ -19,10 +19,10 @@ import type { PolicyService } from '../shop/policy.service.ts'
 import type { RateLimiter } from '../shop/rateLimiter.ts'
 import { toAdminOrderSummaryDTO, toOrderSummaryDTO } from './order.mapper.ts'
 import {
-  addEvent, HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_TO_BE_SHIPPED, HAS_WITHDRAWAL_TO_PAY_BACK, isToBeShipped, type OrderStore,
+  addEvent, countedOrders, HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_TO_BE_SHIPPED, HAS_WITHDRAWAL_TO_PAY_BACK, isToBeShipped, type OrderStore,
 } from './order.store.ts'
 import { keepsMoney } from './orderMoney.ts'
-import type { PaymentService } from './payment.service.ts'
+import { MAX_FAILED_TRIES, type PaymentService } from './payment.service.ts'
 
 const FIRST_NUMBER = 100_000
 /** Together with the window, it decides how long the goods may be held at most: see SHOP_RESERVATION_MINUTES in `settings/shop.ts`. */
@@ -30,14 +30,14 @@ const MAX_UNPAID = 10
 const UNPAID_WINDOW = 24 * 60 * 60_000
 
 /**
- * The orders of the last 24 hours that this customer let go. Not those that the shop or Stripe ended, and not those whose money came
- * too late and went back.
+ * The orders of the last 24 hours that this customer let go, or that ended after too many failed tries to pay. Not those that the shop or Stripe
+ * ended for another reason, and not those whose money came too late and went back.
  */
 export const givenUpOrdersOf = (customerId: ObjectId): Filter<OrderDocument> => ({
   'customer.id': customerId,
   createdAt: { $gte: new Date(Date.now() - UNPAID_WINDOW) },
   status: 'cancelled',
-  cancelReason: { $ne: 'shop' },
+  $or: [{ cancelReason: { $ne: 'shop' } }, { [`failedChargeIds.${MAX_FAILED_TRIES - 1}`]: { $exists: true } }],
   refunds: { $size: 0 },
 })
 
@@ -52,6 +52,7 @@ export class OrderService {
   private readonly mails: MailService
   private readonly templates: MailTemplates
   private readonly limiter: RateLimiter
+  private readonly isLive: boolean
   private readonly log: Logger
 
   constructor(services: {
@@ -64,6 +65,8 @@ export class OrderService {
     mails: MailService
     templates: MailTemplates
     limiter: RateLimiter
+    /** The shop runs with live keys. */
+    isLive: boolean
     log: Logger
   }) {
     this.database = services.database
@@ -75,6 +78,7 @@ export class OrderService {
     this.mails = services.mails
     this.templates = services.templates
     this.limiter = services.limiter
+    this.isLive = services.isLive
     this.log = services.log
   }
 
@@ -114,6 +118,8 @@ export class OrderService {
     if (input.status) conditions.push({ status: input.status })
     if (input.needsAttention) conditions.push({ $or: [HAS_OPEN_DISPUTE, HAS_OWED_REFUND, HAS_WITHDRAWAL_TO_PAY_BACK] })
     if (input.toShip) conditions.push(HAS_TO_BE_SHIPPED)
+    // So these two show what the overview counts.
+    if (input.needsAttention || input.toShip) conditions.push(countedOrders(this.isLive))
     if (input.search) {
       const text = containsText(input.search)
       conditions.push({ $or: [{ number: input.search }, { 'customer.name': text }, { 'customer.email': text }] })
@@ -210,8 +216,10 @@ export class OrderService {
       taxPercent: this.shop.taxPercent,
       reservedUntil: new Date(now.getTime() + this.shop.reservationMinutes * 60_000),
       paymentIntentId: null,
+      isLive: null,
       isPaymentProcessing: false,
       paymentError: null,
+      failedChargeIds: [],
       paidAt: null,
       paidWith: null,
       shipment: null,

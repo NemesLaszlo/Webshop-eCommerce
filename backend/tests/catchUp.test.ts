@@ -1,5 +1,6 @@
 import { api } from '@webshop/shared'
 import { ObjectId } from 'mongodb'
+import type Stripe from 'stripe'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createLog } from '../src/log.ts'
 import { createJobs, createServices } from '../src/services.ts'
@@ -28,11 +29,13 @@ const stored = (id: string) => shop.services.store.get(new ObjectId(id))
 const setCaughtUp = (caughtUpTo: Date) => shop.services.stripeStatus.setCaughtUp(caughtUpTo)
 
 /** The same shop as another server, which can be online, with a log that the test can read. */
-const createServer = ({ isOnline = false } = {}) => {
+const createServer = ({ isOnline = false, isLive = false } = {}) => {
   const lines: string[] = []
   const log = createLog({ logLevel: 'info', isProduction: true }, { write: (line) => void lines.push(line) })
   const { database, files, cache, config } = shop
-  const services = createServices({ database, files, cache, log, config: { ...config, isOnline, shop: { ...config.shop, alertEmail: ALERTS } } })
+  const services = createServices({ database, files, cache, log, config: {
+    ...config, isOnline, shop: { ...config.shop, alertEmail: ALERTS }, stripe: { ...config.stripe, ...(isLive && { secretKey: 'sk_live_stand_in' }) },
+  } })
   const problems = () => lines.map((line) => JSON.parse(line) as { level: number; msg: string; type?: string }).filter(({ level }) => level >= 40)
   return { services, lines, problems, run: () => services.eventCatchUp.run() }
 }
@@ -350,6 +353,80 @@ describe('after a break of 40 days', () => {
   })
 })
 
+describe('a live shop that ran on test keys for a while', () => {
+  const live = () => createServer({ isOnline: true, isLive: true })
+
+  it('goes on where its live keys stopped, and finds a refund from the time between', async () => {
+    const { services, run } = live()
+    const { id, intentId } = await paidOrder()
+    Object.assign(shop.stripe.intents.get(intentId) ?? {}, { livemode: true })
+    await shop.database.orders.updateOne({ _id: new ObjectId(id) }, { $set: { isLive: true } })
+    const stoppedAt = ago(3 * DAY)
+    await services.stripeStatus.setCaughtUp(stoppedAt)
+    refundUnheard('re_between', intentId, 100, ago(2 * DAY))
+    await shop.services.eventCatchUp.run()
+    expect((await status()).caughtUpTo?.getTime()).toBeGreaterThan(Date.now() - MINUTE)
+    expect(await services.stripeStatus.read()).toMatchObject({ caughtUpTo: stoppedAt, watchedSince: stoppedAt })
+    expect((await stored(id)).refunds).toEqual([])
+    await run()
+    expect((await stored(id)).refundedAmount).toBe(100)
+    expect(await shop.mailsTo(ALERTS)).toHaveLength(1)
+  })
+
+  it('hears of an event that did not arrive, also when a newer one of a test did', async () => {
+    const { services, run } = live()
+    await services.stripeStatus.setCaughtUp(ago(DAY))
+    shop.stripe.addEvent('payment_intent.canceled', { id: 'pi_real', object: 'payment_intent', metadata: {} }, ago(20 * MINUTE))
+    expect(await shop.stripe.sendEvent(shop.url, 'customer.created', { id: 'cus_test' })).toBe(200)
+    await run()
+    expect((await services.overview.get()).webhook.missedAt).not.toBeNull()
+    expect((await shop.services.overview.get()).webhook.missedAt).toBeNull()
+  })
+
+  it('does not take the event of a test for a sign that its webhook works', async () => {
+    const { services } = live()
+    const event = shop.stripe.addEvent('customer.created', { id: 'cus_test' }) as unknown as Stripe.Event
+    await services.stripeStatus.accept(event)
+    expect((await services.overview.get()).webhook.acceptedAt).toBeNull()
+    await services.stripeStatus.accept({ ...event, livemode: true })
+    expect((await services.overview.get()).webhook.acceptedAt).not.toBeNull()
+  })
+
+  it('is told when that took so long that Stripe has forgotten events', async () => {
+    const { services, run } = live()
+    const since = ago(40 * DAY)
+    await services.stripeStatus.setCaughtUp(since)
+    await shop.services.eventCatchUp.run()
+    await run()
+    expect((await shop.database.mails.find({ to: ALERTS }).toArray()).map(({ text }) => text)).toEqual([expect.stringContaining(`since ${since.toISOString().slice(0, 10)}`)])
+  })
+})
+
+describe('after an update from the version that did not tell the modes apart', () => {
+  const setBefore = (caughtUpTo: Date) => shop.database.stripeStatus.insertOne({ _id: 'webhook', caughtUpTo, watchedSince: caughtUpTo })
+
+  it('everything that Stripe has is looked at once more, because the last place can be that of the other keys', async () => {
+    await setBefore(ago(10 * MINUTE))
+    const { id, intentId } = await paidOrder()
+    refundUnheard('re_before', intentId, 100, ago(20 * DAY))
+    const { run, problems } = createServer({ isOnline: true })
+    await run()
+    expect((await stored(id)).refundedAmount).toBe(100)
+    expect(problems()).toEqual([])
+    expect(await shop.mailsTo(ALERTS)).toEqual([])
+  })
+
+  it('a break of 40 days is told once, and not again when the shop goes live later', async () => {
+    const since = ago(40 * DAY)
+    await setBefore(since)
+    await createServer({ isOnline: true }).run()
+    await shop.database.stripeStatus.updateMany({}, { $unset: { alerted: 1 } })
+    await createServer({ isOnline: true }).run()
+    await createServer({ isOnline: true, isLive: true }).run()
+    expect((await shop.database.mails.find({ to: ALERTS }).toArray()).map(({ text }) => text)).toEqual([expect.stringContaining(`since ${since.toISOString().slice(0, 10)}`)])
+  })
+})
+
 describe('an event that the webhook did not bring', () => {
   const alerts = () => shop.mailsTo(ALERTS)
   const missedOnOverview = async () => (await (await shop.admin()).call(api.admin.overview, {})).data.webhook.missedAt
@@ -408,7 +485,7 @@ describe('an event that the webhook did not bring', () => {
 
   it('is not hidden by an event with a time in the future, and the clock may be a little behind', async () => {
     const send = async (created: Date) => {
-      const event = { id: 'evt_future', object: 'event', type: 'customer.created', created: Math.floor(created.getTime() / 1_000), data: { object: { id: 'cus_1' } } }
+      const event = { id: 'evt_future', object: 'event', type: 'customer.created', livemode: false, created: Math.floor(created.getTime() / 1_000), data: { object: { id: 'cus_1' } } }
       expect(await shop.stripe.deliver(shop.url, event)).toBe(200)
     }
     const slightlyLater = new Date(Math.floor(Date.now() / 1_000) * 1_000 + 2 * MINUTE)

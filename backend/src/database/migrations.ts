@@ -138,7 +138,7 @@ const MIGRATIONS: Migration[] = [
   },
   {
     name: '2026-12-26-stripe-status',
-    // Its only document is found by the id and needs no index. The version before does not know the collection.
+    // Its documents are found by the id and need no index. The version before does not know the collection.
     run: async ({ db }) => {
       if (!(await db.listCollections({ name: 'stripeStatus' }).hasNext())) await db.createCollection('stripeStatus')
     },
@@ -152,6 +152,14 @@ const MIGRATIONS: Migration[] = [
       await orders.createIndex(
         { 'withdrawals.isOpen': 1 }, { partialFilterExpression: { 'withdrawals.isOpen': true, status: { $in: ['paid', 'shipped', 'delivered'] } } },
       )
+    },
+  },
+  {
+    name: '2026-12-26-order-mode-and-tries',
+    // Only Stripe knows the mode of an order that is there already. The version before makes orders without both fields, which means the same.
+    run: async ({ orders }) => {
+      await orders.updateMany({ isLive: { $exists: false } }, { $set: { isLive: null } })
+      await orders.updateMany({ failedChargeIds: { $exists: false } }, { $set: { failedChargeIds: [] } })
     },
   },
 ]

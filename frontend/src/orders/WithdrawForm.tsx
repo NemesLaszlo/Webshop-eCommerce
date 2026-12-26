@@ -1,7 +1,7 @@
 import { api, withdrawByNumberDTO, type ProfileDTO } from '@webshop/shared'
 import { Mail } from 'lucide-react'
 import { useState } from 'react'
-import { call } from '../api/client.ts'
+import { call, hasCode } from '../api/client.ts'
 import { focusMain } from '../lib/focus.ts'
 import { signInPath } from '../lib/nextPage.ts'
 import { useForm } from '../lib/useForm.ts'
@@ -19,8 +19,12 @@ export function WithdrawForm({ user, orderId, hasSessionEnded = false }: {
 }) {
   const signIn = signInPath({ pathname: orderId ? '/withdraw' : '/orders', search: orderId ? `?order=${orderId}` : '', state: null })
   const [sent, setSent] = useState<{ orderNumber: string; email: string }>()
+  const [isStopped, setStopped] = useState(false)
   const form = useForm(withdrawByNumberDTO, { name: user?.name ?? '', orderNumber: '', email: user?.email ?? '' }, async (body) => {
-    await call(api.orders.withdrawByNumber, { body })
+    await call(api.orders.withdrawByNumber, { body }).catch((error: unknown) => {
+      setStopped(hasCode(error, 'generic.too_many_requests'))
+      throw error
+    })
     setSent(body)
     // The button is gone in a moment.
     focusMain()
@@ -58,7 +62,12 @@ export function WithdrawForm({ user, orderId, hasSessionEnded = false }: {
               <TextField {...form.field('name')} label="Name" autoComplete="name" />
               <TextField {...form.field('orderNumber')} label="Order number" inputMode="numeric" autoComplete="off" hint="It is in every email about the order." />
               <TextField {...form.field('email')} label="Email" type="email" autoComplete="email" hint="The address of the order. We send the confirmation there." />
-              <ErrorNote>{form.error}</ErrorNote>
+              <ErrorNote>
+                {form.error && isStopped
+                  // Somebody else can have used up the tries for this address, and then waiting alone does not help.
+                  ? <>{form.error} Your withdrawal is not recorded yet. You can also {user ? <TextLink to="/orders">open the order</TextLink> : <TextLink to={signIn}>sign in</TextLink>} and withdraw there, or <WriteToUs />.</>
+                  : form.error}
+              </ErrorNote>
               <Button type="submit" look="primary" className="w-full" isBusy={form.isBusy}>Confirm withdrawal</Button>
             </form>
           </Section>
