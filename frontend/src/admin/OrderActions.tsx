@@ -19,6 +19,10 @@ const REFUND_RESULTS: Record<RefundStatus, { text: string; isError?: boolean }> 
   succeeded: { text: 'The money is paid back, and the customer gets an email.' },
   failed: { text: 'The refund failed. The reason is in the history below.', isError: true },
 }
+/** After the personal data of an old order was removed, there is no address to write to. */
+const RESULTS_WITHOUT_EMAIL: typeof REFUND_RESULTS = {
+  pending: { text: 'The refund is on its way.' }, succeeded: { text: 'The money is paid back.' }, failed: REFUND_RESULTS.failed,
+}
 
 /** What can be done with an order in its status, and what came of it. */
 export function OrderActions({ order }: { order: AdminOrderDTO }) {
@@ -66,7 +70,7 @@ export function OrderActions({ order }: { order: AdminOrderDTO }) {
   }
 
   const shown: { text: string; isError?: boolean } | undefined = result && 'refundId' in result
-    ? REFUND_RESULTS[order.refunds.find(({ id }) => id === result.refundId)?.status ?? 'pending'] : result
+    ? (order.personalDataRemovedAt ? RESULTS_WITHOUT_EMAIL : REFUND_RESULTS)[order.refunds.find(({ id }) => id === result.refundId)?.status ?? 'pending'] : result
   return (
     <>
       <div ref={resultPlace} tabIndex={-1} className="outline-none">

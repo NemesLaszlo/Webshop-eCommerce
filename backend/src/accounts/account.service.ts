@@ -136,7 +136,10 @@ export class AccountService {
     if (!user) throw Errors.resetLinkInvalid()
   }
 
-  /** Removes the person. Orders stay with the name and the address, because the law asks shops to keep their books. */
+  /**
+   * Removes the person. Orders stay with the name and the address, because the law asks shops to keep their books. After some years,
+   * `OldOrderService` removes these too.
+   */
   async delete(caller: SignedInUser, input: DeleteAccountDTO): Promise<void> {
     await this.checkPassword(caller, input.password)
     // Before an order is cancelled, and again below, because another admin can leave in between.

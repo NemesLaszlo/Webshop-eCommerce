@@ -207,7 +207,7 @@ describe('settings', () => {
   const stripe = { STRIPE_SECRET_KEY: 'sk_test_1', STRIPE_PUBLISHABLE_KEY: 'pk_test_1', STRIPE_WEBHOOK_SECRET: 'whsec_1' }
 
   it('have defaults for everything but Stripe', () => {
-    expect(readConfig(stripe).shop).toMatchObject({ currency: 'eur', shippingFee: 990, freeShippingFrom: null })
+    expect(readConfig(stripe).shop).toMatchObject({ currency: 'eur', shippingFee: 990, freeShippingFrom: null, keepOrderDataYears: 8 })
     expect(() => readConfig({})).toThrow(/STRIPE_SECRET_KEY.*\n.*STRIPE_PUBLISHABLE_KEY.*\n.*STRIPE_WEBHOOK_SECRET/)
   })
 
@@ -222,6 +222,9 @@ describe('settings', () => {
     ['an amount with too many decimals', { SHOP_CURRENCY: 'jpy', SHOP_SHIPPING_FEE: '9.90' }, /decimals/],
     ['a fee that no payment can have', { SHOP_SHIPPING_FEE: '1000000.00' }, /at most 999999\.99/],
     ['a limit for free shipping that no order can reach', { SHOP_FREE_SHIPPING_FROM: '1000000' }, /at most 999999\.99/],
+    ['no time at all for the data of old orders', { SHOP_KEEP_ORDER_DATA_YEARS: '0' }, /SHOP_KEEP_ORDER_DATA_YEARS/],
+    ['a part of a year', { SHOP_KEEP_ORDER_DATA_YEARS: '7.5' }, /SHOP_KEEP_ORDER_DATA_YEARS/],
+    ['more than a hundred years', { SHOP_KEEP_ORDER_DATA_YEARS: '101' }, /SHOP_KEEP_ORDER_DATA_YEARS/],
     ['a country that is no code', { SHOP_COUNTRIES: 'Hungary' }, /two letters/],
     ['a code that no country has', { SHOP_COUNTRIES: 'HU,AA' }, /ISO/],
     ['the wrong code of the United Kingdom', { SHOP_COUNTRIES: 'HU,UK' }, /GB/],

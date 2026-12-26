@@ -10,6 +10,9 @@ import type { MailTemplates } from '../mail/templates.ts'
 import { addEvent, type OrderStore } from './order.store.ts'
 import { idOf, StripeRefusal, type StripeGateway } from './stripe.gateway.ts'
 
+/** The reasons that the shop writes itself. Every other one was typed by an admin. */
+export const SHOP_REASONS = { latePayment: 'The payment arrived after the order was canceled.', dashboard: 'Made in the Stripe Dashboard' }
+
 /**
  * Pays money back. A refund is written down first and sent to Stripe afterwards, with its own id as the idempotency key. Whatever
  * goes wrong in between, the job finishes it later, and it is never paid twice.
@@ -54,7 +57,7 @@ export class RefundService {
     const order = await this.store.change(orderId, (order) => {
       const rest = order.totals.total - order.refundedAmount
       if (rest === 0 || order.refunds.some((refund) => refund.id === refundId)) return false
-      this.addRefund(order, refundId, rest, 'The payment arrived after the order was canceled.', null)
+      this.addRefund(order, refundId, rest, SHOP_REASONS.latePayment, null)
     })
     return this.send(order, refundId)
   }
@@ -145,7 +148,8 @@ export class RefundService {
       refund.status = status
       if (status === 'succeeded' && !hadSucceeded) {
         addEvent(order, 'refundSucceeded')
-        await this.mails.queue(order.customer.email, this.templates.orderRefunded(order, refund.amount), session)
+        // An old order can be paid back after its address was removed.
+        if (order.customer.email) await this.mails.queue(order.customer.email, this.templates.orderRefunded(order, refund.amount), session)
       }
       if (status === 'failed') {
         order.refundedAmount -= refund.amount
@@ -165,7 +169,7 @@ export class RefundService {
   }
 
   private addForeignRefund(order: OrderDocument, id: string, report: Stripe.Refund): OrderRefund {
-    const refund: OrderRefund = { id, stripeRefundId: report.id, amount: report.amount, status: 'pending', reason: 'Made in the Stripe Dashboard', createdAt: new Date() }
+    const refund: OrderRefund = { id, stripeRefundId: report.id, amount: report.amount, status: 'pending', reason: SHOP_REASONS.dashboard, createdAt: new Date() }
     order.refunds.push(refund)
     countRefund(order, refund.amount)
     addEvent(order, 'refundRequested', null, refund.reason)

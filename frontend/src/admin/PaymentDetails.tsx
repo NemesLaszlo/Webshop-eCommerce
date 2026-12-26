@@ -50,7 +50,7 @@ export function PaymentDetails({ order, payment: { state, charge, fee, left, not
     <div className="space-y-3">
       <dl className="space-y-1.5">
         <DetailRow name="Status"><Badge look={look}>{name}</Badge></DetailRow>
-        {(paidWith || charge) && <DetailRow name="Payment method">{paidWith ? paidWithText(paidWith) : 'Unknown'}</DetailRow>}
+        {(paidWith || (charge && !order.personalDataRemovedAt)) && <DetailRow name="Payment method">{paidWith ? paidWithText(paidWith) : 'Unknown'}</DetailRow>}
         {charge && <DetailRow name="Charged">{money(charge.charged)}</DetailRow>}
         {isCharged && <DetailRow name="Refunded">{money(charge.refunded)}</DetailRow>}
         {fee && <DetailRow name="Stripe fee">{formatMoney(fee.amount, fee.currency)}</DetailRow>}

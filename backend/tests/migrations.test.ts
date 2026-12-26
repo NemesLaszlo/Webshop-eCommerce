@@ -97,6 +97,23 @@ it('says once in the log that it waits for another server', async () => {
   expect(lines.map((line) => JSON.parse(line) as object)).toMatchObject([{ level: 40, msg: expect.stringContaining('Another server is migrating') as string }])
 })
 
+it('says of old orders that their personal data is still there, and leaves the others alone', async () => {
+  const customer = await shop.customer()
+  const items = [{ productId: (await shop.product()).id, quantity: 1 }]
+  const old = new ObjectId((await shop.placeOrder(customer, items)).order.id)
+  const removed = new ObjectId((await shop.placeOrder(customer, items)).order.id)
+  const { orders, migrations } = shop.database
+  const personalDataRemovedAt = new Date('2026-01-01')
+  await orders.updateOne({ _id: old }, { $unset: { personalDataRemovedAt: 1 } })
+  await orders.updateOne({ _id: removed }, { $set: { personalDataRemovedAt } })
+  for (let i = 0; i < 2; i++) {
+    await migrations.deleteOne({ _id: '2026-12-26-order-personal-data-removed-at' })
+    await migrate(shop.database, shop.files, log)
+    expect(await orders.findOne({ _id: old })).toHaveProperty('personalDataRemovedAt', null)
+    expect(await orders.findOne({ _id: removed })).toHaveProperty('personalDataRemovedAt', personalDataRemovedAt)
+  }
+})
+
 it('adds how an order was paid to old orders, and leaves the others alone', async () => {
   const customer = await shop.customer()
   const items = [{ productId: (await shop.product()).id, quantity: 1 }]

@@ -68,9 +68,9 @@ export function createApp({ database, config, services, log, webRoot }: Options)
   app.use('/api', express.json({ limit: '100kb' }))
 
   const router = new ApiRouter()
-  const { name, currency, countries, shippingFee, freeShippingFrom, taxPercent } = config.shop
+  const { name, currency, countries, shippingFee, freeShippingFrom, taxPercent, keepOrderDataYears } = config.shop
   router.handle(api.shop.config, async () => ({
-    name, currency, countries, shippingFee, freeShippingFrom, taxPercent, stripePublishableKey: config.stripe.publishableKey,
+    name, currency, countries, shippingFee, freeShippingFrom, taxPercent, keepOrderDataYears, stripePublishableKey: config.stripe.publishableKey,
   }))
   addAccountEndpoints(router, services)
   addCatalogEndpoints(router, services)

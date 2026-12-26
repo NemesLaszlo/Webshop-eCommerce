@@ -65,6 +65,12 @@ export class Shop {
     await this.services.payments.closeExpired()
   }
 
+  /** As if the last order of a customer were from long ago, and the job of the server had just run. */
+  async removeOldOrderData(orderId: string): Promise<void> {
+    await this.database.orders.updateOne({ _id: new ObjectId(orderId) }, { $set: { createdAt: new Date('2001-05-01') } })
+    await this.services.oldOrders.removePersonalData()
+  }
+
   async setRole(email: string, role: UserRole): Promise<void> {
     await this.database.users.updateOne({ email }, { $set: { role } })
   }

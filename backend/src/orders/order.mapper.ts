@@ -7,6 +7,9 @@ const toText = (date: Date | null): string | null => date && date.toISOString()
 const sumOfRefunds = (order: OrderDocument, wanted: RefundStatus): number =>
   order.refunds.reduce((sum, { status, amount }) => (status === wanted ? sum + amount : sum), 0)
 
+/** Missing in the same orders as `paidWith` below. */
+const removalDate = (order: OrderDocument): string | null => toText(order.personalDataRemovedAt ?? null)
+
 const isDisputed = (order: OrderDocument): boolean => order.disputes.some(({ isOpen }) => isOpen)
 
 export const toOrderSummaryDTO = (order: OrderDocument): OrderSummaryDTO => ({
@@ -21,6 +24,7 @@ export const toOrderSummaryDTO = (order: OrderDocument): OrderSummaryDTO => ({
 
 export const toAdminOrderSummaryDTO = (order: OrderDocument): AdminOrderSummaryDTO => ({
   ...toOrderSummaryDTO(order), customerName: order.customer.name, customerEmail: order.customer.email, isDisputed: isDisputed(order),
+  personalDataRemovedAt: removalDate(order),
 })
 
 export const toOrderDTO = (order: OrderDocument): OrderDTO => ({
@@ -51,5 +55,6 @@ export const toAdminOrderDTO = (order: OrderDocument): AdminOrderDTO => ({
   isRestocked: order.isRestocked,
   isDisputed: isDisputed(order),
   paymentIntentId: order.paymentIntentId,
+  personalDataRemovedAt: removalDate(order),
   events: order.events.map((event) => ({ ...event, at: event.at.toISOString() })),
 })

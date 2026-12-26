@@ -1,6 +1,6 @@
 import type { AdminOrderDTO, CancelReason } from '@webshop/shared'
 import { CalendarDays, Gavel, History, MapPin, ShoppingBag, User } from 'lucide-react'
-import { formatDateTime, formatTime } from '../lib/format.ts'
+import { countryName, formatDate, formatDateTime, formatTime } from '../lib/format.ts'
 import { Notice, TextLink } from '../ui/controls.tsx'
 import { PageHeading, Section } from '../ui/page.tsx'
 import { Address } from '../ui/shopParts.tsx'
@@ -33,12 +33,16 @@ export function Order({ order }: { order: AdminOrderDTO }) {
         </div>
         <div className="grid min-w-0 gap-4 lg:row-span-2">
           <Section title="Customer" icon={User}>
-            <p className="text-sm [overflow-wrap:anywhere]">
-              <TextLink to={`/admin/users?${new URLSearchParams({ search: order.customer.email }).toString()}`}>{order.customer.name}</TextLink>
-              <span className="mt-1 block">{order.customer.email}</span>
-            </p>
+            {order.personalDataRemovedAt ? <p className="text-sm">Personal data removed on {formatDate(order.personalDataRemovedAt)}</p> : (
+              <p className="text-sm [overflow-wrap:anywhere]">
+                <TextLink to={`/admin/users?${new URLSearchParams({ search: order.customer.email }).toString()}`}>{order.customer.name}</TextLink>
+                <span className="mt-1 block">{order.customer.email}</span>
+              </p>
+            )}
           </Section>
-          <Section title="Ship to" icon={MapPin}><Address address={order.shippingAddress} /></Section>
+          <Section title="Ship to" icon={MapPin}>
+            {order.personalDataRemovedAt ? <p className="text-sm">{countryName(order.shippingAddress.country)}</p> : <Address address={order.shippingAddress} />}
+          </Section>
           <Section title="Dates" icon={CalendarDays}><Dates order={order} /></Section>
         </div>
         <Section title="History" icon={History}><OrderHistory events={order.events} /></Section>

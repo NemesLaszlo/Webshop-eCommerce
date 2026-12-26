@@ -31,7 +31,9 @@ help to detect fraud. From the browser, when the customer pays, what is in the p
 The form sends the email address only for ways to pay that need it. Stripe does not get the products. Mention this in your privacy policy.
 
 **What the shop keeps:** the id of the payment, how it was paid, such as "Visa" and the last four digits, why the last try failed, and the refunds with their amount, state and
-reason. Everything else that admins see of a payment is read from Stripe when they open the order.
+reason. Everything else that admins see of a payment is read from Stripe when they open the order. When the personal data of an
+[old order](deployment.md#old-orders) is removed, the id, the refunds and their amounts stay. The payment method, why the last try failed and the reasons that admins typed are gone, and admins do not
+see the receipt any more. Stripe still has what it got.
 
 ## States of an order
 

@@ -33,7 +33,7 @@ export class AdminPaymentService {
    */
   async get(orderId: ObjectId, adminId: ObjectId): Promise<AdminPaymentDTO> {
     await this.limiter.check('payment', adminId.toHexString())
-    const { paymentIntentId } = await this.store.get(orderId)
+    const { paymentIntentId, personalDataRemovedAt } = await this.store.get(orderId)
     if (!paymentIntentId) return { ...NOTHING_KNOWN, state: 'none' }
     const intent = await this.gateway.getIntentToShow(paymentIntentId)
     if (!intent) return { ...NOTHING_KNOWN, state: 'unknown' }
@@ -43,7 +43,9 @@ export class AdminPaymentService {
     if (!chargeId) return payment
     try {
       const charge = await this.gateway.getCharge(chargeId)
-      payment.charge = toChargeDTO(charge)
+      const known = toChargeDTO(charge)
+      // Stripe still has the card and the receipt. But they lead to the person, whose data was removed here.
+      payment.charge = personalDataRemovedAt ? { ...known, paidWith: null, receiptUrl: null } : known
       // Stripe writes the fee down some time after the payment.
       const transactionId = isCharged(charge) ? idOf(charge.balance_transaction) : null
       if (!transactionId) return payment
@@ -62,7 +64,7 @@ export class AdminPaymentService {
 
 const isCharged = ({ status }: Stripe.Charge): boolean => status === 'succeeded'
 
-const toChargeDTO = (charge: Stripe.Charge): AdminPaymentDTO['charge'] => ({
+const toChargeDTO = (charge: Stripe.Charge): NonNullable<AdminPaymentDTO['charge']> => ({
   paidWith: paidWithOf(charge),
   // While a bank works on a debit, and after it refused one, no money has come, whatever was captured.
   charged: isCharged(charge) ? charge.amount_captured : 0,

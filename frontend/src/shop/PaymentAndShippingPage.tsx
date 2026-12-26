@@ -19,8 +19,8 @@ export function Component() {
             payment arrives.
           </p>
           <p>
-            We hold the products for {RESERVATION_MINUTES} minutes after you order. Until then, you can pay or cancel from &quot;Your orders&quot;. After that, we cancel the order and
-            email you, and you are not charged. Starting a new order also cancels an unpaid one.
+            We hold the products for {RESERVATION_MINUTES} minutes after you order. Until then, you can pay or cancel from &quot;Your orders&quot;. If you have not paid by then, we
+            cancel the order and email you, and you are not charged. Starting a new order also cancels an unpaid one.
           </p>
         </Section>
         <Section title="Who sees your data" icon={Lock}>

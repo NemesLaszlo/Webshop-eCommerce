@@ -77,6 +77,7 @@ function createOldOrder(
       { type: 'shipped', at: at(1), by: 'Demo Admin', note: `GLS DEMO${index}` },
       { type: 'delivered', at: at(3), by: 'Demo Admin', note: '' },
     ],
+    personalDataRemovedAt: null,
     createdAt: at(0),
     updatedAt: at(3),
   }
