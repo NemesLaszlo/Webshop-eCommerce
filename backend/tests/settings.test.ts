@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseEnv } from 'node:util'
+import { createClient } from 'redis'
 import { describe, expect, it } from 'vitest'
 import { readConfig, type Config } from '../src/config.ts'
 import { MAIL_TABLE, PASSWORDS } from './support/mailSettings.ts'
@@ -59,6 +60,24 @@ describe('settings', () => {
     expect(() => readConfig({ ...stripe, ...env })).toThrow(/^(?!.*my-secret)/s)
   })
 
+  it('keep the cache in memory, or in the Redis of REDIS_URL', () => {
+    expect(read({}).cache.redisUrl).toBeNull()
+    expect(read({ CACHE: '', REDIS_URL: '' }).cache.redisUrl).toBeNull()
+    // What is not used can be wrong, and Docker Compose always passes an address.
+    for (const url of ['redis://redis:6379', 'nonsense']) expect(read({ CACHE: 'memory', REDIS_URL: url }).cache.redisUrl).toBeNull()
+    for (const url of ['redis://localhost', 'rediss://shop:p%40ss@redis.example.com:6380/2', 'redis://[::1]:6379/']) {
+      expect(read({ CACHE: 'redis', REDIS_URL: url }).cache.redisUrl).toBe(url)
+      // The package takes it too. It would throw here.
+      createClient({ url })
+    }
+  })
+
+  it.each([undefined, '', 'my-secret', 'http://my-secret', 'redis://', 'redis://:my-secret%@localhost', 'redis://localhost/my-secret'])(
+    'refuse %j as the address of Redis', (url) => {
+      expect(messageOf({ CACHE: 'redis', ...(url !== undefined && { REDIS_URL: url }) })).toMatch(/REDIS_URL: CACHE=redis needs the whole address/)
+      expect(messageOf({ CACHE: 'redis', REDIS_URL: url ?? '' })).not.toContain('my-secret')
+    })
+
   it('take a made-up secret of the webhook with test keys, and a real one with live keys', () => {
     expect(readConfig({ ...stripe, STRIPE_WEBHOOK_SECRET: 'whsec_none' }).stripe.webhookSecret).toBe('whsec_none')
     const live = { STRIPE_SECRET_KEY: 'sk_live_1', STRIPE_PUBLISHABLE_KEY: 'pk_live_1', STRIPE_WEBHOOK_SECRET: `whsec_${'a'.repeat(32)}` }
@@ -88,6 +107,7 @@ describe('settings', () => {
       PICTURE_MAX_MB: 'my-secret', PICTURE_MAX_MEGAPIXELS: 'my-secret', PICTURES_PER_PRODUCT: 'my-secret',
       SESSION_LIFETIME: 'my-secret', RESET_LINK_LIFETIME: 'my-secret', EMAIL_LINK_LIFETIME: 'my-secret',
       ...Object.fromEntries(Object.keys(LIMITS).map((name) => [name, 'my-secret'])),
+      CACHE: 'my-secret', CACHE_CATALOG_LIFETIME: 'my-secret',
     }
     const message = messageOf(wrong)
     const named = [...message.matchAll(/^ {2}(\w+): .+\.$/gm)].map(([, name]) => name)
@@ -180,6 +200,7 @@ describe('a setting with a range', () => {
     ['PICTURE_MAX_MEGAPIXELS', ({ pictures }) => pictures.maxMegapixels, { standard: 50, border: [['1', 1], ['100', 100]], wrong: ['0', '101'] }],
     ['PICTURES_PER_PRODUCT', ({ pictures }) => pictures.perProduct, { standard: 8, border: [['1', 1], ['30', 30]], wrong: ['0', '31'] }],
     ['SHOP_RESERVATION_MINUTES', ({ shop }) => shop.reservationMinutes, { standard: 30, border: [['5', 5], ['120', 120]], wrong: ['4', '121', '30m'] }],
+    ['CACHE_CATALOG_LIFETIME', ({ cache }) => cache.catalogLifetime, { standard: 30 * SECOND, border: [['0s', 0], ['1h', HOUR]], wrong: ['0', '61m', '-1s'] }],
     ['SHOP_LOW_STOCK', ({ shop }) => shop.lowStock, { standard: 5, border: [['0', 0], ['1000', 1_000]], wrong: ['-1', '1001'] }],
   ])('%s has its default, takes the borders and refuses the rest', (name, valueOf, { standard, border, wrong }) => {
     expect(valueOf(read({}))).toBe(standard)

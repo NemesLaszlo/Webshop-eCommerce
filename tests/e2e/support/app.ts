@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 
 /** Everything that the tests take from the server, so that a file that moves is changed only here. */
+export { openCache } from '../../../backend/src/cache/cache.ts'
 export { readConfig } from '../../../backend/src/config.ts'
 export { Database } from '../../../backend/src/database/database.ts'
 export type { OrderDocument } from '../../../backend/src/database/documents.ts'

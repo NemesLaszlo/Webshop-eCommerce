@@ -33,6 +33,9 @@ The shop is new. It shares its name and its idea with the version of 2021, but n
   [Updating](docs/deployment.md#updating).
 - Settings for how long sessions, links and reservations last, for the limits against guessing, for the size and number of pictures, and for when a product is
   running out. Without them, all stays as it was. When settings are wrong, the start names all of them at once. See [Settings](docs/deployment.md#settings).
+- A cache for the catalog, in the memory of the server or, with `CACHE=redis`, in Redis for several servers. What an admin changes shows at once. Stock that an
+  order takes can be 30 seconds old in the catalog, and `CACHE_CATALOG_LIFETIME` changes that. The checkout always uses the real price and stock. See
+  [Cache](docs/deployment.md#cache).
 - Emails about orders, payments, parcels and refunds.
 - Docker image and Compose file, health checks, migrations, tests with a real database.
 

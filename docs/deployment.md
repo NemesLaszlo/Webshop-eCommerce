@@ -27,7 +27,7 @@ MAIL_FROM=My shop <shop@example.com>
 - `TRUST_PROXY` is the number of proxies in front of the shop. With 0 behind a proxy, all visitors share one address and block each other when
   they sign in. With a number that is too high, somebody can invent addresses and get around the limits.
 - Without `SMTP_HOST`, no email leaves the shop, and nobody can register: an account needs the link from an email. [Email](#email) explains the mail settings.
-- Leave out `PORT`, `MONGODB_URI` and `STORAGE_FOLDER`. The Compose file sets them.
+- Leave out `PORT`, `MONGODB_URI`, `STORAGE_FOLDER` and `REDIS_URL`. The Compose file sets them.
 
 ```bash
 docker compose up -d --build --wait
@@ -192,6 +192,16 @@ at most 100 times, in `15m` to `24h`. `LIMIT_ORDER` and `LIMIT_PAYMENT` only sav
 
 After a change of the number, what was counted still counts. After a change of the time, counting starts from zero.
 
+### Cache of the catalog
+
+| Name | Default | What |
+|---|---|---|
+| `CACHE` | `memory` | where the server remembers pages of the catalog: `memory` for one server, `redis` for several |
+| `REDIS_URL` | none, in Compose the Redis of the Compose file | needed for `redis`: `redis://` or, with TLS, `rediss://`, with the user and the password if there are any. Special characters in them are encoded, such as `%40` for `@` |
+| `CACHE_CATALOG_LIFETIME` | `30s` | how old the stock in the catalog can be after an order, from `0s` to `1h`. `0s` turns the cache off |
+
+[Cache](#cache) says what it does and when to use Redis.
+
 ## Old orders
 
 When somebody deletes their account, their orders stay as they are, because shops have to keep their books. After some years, the shop removes the
@@ -258,6 +268,36 @@ AZURE_STORAGE_CONNECTION_STRING=DefaultEndpointsProtocol=https;AccountName=...
 
 **Moving to another storage.** Nothing moves the pictures by itself. Stop the shop, copy all files with their names (`images/...`), for example with
 [rclone](https://rclone.org/), change the settings and start the shop again.
+
+## Cache
+
+The server remembers pages of the catalog, products and categories for 30 seconds, so many visitors cause few questions to the database. The checkout
+always reads the real price and the real stock from the database, so nobody pays an old price or buys something that is sold out.
+
+| What changes | When the catalog shows it |
+|---|---|
+| a product or its stock, by an admin, and a rating | at the next visit |
+| the stock, by an order | after `CACHE_CATALOG_LIFETIME` at the latest |
+| anything through a command, directly in the database, or on another server with `CACHE=memory` | the same |
+
+A page that is open in a browser keeps what it has loaded for up to 30 seconds more.
+
+**You do not need Redis for one server.** The memory of the server is faster, and there is nothing to run. With several servers, `memory` also works, but a new
+price can take 30 seconds to show on the others. With Redis, all of them show it at once. To use the one in the Compose file, write this into `.env`:
+
+```ini
+CACHE=redis
+COMPOSE_PROFILES=redis
+```
+
+Then run `docker compose up -d --wait`. It has no volume and needs no backup. It holds at most 128 MB, and forgets what was not used for the longest time. For
+a Redis of your own, set `REDIS_URL` and leave `COMPOSE_PROFILES` out. Give it a limit too, with `maxmemory` and `maxmemory-policy allkeys-lru`, because visitors can ask
+for any range of prices, and each one is an entry until its time is over.
+
+- When Redis is away, the shop goes on and reads from the database. The log has one line when it goes, "Redis is away", and one when it is back. `/health/ready` stays as it is.
+- A price that an admin changes while Redis is away or hangs can still show the old value after Redis is back, until `CACHE_CATALOG_LIFETIME` is over. Keep that time short.
+- Shops with different addresses can share one Redis. The host in `PUBLIC_URL` keeps them apart, so do not let a copy for tests use the same Redis with the same address.
+- Nothing personal gets into it: no accounts, orders or reviews, and not what somebody searches for.
 
 ## Updating
 
@@ -337,6 +377,7 @@ versions of the files in the bucket. Without one, a picture that is deleted by m
 - The log is JSON, one line for each request and event. Every error answer has a `requestId`, which is `req.id` in the log.
 - When customers say that they cannot register, look for "An email could not be sent". New accounts need the link in it. [`test-email`](#email) tries the mail
   server out.
+- "Redis is away" and "Redis did not do what the cache asked for" are warnings. The shop works, only without its [cache](#cache).
 - Look for `"level":50`: a refund that Stripe refused, an email that was given up, or a picture that the storage did not return.
 
 ```bash
@@ -347,4 +388,4 @@ docker compose logs shop --no-log-prefix | grep '"level":50'
 
 Run as many as you like against one MongoDB. Sessions, limits and jobs are shared through it. Use a replica set with three members, or a
 hosted one such as Atlas, and set `MONGODB_URI`. All of them need the same pictures: use S3, Azure, or a folder on a share that is mounted on
-every server.
+every server. Set `CACHE=redis`, so that a change by an admin shows on all of them at once. See [Cache](#cache).

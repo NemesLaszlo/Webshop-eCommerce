@@ -9,6 +9,7 @@ import { containsAllWords, normalizeText } from '../database/search.ts'
 import { Errors } from '../errors.ts'
 import type { PictureSettings } from '../settings/pictures.ts'
 import type { ShopSettings } from '../settings/shop.ts'
+import type { CatalogCache } from './catalogCache.ts'
 import type { ImageService } from './image.service.ts'
 import { toAdminProductDTO } from './product.mapper.ts'
 
@@ -18,12 +19,14 @@ const KEPT_ADJUSTMENTS = 20
 export class ProductService {
   private readonly database: Database
   private readonly images: ImageService
+  private readonly cache: CatalogCache
   private readonly shop: ShopSettings
   private readonly pictures: PictureSettings
 
-  constructor(services: { database: Database; images: ImageService; shop: ShopSettings; pictures: PictureSettings }) {
+  constructor(services: { database: Database; images: ImageService; cache: CatalogCache; shop: ShopSettings; pictures: PictureSettings }) {
     this.database = services.database
     this.images = services.images
+    this.cache = services.cache
     this.shop = services.shop
     this.pictures = services.pictures
   }
@@ -49,6 +52,7 @@ export class ProductService {
       lastAdjustmentIds: [],
     }
     await this.refuseTakenSlug(() => this.database.products.insertOne(product))
+    await this.cache.clear()
     return toAdminProductDTO(product)
   }
 
@@ -65,6 +69,7 @@ export class ProductService {
       { _id: id, version }, { $set: { ...fields, updatedAt: new Date() }, $inc: { version: 1 } }, { returnDocument: 'after' },
     ))
     if (!product) throw Errors.productChanged()
+    await this.cache.clear()
     return toAdminProductDTO(product)
   }
 
@@ -82,7 +87,10 @@ export class ProductService {
       },
       { returnDocument: 'after' },
     )
-    if (changed) return toAdminProductDTO(changed)
+    if (changed) {
+      await this.cache.clear()
+      return toAdminProductDTO(changed)
+    }
     const product = await this.database.products.findOne({ _id: id })
     if (!product) throw Errors.productNotFound()
     if (!product.lastAdjustmentIds.includes(adjustmentId)) throw Errors.insufficientStock(product.name)

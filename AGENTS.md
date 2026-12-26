@@ -63,7 +63,7 @@ How code is written in `backend/` and `frontend/`, with the patterns to follow, 
 | Path | What |
 |---|---|
 | `shared/` | Every endpoint with who may call it, what it takes and what it returns; the error codes; how money is counted. The server and the web client both use it |
-| `backend/src/` | The server: `accounts/`, `catalog/`, `orders/` (with payments and refunds), `mail/`, `jobs/`, `database/`, `storage/` (files in a folder, S3 or Azure), `settings/`, `http/`. `services.ts` puts them together |
+| `backend/src/` | The server: `accounts/`, `catalog/`, `orders/` (with payments and refunds), `mail/`, `jobs/`, `database/`, `storage/` (files in a folder, S3 or Azure), `cache/` (in memory or Redis), `settings/`, `http/`. `services.ts` puts them together |
 | `backend/tests/` | Tests against a real MongoDB, with a stand-in for Stripe; `stripe-contract.test.ts` sends the requests of the shop to `stripe-mock`, or to a test account when a key is set |
 | `frontend/src/` | The pages: `shop/`, `orders/`, `account/`, `admin/`, with `ui/` (own controls), `api/` (typed calls), `layout/` and `lib/` |
 | `frontend/tests/` | Tests of what the pages decide without a browser |
@@ -104,6 +104,7 @@ account. With `S3_TEST_ENDPOINT` or `AZURE_TEST_CONNECTION_STRING` set, it also 
 | Something people see | all browsers, and the pictures of the guide: `node scripts/screenshots.ts`, which says at its top what it needs |
 | `backend/src/orders/` | the tests against Stripe, and `docs/payments.md` |
 | `backend/src/storage/` | `storage.test.ts` against all three stores |
+| What the catalog shows, or something new that changes a product | `CatalogCache`: does it have to be cleared, and is it the same for every visitor? |
 | A setting | `.env.example` and the table in `docs/deployment.md` |
 | A collection, a job, an endpoint | `docs/architecture.md`, and the diagram when its boxes change: `bash scripts/diagrams.sh` |
 
@@ -121,7 +122,7 @@ Settings come from `.env` in the main folder; `.env.example` explains each one. 
 
 ### Local test infrastructure
 
-- The tests start MongoDB in Docker by themselves. `bash scripts/test-database.sh` keeps one running and prints the line to set.
+- The tests start MongoDB in Docker by themselves. `bash scripts/test-database.sh` keeps one running and prints the line to set. `cache.test.ts` starts a Redis of its own.
 - Stripe has a stand-in on the server (`backend/tests/support/stripeStandIn.ts`) and one in the browser (`tests/e2e/support/stripe.ts`). No test needs an account.
 - An agent may start any container that a test needs. Name it `webshop-test-<purpose>`, open its ports only on 127.0.0.1, and remove it at the end.
 - In the tests no email leaves the shop: it stays in the `mails` collection, where `shop.mailsTo()` reads it. While developing, emails go to the mailbox on
