@@ -145,7 +145,8 @@ export class RefundService {
       refund.status = status
       if (status === 'succeeded' && !hadSucceeded) {
         addEvent(order, 'refundSucceeded')
-        await this.mails.queue(order.customer.email, this.templates.orderRefunded(order, refund.amount), session)
+        // An old order can be paid back after its address was removed.
+        if (order.customer.email) await this.mails.queue(order.customer.email, this.templates.orderRefunded(order, refund.amount), session)
       }
       if (status === 'failed') {
         order.refundedAmount -= refund.amount

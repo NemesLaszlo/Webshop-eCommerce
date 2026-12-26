@@ -4,6 +4,7 @@ import { ObjectId } from 'mongodb'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import type { OrderDocument } from '../src/database/documents.ts'
 import { givenUpOrdersOf } from '../src/orders/order.service.ts'
+import { oldOrdersWithoutAccount } from '../src/orders/oldOrder.service.ts'
 import { HAS_OPEN_DISPUTE, HAS_OWED_REFUND } from '../src/orders/order.store.ts'
 import { ADDRESS, TestShop } from './support/shop.ts'
 
@@ -41,6 +42,23 @@ it('counts the orders that a customer gave up without reading those of others or
   ])
   expect(await indexesFor(shop.database.orders, givenUpOrdersOf(customerId))).toEqual(['customer.id_1_createdAt_-1'])
   await shop.database.orders.deleteMany({})
+})
+
+it('finds old orders of deleted accounts without reading the newer ones', async () => {
+  const { orders } = shop.database
+  const order = (index: number, createdAt: Date) =>
+    ({ _id: new ObjectId(), number: `y${index}`, checkoutId: String(index), customer: { id: new ObjectId() }, createdAt, totals: { total: 1 }, refundedAmount: 0 }) as unknown as OrderDocument
+  await orders.insertMany(Array.from({ length: 300 }, (_, index) => order(index, new Date(index < 3 ? '2017-05-01' : '2026-05-01'))))
+  const pipeline = oldOrdersWithoutAccount(new Date('2018-01-01'))
+  expect(await orders.aggregate(pipeline).toArray()).toHaveLength(3)
+
+  interface Stage { $cursor?: { queryPlanner: { winningPlan: object }; executionStats: { totalDocsExamined: number } }; indexesUsed?: string[] }
+  const { stages } = (await orders.aggregate(pipeline).explain('executionStats')) as { stages: Stage[] }
+  const search = stages.find(({ $cursor }) => $cursor)?.$cursor
+  expect(JSON.stringify(search?.queryPlanner.winningPlan)).toContain('"indexName":"createdAt_-1"')
+  expect(search?.executionStats.totalDocsExamined).toBe(3)
+  expect(stages.find(({ indexesUsed }) => indexesUsed)?.indexesUsed).toEqual(['_id_'])
+  await orders.deleteMany({})
 })
 
 it('can find the review of a customer with the index that allows only one', async () => {

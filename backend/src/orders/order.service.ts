@@ -209,6 +209,7 @@ export class OrderService {
       isRestocked: false,
       disputes: [],
       events: [],
+      personalDataRemovedAt: null,
       createdAt: now,
       updatedAt: now,
     }

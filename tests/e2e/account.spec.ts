@@ -115,6 +115,41 @@ test('signing out and deleting the account lead to the catalog, also when its pa
   }
 })
 
+test('years after the account was deleted, an order does not say any more who made it', async ({ page, openOther, shop }) => {
+  const customer = await openOther()
+  const email = await signUp(customer)
+  const order = await placePaidOrder(customer.request, [{ productId: (await shop.product()).id, quantity: 1 }])
+  await signUpAdmin(page, shop)
+  await call(page.request, api.admin.shipOrder, { params: { id: order.id }, body: { carrier: 'GLS', trackingNumber: 'TRACK-123' } })
+
+  await customer.goto('/account')
+  await customer.getByRole('button', { name: 'Delete account' }).click()
+  const dialog = customer.getByRole('dialog')
+  await expect(dialog.getByText('This data is removed from an order 8 full calendar years after the year in which you ordered.')).toBeVisible()
+  await dialog.getByLabel('Your password').fill(PASSWORD)
+  await dialog.getByRole('button', { name: 'Delete account' }).click()
+  await expect(menu(customer).getByRole('link', { name: 'Sign in' })).toBeVisible()
+
+  await page.goto(`/admin/orders/${order.id}`)
+  const main = page.getByRole('main')
+  await expect(main.getByText(email)).toBeVisible()
+  await expect(main.getByText('TRACK-123').first()).toBeVisible()
+  await shop.removeOldOrderData(order.id)
+  await page.reload()
+  await expect(page.getByRole('region', { name: 'Customer' })).toHaveText(/Personal data removed on \w+ \d+, \d{4}$/)
+  await expect(page.getByRole('region', { name: 'Ship to' })).toHaveText(/Hungary$/)
+  for (const gone of [email, ADDRESS.name, ADDRESS.line1, 'TRACK-123']) await expect(main.getByText(gone)).toHaveCount(0)
+
+  // It can still be paid back, and the page does not promise an email.
+  await page.getByRole('button', { name: 'Refund' }).click()
+  await page.getByLabel('Reason').fill('Late')
+  await page.getByRole('button', { name: /^Refund €/ }).click()
+  await expect(page.getByText('The money is paid back.', { exact: true })).toBeVisible()
+
+  await page.goto(`/admin/orders?search=${order.number}`)
+  await expect(page.getByRole('row').filter({ hasText: order.number })).toContainText('Personal data removed on')
+})
+
 test('somebody who stays on the page while signing out sees that it worked', async ({ page }) => {
   await signUp(page)
   await page.goto('/account')

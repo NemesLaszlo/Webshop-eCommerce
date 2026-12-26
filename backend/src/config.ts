@@ -36,6 +36,8 @@ const environment = z.object({
   SHOP_FREE_SHIPPING_FROM: optional(z.string().optional()),
   /** The tax that prices already include. */
   SHOP_TAX_PERCENT: optional(z.coerce.number().min(0).max(100).default(27)),
+  /** How many full calendar years orders of deleted accounts keep the name and the address. See `OldOrderService`. */
+  SHOP_KEEP_ORDER_DATA_YEARS: optional(z.coerce.number().int().min(1).max(100).default(8)),
 })
 
 /**
@@ -90,6 +92,7 @@ export interface Config {
     shippingFee: number
     freeShippingFrom: number | null
     taxPercent: number
+    keepOrderDataYears: number
   }
 }
 
@@ -180,6 +183,7 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
       shippingFee: amount('SHOP_SHIPPING_FEE', values.SHOP_SHIPPING_FEE),
       freeShippingFrom: values.SHOP_FREE_SHIPPING_FROM ? amount('SHOP_FREE_SHIPPING_FROM', values.SHOP_FREE_SHIPPING_FROM) : null,
       taxPercent: values.SHOP_TAX_PERCENT,
+      keepOrderDataYears: values.SHOP_KEEP_ORDER_DATA_YEARS,
     },
   }
 }

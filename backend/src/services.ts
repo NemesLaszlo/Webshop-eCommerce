@@ -12,6 +12,7 @@ import type { Logger } from './log.ts'
 import { MailService } from './mail/mail.service.ts'
 import { MailTemplates } from './mail/templates.ts'
 import { AdminPaymentService } from './orders/adminPayment.service.ts'
+import { OldOrderService } from './orders/oldOrder.service.ts'
 import { OrderService } from './orders/order.service.ts'
 import { OrderStore } from './orders/order.store.ts'
 import { OverviewService } from './orders/overview.service.ts'
@@ -45,6 +46,7 @@ export function createServices({ database, files, config, log }: Parts) {
   const payments = new PaymentService({ database, store, gateway, refunds, mails, templates, limiter, log })
   const adminPayments = new AdminPaymentService({ store, gateway, limiter, log })
   const orders = new OrderService({ database, config, store, payments, users, mails, templates, limiter, log })
+  const oldOrders = new OldOrderService({ database, config, store, log })
   const overview = new OverviewService(database)
 
   const accounts = new AccountService({ database, sessions, users, payments, mails, templates, limiter })
@@ -54,13 +56,14 @@ export function createServices({ database, files, config, log }: Parts) {
   const catalog = new CatalogService(database)
   const reviews = new ReviewService(database, users)
 
-  return { accounts, adminPayments, catalog, gateway, images, mails, orders, overview, payments, products, refunds, reviews, sessions, store, users }
+  return { accounts, adminPayments, catalog, gateway, images, mails, oldOrders, orders, overview, payments, products, refunds, reviews, sessions, store, users }
 }
 
 /** What happens without a request. Every job can run twice or stop in the middle without harm. */
-export const createJobs = ({ images, mails, payments, refunds }: Services): Job[] => [
+export const createJobs = ({ images, mails, oldOrders, payments, refunds }: Services): Job[] => [
   { name: 'send-mails', everySeconds: 5, run: () => mails.sendQueued() },
   { name: 'close-expired-orders', everySeconds: 60, run: () => payments.closeExpired() },
   { name: 'finish-refunds', everySeconds: 60, run: () => refunds.finishPending() },
   { name: 'delete-unused-images', everySeconds: 6 * 60 * 60, run: () => images.deleteUnused() },
+  { name: 'remove-old-order-data', everySeconds: 6 * 60 * 60, run: () => oldOrders.removePersonalData() },
 ]

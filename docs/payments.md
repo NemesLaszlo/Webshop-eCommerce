@@ -31,7 +31,8 @@ help to detect fraud. From the browser, when the customer pays, what is in the p
 Stripe does not get the products. Mention this in your privacy policy.
 
 **What the shop keeps:** the id of the payment, and how it was paid, such as "Visa" and the last four digits. Everything else that admins see is read
-from Stripe when they open the order.
+from Stripe when they open the order. When the personal data of an [old order](deployment.md#old-orders) is removed, only the id stays. Then admins do not see
+the way to pay and the receipt any more, although Stripe still has them.
 
 ## States of an order
 

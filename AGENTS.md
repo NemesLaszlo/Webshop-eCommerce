@@ -136,7 +136,8 @@ Settings come from `.env` in the main folder; `.env.example` explains each one. 
   the metadata (`orderId`, `refundId`) stays: old payments are found by them.
 - An unpaid order is cancelled at Stripe before its goods go back into the stock. Stock never goes below zero.
 - Money is a whole number in the smallest unit of the currency. `calculateTotals` is the only place that adds it up.
-- An order keeps names, prices and tax as they were. A later change of the product never changes it.
+- An order keeps names, prices and tax as they were. A later change of the product never changes it. The one exception: when the account was
+  deleted, `remove-old-order-data` removes the personal data after the years in `SHOP_KEEP_ORDER_DATA_YEARS`. The products, all amounts, the tax and the country stay.
 - Codes in `errors.ts` are never renamed or used for something else. Endpoints and fields are only added.
 - A migration that has run is never edited; a new one follows, and works while the version before still runs.
 - Card numbers and security codes never reach the server; the shop keeps only the brand and the last four digits.

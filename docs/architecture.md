@@ -56,6 +56,7 @@ and a job finishes what was interrupted.
 | `close-expired-orders` | 1 minute | cancels orders that were not paid in time, and finds payments whose webhook never came |
 | `finish-refunds` | 1 minute | sends refunds that did not get to Stripe, and asks about those on their way |
 | `delete-unused-images` | 6 hours | removes pictures that no product and no order has used for a day |
+| `remove-old-order-data` | 6 hours | removes the personal data from [old orders](deployment.md#old-orders) of deleted accounts |
 
 A lease in the database makes sure that only one server runs a job at a time. When a job stops in the middle, the next
 run goes on. Money never moves twice, because Stripe knows the id of each request. An email can arrive twice, if the server stops right after
@@ -90,6 +91,10 @@ Every page is loaded when it is opened, so customers never load the admin area.
 An order keeps its own copy of names, prices and tax, so it stays as it was when a product changes. The database itself refuses a negative
 stock and a refund above the total, in case the code ever has a bug.
 
+There is one exception. Some years after the order, `OldOrderService` removes the personal data when the account was deleted. It reads all old orders
+once, by the index on `createdAt`, and changes each one in a transaction of its own that looks at the order again. So a refund that starts at the same moment wins,
+and a run that was stopped leaves the rest to the next one. `personalDataRemovedAt` says when it happened.
+
 Migrations run when the server starts. Each one runs once, and other servers wait for it.
 
 **Pictures** are files in the storage that `STORAGE` names. `FileStore` has one class for each of them, and all pass the same tests. The
@@ -119,6 +124,7 @@ database only knows that a picture exists and when it was last used.
 | Many sign-ins at once | two passwords are checked at a time on each server, twenty wait, and the others are told to try again |
 | Dangerous uploads | only for admins; every picture is decoded and written again as WebP |
 | Leaks through logs | no passwords, tokens, cookies, email texts or addresses |
+| Personal data that nobody needs any more | orders of deleted accounts lose it after `SHOP_KEEP_ORDER_DATA_YEARS` |
 
 ## Decisions
 

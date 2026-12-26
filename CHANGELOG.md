@@ -13,6 +13,8 @@ The shop is new. It shares its name and its idea with the version of 2021, but n
   are still paid as before.
 - The server decides prices and totals, and only Stripe says whether an order is paid. Before, the browser could set all of it.
 - Accounts with password reset, limits against guessing, and deletion.
+- Orders of deleted accounts lose the name, the address and other personal data some years later, for good. The default is 8 full calendar years;
+  `SHOP_KEEP_ORDER_DATA_YEARS` changes it. See [Old orders](docs/deployment.md#old-orders).
 - An admin area with an overview, orders, refunds, products, pictures and accounts.
 - A look with color, light and dark: every state of an order has its own color and icon, categories are buttons with icons, and an order shows
   how far it is.

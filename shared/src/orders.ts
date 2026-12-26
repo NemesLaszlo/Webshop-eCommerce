@@ -187,6 +187,8 @@ export const adminOrderDTO = orderDTO.extend({
   /** True while any dispute is open. One that is over is only in the events. */
   isDisputed: z.boolean(),
   paymentIntentId: z.string().nullable(),
+  /** Since then the name, the email and the address are gone, and the texts in their place mean nothing. Only the country is still true. */
+  personalDataRemovedAt: dateSchema.nullable(),
   events: z.array(orderEventDTO),
 }).meta({ id: 'AdminOrderDTO' })
 export type AdminOrderDTO = z.infer<typeof adminOrderDTO>
@@ -207,6 +209,7 @@ export const adminPaymentDTO = z.object({
   state: z.enum(PAYMENT_STATES),
   /** The last try to pay, also one that failed. Null when nobody has tried, or when `notRead` says that it could not be read. */
   charge: z.object({
+    /** Null when Stripe did not tell it, and once the personal data of the order was removed. So is `receiptUrl`. */
     paidWith: paidWithDTO.nullable(),
     /** Zero until the money is there. */
     charged: sum,
@@ -235,7 +238,13 @@ export const adminPaymentDTO = z.object({
 }).meta({ id: 'AdminPaymentDTO' })
 export type AdminPaymentDTO = z.infer<typeof adminPaymentDTO>
 
-export const adminOrderSummaryDTO = orderSummaryDTO.extend({ customerName: z.string(), customerEmail: z.string(), isDisputed: z.boolean() }).meta({ id: 'AdminOrderSummaryDTO' })
+export const adminOrderSummaryDTO = orderSummaryDTO.extend({
+  customerName: z.string(),
+  customerEmail: z.string(),
+  isDisputed: z.boolean(),
+  /** See `adminOrderDTO`. */
+  personalDataRemovedAt: dateSchema.nullable(),
+}).meta({ id: 'AdminOrderSummaryDTO' })
 export type AdminOrderSummaryDTO = z.infer<typeof adminOrderSummaryDTO>
 
 export const queryAdminOrdersDTO = z.object({
@@ -286,6 +295,8 @@ export const shopConfigDTO = z.object({
   shippingFee: amountSchema,
   freeShippingFrom: amountSchema.nullable(),
   taxPercent: z.number(),
+  /** After so many full calendar years, the name and the address disappear from the orders of a deleted account. */
+  keepOrderDataYears: z.int(),
   stripePublishableKey: z.string(),
 }).meta({ id: 'ShopConfigDTO' })
 export type ShopConfigDTO = z.infer<typeof shopConfigDTO>

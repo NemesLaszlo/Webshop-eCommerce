@@ -78,8 +78,27 @@ All settings are environment variables. The server checks them when it starts an
 | `SHOP_SHIPPING_FEE` | `9.90` | |
 | `SHOP_FREE_SHIPPING_FROM` | empty: never | the value of the goods from which shipping is free |
 | `SHOP_TAX_PERCENT` | `27` | the tax that all prices include |
+| `SHOP_KEEP_ORDER_DATA_YEARS` | `8` | how long orders of deleted accounts keep the name and the address, from 1 to 100. See [Old orders](#old-orders) |
 
 Orders keep the fee and the tax they were made with.
+
+## Old orders
+
+When somebody deletes their account, their orders stay as they are, because shops have to keep their books. After some years, the shop removes the
+personal data from them, for good. `SHOP_KEEP_ORDER_DATA_YEARS` counts full calendar years after the year of the order, in UTC. With 8, an order of
+2026 loses its data at the start of 2035. The law of your country says how long you need it, so look it up before you open the shop.
+
+- **Removed:** the name, the email address, the address without its country, how the order was paid, the tracking number, and the notes and
+  reasons in its history.
+- **Kept:** the number of the order, the products, all amounts, the tax, the dates, the country, the id of the payment, and which admin did what.
+- **Left alone:** orders of accounts that exist, however old they are. Also orders that are not paid, that have to be shipped, or that have an open
+  dispute, or a refund that is on its way or owed. They follow when that is over.
+
+A job looks for such orders every six hours. A new number of years holds from the next start of the shop. What is removed already does not come
+back with a higher number. An old order can still be paid back, but nobody gets an email about it.
+
+Two places are not covered. A [backup](#backup) holds the data until you delete it, so do not keep backups for ever. And Stripe has the name, the
+address and the receipt of a payment, and keeps them by its own rules.
 
 ## Pictures
 
@@ -173,7 +192,8 @@ docker compose run --rm --no-deps -T shop tar -xz -C /data/files < webshop-files
 docker compose start shop
 ```
 
-Pictures that are newer than the backup stay in the folder. They only take space.
+Pictures that are newer than the backup stay in the folder. They only take space. Personal data that was removed from [old orders](#old-orders) after the
+backup is back, until the job runs again.
 
 Payments go on while the shop is stopped. After it starts again, it asks Stripe about every waiting order whose time is over, before it cancels
 one. Orders that were made after the backup are missing, but their payments are in the Stripe Dashboard, with the number of the order.
