@@ -31,7 +31,7 @@ Read [Updating](docs/deployment.md#updating) before the update, and make a [back
   the time. Admins pay the money back or close the request. Nothing is paid back or put into stock by itself, and an order is not shipped until an admin has decided.
 - A page about payment and shipping, linked in the footer. Shipping costs, countries and tax on it come from the settings.
 - Emails about orders, payments, parcels, refunds and withdrawals.
-- A look with color, light and dark: every state of an order has its own color and icon, categories are buttons with icons, and an order shows how far it is.
+- A gray look like that of 2021, light and dark. Color says something: every state of an order has its own color and icon, categories are buttons with icons, and an order shows how far it is.
 
 ### Payments
 

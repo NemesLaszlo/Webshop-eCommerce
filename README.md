@@ -3,6 +3,9 @@
 A web shop for one seller on the MERN stack (MongoDB, Express, React and Node.js), written in TypeScript from end to end. Customers browse, order and
 pay with Stripe without leaving the shop. Admins ship, refund, and look after products, stock and accounts.
 
+It is a complete rewrite of [my MERN shop from 2021](https://github.com/NemesLaszlo/Webshop-eCommerce/tree/3671d09), with the same idea, new code and many new features. See
+[what is new](#from-2021-to-today).
+
 - **Payments that stay correct.** Only Stripe decides whether an order is paid. Lost, late and repeated messages, a closed browser and a
   stopped server are all handled, and [tested](docs/payments.md#how-it-is-tested).
 - **Stock that stays correct.** An order takes its goods at once, holds them for 30 minutes (a setting) and gives them back when nobody pays.
@@ -47,6 +50,26 @@ CVC. The emails of the shop arrive at <http://localhost:8026>.
 | [`frontend/`](frontend) | The pages for customers and admins |
 | [`shared/`](shared) | What both use: the endpoints with their rules, the error codes, and how money is counted |
 | [`docs/`](docs) | The documentation, with its diagrams as draw.io files |
+
+## From 2021 to today
+
+The first version had a catalog with search and reviews, a cart, PayPal, and pages for admins. The rewrite keeps that idea, and does what a
+shop needs before it can take real money.
+
+| | 2021 | Today |
+|---|---|---|
+| Language | JavaScript | TypeScript, with one description of the API for the server and the pages |
+| Built with | Express 4, Mongoose, Redux, Bootstrap | Express 5, the MongoDB driver, TanStack Query, Tailwind CSS |
+| Payments | PayPal, and the browser told the server that an order was paid | Stripe in the shop: cards, wallets and bank payments, and only Stripe says what is paid |
+| Prices | counted in the browser | counted on the server, with shipping and tax |
+| Stock | a number that admins changed | an order takes its goods, and gives them back when nobody pays |
+| After the order | delivered or not | parcel numbers, refunds, disputes, withdrawals and emails |
+| Accounts | sign in and register | a confirmed email address, a new password by email, limits against guessing, deletion |
+| Pictures | a folder on the server | a folder, S3 or Azure Blob Storage |
+| Running it | by hand, or on Heroku | Docker, health checks, migrations, backup, and Redis if you want it |
+| Tests | none | the server with a real MongoDB, and the shop in real browsers |
+
+The data of the old version cannot be taken over. Its code is still in the [history](https://github.com/NemesLaszlo/Webshop-eCommerce/tree/3671d09).
 
 ## Documentation
 
