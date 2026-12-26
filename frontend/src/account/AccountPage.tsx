@@ -1,5 +1,6 @@
 import { api } from '@webshop/shared'
 import { useMutation } from '@tanstack/react-query'
+import { KeyRound, Trash2, User } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { call } from '../api/client.ts'
@@ -33,9 +34,9 @@ export function Component() {
       <PageHeading title="Account"><Button isBusy={signOut.isPending} onClick={() => signOut.mutate()}>Sign out</Button></PageHeading>
       <div className="space-y-6">
         <ErrorNote>{signOut.error?.message}</ErrorNote>
-        <Section title="Name and email"><ProfileForm user={user} /></Section>
-        <Section title="Password"><PasswordForm /></Section>
-        <Section title="Delete account">
+        <Section title="Name and email" icon={User}><ProfileForm user={user} /></Section>
+        <Section title="Password" icon={KeyRound}><PasswordForm /></Section>
+        <Section title="Delete account" icon={Trash2}>
           <p className="mb-4 text-sm">This deletes your account. Your orders stay in our books.</p>
           <Button look="danger" onClick={() => setDeleting(true)}>Delete account</Button>
         </Section>

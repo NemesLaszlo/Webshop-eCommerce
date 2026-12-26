@@ -10,6 +10,10 @@ export type ImageSize = keyof typeof IMAGE_SIZES
 export const MAX_CATEGORY_LENGTH = 60
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024
 export const MAX_IMAGES_PER_PRODUCT = 8
+/** With this many pieces or fewer, a product is running out. */
+export const LOW_STOCK = 5
+/** The overview names at most this many products that are running out. */
+export const MAX_LOW_STOCK_NAMED = 10
 
 /** Where a picture is served. A stored picture never changes, so browsers keep it for good. */
 export const imageUrl = (imageId: string, size: ImageSize) => `/api/images/${imageId}/${size}`

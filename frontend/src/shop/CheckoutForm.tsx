@@ -1,5 +1,6 @@
 import { addressDTO, api, MAX_AMOUNT, type AddressDTO, type CartItemDTO, type QuoteDTO } from '@webshop/shared'
 import { useQueryClient } from '@tanstack/react-query'
+import { MapPin, ShoppingBag } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { call, hasCode } from '../api/client.ts'
@@ -76,8 +77,8 @@ export function CheckoutForm({ items, quote, isOld, lastAddress }: { items: Cart
   const field = (name: Exclude<keyof typeof initial, 'country'>) => ({ ...form.field(name), value: form.values[name] })
 
   return (
-    <form noValidate onSubmit={form.submit} className="grid items-start gap-6 lg:grid-cols-[1fr_22rem]">
-      <Section title="Shipping address">
+    <form noValidate onSubmit={form.submit} className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <Section title="Shipping address" icon={MapPin}>
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField {...field('name')} label="Full name" autoComplete="shipping name" className="sm:col-span-2" />
           <TextField {...field('line1')} label="Street and number" autoComplete="shipping address-line1" className="sm:col-span-2" />
@@ -88,7 +89,7 @@ export function CheckoutForm({ items, quote, isOld, lastAddress }: { items: Cart
           <Select {...form.field('country')} label="Country" options={options} />
         </div>
       </Section>
-      <Section title="Your order" className="space-y-4">
+      <Section title="Your order" icon={ShoppingBag} className="space-y-4">
         <div aria-busy={isOld} className={`space-y-4 ${whenOld(isOld)}`}>
           <OrderLines lines={quote.lines} />
           <Totals totals={quote.totals} taxPercent={taxPercent} />

@@ -4,6 +4,7 @@ import { useCategories } from '../api/queries.ts'
 import type { FieldProps } from '../lib/useForm.ts'
 import { FieldFrame } from './fields.tsx'
 import { FIELD, optionStyle, PANEL } from './styles.ts'
+import { CategoryDisc } from './toned.tsx'
 
 /** Any text, with the categories that exist as suggestions, so that one does not end up written in two ways. */
 export function CategoryField({ name, value, onChange, error }: FieldProps<string>) {
@@ -66,7 +67,8 @@ export function CategoryField({ name, value, onChange, error }: FieldProps<strin
                 ref={i === active ? (element) => element?.scrollIntoView({ block: 'nearest' }) : undefined}
                 className={`${optionStyle(i === active)} [overflow-wrap:anywhere]`}
               >
-                {option}
+                <CategoryDisc category={option} />
+                <span className="min-w-0">{option}</span>
               </div>
             ))}
           </div>

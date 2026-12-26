@@ -37,14 +37,14 @@ export function useStripeAppearance(): Appearance {
       theme: isDark ? 'night' : 'stripe',
       variables: {
         colorPrimary: color('accent'), colorBackground: color('surface'), colorText: color('ink'), colorTextSecondary: color('muted'),
-        colorTextPlaceholder: color('muted'), colorDanger: color('danger'), colorWarning: color('warning'), iconColor: color('muted'),
+        colorTextPlaceholder: color('muted'), colorDanger: color('red'), colorWarning: color('amber'), iconColor: color('muted'),
         fontFamily: styles.fontFamily, fontSizeBase: '16px', borderRadius: '6px',
       },
       rules: {
         '.Input': border,
-        '.Input:hover': { borderColor: color('ink') },
+        '.Input:hover': { borderColor: color('accent') },
         '.Input:focus': focus,
-        '.Input--invalid': { borderColor: color('danger'), boxShadow: 'none' },
+        '.Input--invalid': { borderColor: color('red'), boxShadow: 'none' },
         '.Label': { color: color('ink'), fontSize: '14px', fontWeight: '500' },
         '.Tab': { ...border, borderColor: color('line') },
         '.Tab--selected': { borderColor: color('accent'), boxShadow: 'none' },

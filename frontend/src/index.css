@@ -1,37 +1,83 @@
 @import 'tailwindcss';
+/* The font of the headings, from this shop. A browser loads only the parts whose letters are on the page. */
+@import '@fontsource-variable/familjen-grotesk';
 
 :root {
   color-scheme: light;
-  --canvas: #f6f6f4;
+  --canvas: #f3f7f4;
   --surface: #ffffff;
-  --sunken: #ecedea;
-  --ink: #1c2122;
-  --muted: #565f60;
-  --line: #d6d9d5;
-  --field: #828a8a;
-  --accent: #1d6a54;
+  --sunken: #e6eee9;
+  --ink: #1c2421;
+  --muted: #57605b;
+  --line: #d3ddd7;
+  --field: #7f8a84;
+  --accent: #1a6650;
   --on-accent: #ffffff;
-  --danger: #b3261e;
-  --warning: #855200;
   --star: #b36b00;
+  --focus: var(--accent);
+
+  --header: #15503f;
+  --on-header: #f4f8f3;
+  --header-focus: #ffd873;
+  --count: #f7ca5e;
+  --on-count: #2b2000;
+
+  /* Pairs of a soft fill and a text on it. */
+  --amber: #7a4a00;
+  --amber-soft: #fdefcc;
+  --blue: #1d4f8f;
+  --blue-soft: #dfebfa;
+  --violet: #5539a0;
+  --violet-soft: #ebe5fa;
+  --green: #17603f;
+  --green-soft: #daf0e2;
+  --teal: #0c5c66;
+  --teal-soft: #d8eff1;
+  --clay: #8a3f1c;
+  --clay-soft: #fbe6da;
+  --red: #a62a20;
+  --red-soft: #fce5e1;
+  --gray: #525a55;
+  --gray-soft: #e6eae7;
 }
 
 /* The shop follows the setting of the system. */
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --canvas: #111414;
-    --surface: #1c2020;
-    --sunken: #262b2b;
-    --ink: #e8ebea;
-    --muted: #a5aeac;
-    --line: #363d3c;
-    --field: #7a8583;
+    --canvas: #111614;
+    --surface: #1a201e;
+    --sunken: #252c29;
+    --ink: #e9ede9;
+    --muted: #a6b0aa;
+    --line: #343d39;
+    --field: #7a8681;
     --accent: #74c9ac;
     --on-accent: #0c241c;
-    --danger: #ff9c93;
-    --warning: #f2c062;
     --star: #f0b04a;
+
+    --header: #143b2f;
+    --on-header: #eef5f0;
+    --header-focus: #ffd873;
+    --count: #f2c45a;
+    --on-count: #2b2000;
+
+    --amber: #f4cb76;
+    --amber-soft: #3b2e12;
+    --blue: #a9caf7;
+    --blue-soft: #1c314d;
+    --violet: #cbbdf6;
+    --violet-soft: #30294e;
+    --green: #8fdab3;
+    --green-soft: #19382a;
+    --teal: #8bd6de;
+    --teal-soft: #14383d;
+    --clay: #f3b795;
+    --clay-soft: #432a1d;
+    --red: #ffada4;
+    --red-soft: #48221e;
+    --gray: #b7c0ba;
+    --gray-soft: #2d3431;
   }
 }
 
@@ -45,16 +91,57 @@
   --color-field: var(--field);
   --color-accent: var(--accent);
   --color-on-accent: var(--on-accent);
-  --color-danger: var(--danger);
-  --color-warning: var(--warning);
   --color-star: var(--star);
+  --color-header: var(--header);
+  --color-on-header: var(--on-header);
+  --color-count: var(--count);
+  --color-on-count: var(--on-count);
+  --color-danger: var(--red);
+  --color-amber: var(--amber);
+  --color-amber-soft: var(--amber-soft);
+  --color-blue: var(--blue);
+  --color-blue-soft: var(--blue-soft);
+  --color-violet: var(--violet);
+  --color-violet-soft: var(--violet-soft);
+  --color-green: var(--green);
+  --color-green-soft: var(--green-soft);
+  --color-teal: var(--teal);
+  --color-teal-soft: var(--teal-soft);
+  --color-clay: var(--clay);
+  --color-clay-soft: var(--clay-soft);
+  --color-red: var(--red);
+  --color-red-soft: var(--red-soft);
+  --color-gray: var(--gray);
+  --color-gray-soft: var(--gray-soft);
   --font-sans: system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  --font-heading: 'Familjen Grotesk Variable', var(--font-sans);
+  --animate-pop: pop 0.35s ease-out;
+  --animate-appear: appear 0.25s ease-out;
 }
 
 @layer base {
+  :root {
+    scrollbar-color: var(--field) transparent;
+    caret-color: var(--accent);
+    -webkit-tap-highlight-color: color-mix(in srgb, var(--accent) 15%, transparent);
+  }
   body {
     background: var(--canvas);
     color: var(--ink);
+  }
+  ::selection {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  /* The header has almost the color of a selection. */
+  header ::selection {
+    background: var(--count);
+    color: var(--on-count);
+  }
+  /* What the browser fills in gets a color of its own there. It cannot be replaced, only covered. */
+  input:autofill {
+    box-shadow: inset 0 0 0 10rem var(--green-soft);
+    -webkit-text-fill-color: var(--ink);
   }
   button,
   summary,
@@ -66,7 +153,7 @@
     opacity: 0.5;
   }
   :focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--focus);
     outline-offset: 2px;
   }
   textarea {
@@ -133,9 +220,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  ::before,
+  ::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
   }
 }
 @keyframes fade { from { opacity: 0; } }
+@keyframes pop { 40% { transform: scale(1.35); } }
+@keyframes appear { from { opacity: 0; transform: translateY(0.25rem); } }

@@ -5,7 +5,7 @@ import { useRefresh } from '../api/queries.ts'
 import { useForm } from '../lib/useForm.ts'
 import { Button, ErrorNote } from '../ui/controls.tsx'
 import { TextArea } from '../ui/fields.tsx'
-import { CARD } from '../ui/styles.ts'
+import { CARD, HEADING } from '../ui/styles.ts'
 import { StarChoice } from './Stars.tsx'
 
 /** Writes or changes the review of the customer. */
@@ -29,7 +29,7 @@ export function OwnReview({ productId, review }: { productId: string; review: Re
   const comment = form.field('comment')
   return (
     <form noValidate onSubmit={form.submit} className={`${CARD} mt-4 space-y-4 p-4`}>
-      <h3 className="font-medium">{review ? 'Your review' : 'Write a review'}</h3>
+      <h3 className={HEADING}>{review ? 'Your review' : 'Write a review'}</h3>
       <StarChoice {...form.field('rating')} />
       <TextArea {...comment} value={comment.value ?? ''} label="Comment (optional)" />
       <ErrorNote>{form.error}</ErrorNote>

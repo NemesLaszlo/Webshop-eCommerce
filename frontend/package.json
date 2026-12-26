@@ -10,6 +10,7 @@
     "build": "vite build"
   },
   "dependencies": {
+    "@fontsource-variable/familjen-grotesk": "^6.0.0",
     "@stripe/react-stripe-js": "^8.0.1",
     "@stripe/stripe-js": "^10.5.1",
     "@tanstack/react-query": "^5.108.10",
