@@ -1,6 +1,6 @@
 # Running the shop
 
-![A proxy with HTTPS in front of the shop, MongoDB and a volume with the files behind it, Stripe and a mail server outside](diagrams/deployment.png)
+![A proxy with HTTPS in front of the shop, MongoDB, a volume with the files and, if you want it, Redis behind it, Stripe and a mail server outside](diagrams/deployment.png)
 
 ## On one server
 
