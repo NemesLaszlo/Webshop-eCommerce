@@ -63,8 +63,8 @@ failed, a box at the top says so and leads to these orders.
 
 ![The list of orders with search and filters](images/admin-orders.webp)
 
-Search by number, name or email address. Open an order to mark it as shipped, with the carrier and, if there is one, the tracking number, and later
-as delivered. The customer gets an email when it is shipped.
+Search by number, name or email address, or show only what has to be shipped or needs attention. Open an order to mark it as shipped, with the
+carrier and, if there is one, the tracking number, and later as delivered. The customer gets an email when it is shipped.
 
 ![The dialog for a refund](images/admin-refund.webp)
 

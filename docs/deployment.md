@@ -49,8 +49,9 @@ Last, add the [webhook](payments.md#the-webhook-online) in the Stripe Dashboard 
 
 After a change in `.env`, run `docker compose up -d --wait`. `docker compose restart` keeps the old values.
 
-To see it with demo products first, follow [Try it](../README.md#try-it). The demo accounts have a public password, so `seed` refuses to run
-for a shop with a real address.
+To see it with demo products first, follow [Try it](../README.md#try-it) on your computer. The password of the demo accounts is public, so never
+put that database online: `docker compose down --volumes` deletes it. As a safety net, `seed` refuses to run for a shop with a real address, and
+a shop that starts with one blocks the demo accounts that still have this password.
 
 ## Settings
 

@@ -121,7 +121,7 @@ Migrations run when the server starts. Each one runs once, and other servers wai
 
 - One currency and one tax rate, and prices include the tax. There is no calculation for other countries.
 - Customers need an account. There is no order as a guest.
-- Email addresses are not confirmed.
+- Email addresses are not confirmed. The page to register therefore tells whether an address already has an account.
 - The search looks for words in name, brand and category, and reads all products for it. That is fine for some thousand products; for more,
   use a search index.
 - Pages are drawn in the browser, so search engines that run no scripts see an empty page.
