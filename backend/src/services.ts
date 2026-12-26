@@ -20,6 +20,7 @@ import { OverviewService } from './orders/overview.service.ts'
 import { PaymentService } from './orders/payment.service.ts'
 import { RefundService } from './orders/refund.service.ts'
 import { StripeGateway } from './orders/stripe.gateway.ts'
+import { PolicyService } from './shop/policy.service.ts'
 import { RateLimiter } from './shop/rateLimiter.ts'
 import type { FileStore } from './storage/fileStore.ts'
 
@@ -38,6 +39,7 @@ export function createServices({ database, files, config, log }: Parts) {
   const limiter = new RateLimiter(database, config.limits)
   const templates = new MailTemplates({ publicUrl, shopName: shop.name, settings: accountSettings })
   const mails = new MailService(database, config.mail, log)
+  const policies = new PolicyService(database, config.isOnline)
 
   const sessions = new SessionService(database, publicUrl, accountSettings)
   const users = new UserService(database, sessions)
@@ -61,6 +63,7 @@ export function createServices({ database, files, config, log }: Parts) {
 
   return {
     accounts, adminPayments, catalog, emailLinks, gateway, images, mails, oldOrders, orders, overview, payments, products, refunds, reviews, sessions, store, users,
+    policies,
   }
 }
 

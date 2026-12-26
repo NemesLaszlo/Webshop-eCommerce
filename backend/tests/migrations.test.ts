@@ -144,3 +144,21 @@ it('makes the links to email addresses expire, and leaves accounts as they are',
   }
   expect(await users.findOne({ email })).toEqual(account)
 })
+
+it('makes room for the versions of the pages, and says of old orders that none were recorded', async () => {
+  const customer = await shop.customer()
+  const items = [{ productId: (await shop.product()).id, quantity: 1 }]
+  const old = new ObjectId((await shop.placeOrder(customer, items)).order.id)
+  const withVersions = new ObjectId((await shop.placeOrder(customer, items)).order.id)
+  const { migrations, orders, policyVersions } = shop.database
+  await orders.updateOne({ _id: old }, { $unset: { policies: 1 } })
+  await orders.updateOne({ _id: withVersions }, { $set: { policies: { terms: 2, returns: null } } })
+  await policyVersions.drop()
+  for (let i = 0; i < 2; i++) {
+    await migrations.deleteOne({ _id: '2026-12-26-policy-versions' })
+    await migrate(shop.database, shop.files, log)
+    expect(await policyVersions.indexes()).toMatchObject([{ name: '_id_' }, { name: 'slug_1_version_1', unique: true }])
+    expect(await orders.findOne({ _id: old })).toHaveProperty('policies', null)
+    expect(await orders.findOne({ _id: withVersions })).toHaveProperty('policies', { terms: 2, returns: null })
+  }
+})

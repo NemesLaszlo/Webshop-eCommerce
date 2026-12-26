@@ -20,6 +20,11 @@ export default defineConfig([
       // An interface can ask for a promise from a function that has nothing to wait for.
       '@typescript-eslint/require-await': 'off',
       eqeqeq: 'error',
+      // Admins and customers write texts that others read. As HTML, such a text could run a script in their browser.
+      'no-restricted-syntax': ['error', {
+        selector: ":matches(JSXIdentifier, Identifier)[name='dangerouslySetInnerHTML'], Literal[value='dangerouslySetInnerHTML']",
+        message: 'Make elements of the text instead of HTML, as PolicyText does.',
+      }],
     },
   },
   {

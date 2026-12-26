@@ -41,6 +41,11 @@ export const ERROR_STATUS = {
   'order.wrong_status': 409,
   'order.country_not_served': 400,
   'order.too_many_unpaid': 429,
+  /** The order names versions of Terms or Returns that are not the current ones. */
+  'order.policies_changed': 409,
+
+  'page.not_found': 404,
+  'page.changed_meanwhile': 409,
 
   'payment.unavailable': 502,
   'payment.in_progress': 409,

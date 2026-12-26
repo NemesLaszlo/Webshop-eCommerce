@@ -114,6 +114,15 @@ const MIGRATIONS: Migration[] = [
       ])
     },
   },
+  {
+    name: '2026-12-26-policy-versions',
+    // Makes the collection too, which the version before does not know. It still makes orders without `policies`, and they count as null.
+    run: async ({ orders, policyVersions }) => {
+      // Unique, so that two admins who publish at the same moment cannot both have the next version.
+      await policyVersions.createIndex({ slug: 1, version: 1 }, { unique: true })
+      await orders.updateMany({ policies: { $exists: false } }, { $set: { policies: null } })
+    },
+  },
 ]
 
 /** Brings the database to the state that this version needs. When several servers start at once, one does it and the others wait. */

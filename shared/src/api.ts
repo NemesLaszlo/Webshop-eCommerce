@@ -13,6 +13,7 @@ import {
   adminOrderDTO, adminOrderSummaryDTO, adminPaymentDTO, createOrderDTO, orderDTO, orderSummaryDTO, overviewDTO, paymentDTO, queryAdminOrdersDTO, queryOrdersDTO,
   quoteCartDTO, quoteDTO, refundOrderDTO, shipOrderDTO, shopConfigDTO,
 } from './orders.ts'
+import { adminPolicyDTO, adminPolicySummaryDTO, policyDTO, policyParams, policySummaryDTO, publishPolicyDTO, queryPolicyDTO } from './pages.ts'
 
 const slugParams = z.object({ slug: z.string().max(120) })
 
@@ -25,6 +26,17 @@ export const api = {
     config: defineEndpoint({
       method: 'get', path: '/api/config', access: 'public', summary: 'The settings of the shop that the pages need',
       response: shopConfigDTO,
+    }),
+  },
+
+  pages: {
+    list: defineEndpoint({
+      method: 'get', path: '/api/pages', access: 'public', summary: 'The pages of the shop that have a text, such as its terms',
+      response: z.array(policySummaryDTO),
+    }),
+    get: defineEndpoint({
+      method: 'get', path: '/api/pages/:slug', access: 'public', summary: 'The text of a page. Terms and Returns also in the older version that an order names',
+      params: policyParams, query: queryPolicyDTO, response: policyDTO, errors: ['page.not_found'],
     }),
   },
 
@@ -114,6 +126,7 @@ export const api = {
       errors: [
         'product.not_available', 'product.insufficient_stock', 'order.total_changed', 'order.checkout_reused', 'order.country_not_served',
         'order.too_many_unpaid', 'generic.too_many_requests',
+        'order.policies_changed',
       ],
     }),
     list: defineEndpoint({
@@ -143,6 +156,18 @@ export const api = {
   },
 
   admin: {
+    pages: defineEndpoint({
+      method: 'get', path: '/api/admin/pages', access: 'admin', summary: 'All pages that an admin can write, the empty ones too',
+      response: z.array(adminPolicySummaryDTO),
+    }),
+    page: defineEndpoint({
+      method: 'get', path: '/api/admin/pages/:slug', access: 'admin', summary: 'The newest text of a page. Version 0 with an empty text when there was never one',
+      params: policyParams, response: adminPolicyDTO,
+    }),
+    publishPage: defineEndpoint({
+      method: 'put', path: '/api/admin/pages/:slug', access: 'admin', summary: 'Publishes a new version of a page. An empty text takes the page away. The same text again changes nothing',
+      params: policyParams, body: publishPolicyDTO, response: adminPolicyDTO, errors: ['page.changed_meanwhile'],
+    }),
     overview: defineEndpoint({
       method: 'get', path: '/api/admin/overview', access: 'admin', summary: 'Revenue, orders to ship or to look after, and products that run out',
       response: overviewDTO,
