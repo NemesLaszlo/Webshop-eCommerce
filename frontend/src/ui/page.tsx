@@ -70,7 +70,7 @@ function LoadError({ error, onRetry }: { error: Error; onRetry: () => void }) {
   )
 }
 
-export function Empty({ icon, tone = 'green', title, text, heading: Heading = 'h2', children }: {
+export function Empty({ icon, tone = 'gray', title, text, heading: Heading = 'h2', children }: {
   icon: LucideIcon
   tone?: Tone
   title: string

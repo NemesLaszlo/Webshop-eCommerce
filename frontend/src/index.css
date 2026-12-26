@@ -4,20 +4,20 @@
 
 :root {
   color-scheme: light;
-  --canvas: #f3f7f4;
+  --canvas: #f6f7f8;
   --surface: #ffffff;
-  --sunken: #e6eee9;
-  --ink: #1c2421;
-  --muted: #57605b;
-  --line: #d3ddd7;
-  --field: #7f8a84;
-  --accent: #1a6650;
+  --sunken: #eceef0;
+  --ink: #1f2326;
+  --muted: #565c61;
+  --line: #d8dcdf;
+  --field: #7e858b;
+  --accent: #343a40;
   --on-accent: #ffffff;
   --star: #b36b00;
   --focus: var(--accent);
 
-  --header: #15503f;
-  --on-header: #f4f8f3;
+  --header: #343a40;
+  --on-header: #f8f9fa;
   --header-focus: #ffd873;
   --count: #f7ca5e;
   --on-count: #2b2000;
@@ -37,27 +37,27 @@
   --clay-soft: #fbe6da;
   --red: #a62a20;
   --red-soft: #fce5e1;
-  --gray: #525a55;
-  --gray-soft: #e6eae7;
+  --gray: #4f555b;
+  --gray-soft: #e7e9ec;
 }
 
 /* The shop follows the setting of the system. */
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --canvas: #111614;
-    --surface: #1a201e;
-    --sunken: #252c29;
-    --ink: #e9ede9;
-    --muted: #a6b0aa;
-    --line: #343d39;
-    --field: #7a8681;
-    --accent: #74c9ac;
-    --on-accent: #0c241c;
+    --canvas: #131517;
+    --surface: #1c1f22;
+    --sunken: #272b2f;
+    --ink: #eceef0;
+    --muted: #a9b0b6;
+    --line: #373c41;
+    --field: #7d858c;
+    --accent: #ced4da;
+    --on-accent: #1a1d20;
     --star: #f0b04a;
 
-    --header: #143b2f;
-    --on-header: #eef5f0;
+    --header: #2b3035;
+    --on-header: #f1f3f5;
     --header-focus: #ffd873;
     --count: #f2c45a;
     --on-count: #2b2000;
@@ -76,8 +76,8 @@
     --clay-soft: #432a1d;
     --red: #ffada4;
     --red-soft: #48221e;
-    --gray: #b7c0ba;
-    --gray-soft: #2d3431;
+    --gray: #b8bfc5;
+    --gray-soft: #2f3439;
   }
 }
 
@@ -140,7 +140,7 @@
   }
   /* What the browser fills in gets a color of its own there. It cannot be replaced, only covered. */
   input:autofill {
-    box-shadow: inset 0 0 0 10rem var(--green-soft);
+    box-shadow: inset 0 0 0 10rem var(--sunken);
     -webkit-text-fill-color: var(--ink);
   }
   button,
