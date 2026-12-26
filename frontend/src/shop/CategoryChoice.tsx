@@ -18,7 +18,8 @@ export function CategoryChoice({ value, onChange }: { value: string; onChange: (
   const categories = useCategories()
   // The one in the address is shown even when its last product is gone.
   const names = [...new Set([...categories.map(({ name }) => name), ...(value ? [value] : [])])]
-  const shown = isOpen ? names : names.filter((name, i) => i < MAX_FIRST || name === value)
+  // The button takes the place of one, so it has to stand for at least two.
+  const shown = isOpen || names.length <= MAX_FIRST + 1 ? names : names.filter((name, i) => i < MAX_FIRST || name === value)
 
   // The chosen one can be far to the right. Only the row moves, never the page.
   useEffect(() => {
