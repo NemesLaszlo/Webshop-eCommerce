@@ -3,6 +3,7 @@ import { rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
 import { createLog, Database, SERVER, startMongo, StripeStandIn, WEBHOOK_SECRET } from './app.ts'
+import { PAGES } from './pages.ts'
 import { CONTROL_PORT, shopSettings, STORAGE_FOLDER } from './settings.ts'
 
 /**
@@ -16,6 +17,7 @@ mongoUri.pathname = '/e2e'
 const log = createLog({ logLevel: 'warn', isProduction: true }, process.stderr).child({ from: 'the control server of the tests' })
 const { db } = await Database.connect(mongoUri.href, log)
 await db.dropDatabase()
+await db.collection('policyVersions').insertMany(PAGES)
 await rm(STORAGE_FOLDER, { recursive: true, force: true })
 
 const stripe = new StripeStandIn()

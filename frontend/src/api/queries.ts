@@ -1,4 +1,4 @@
-import { api, type Endpoint, type ProfileDTO, type RequestOf, type ResponseOf, type ShopConfigDTO } from '@webshop/shared'
+import { api, type Endpoint, type PolicySlug, type ProfileDTO, type RequestOf, type ResponseOf, type ShopConfigDTO } from '@webshop/shared'
 import { keepPreviousData, QueryClient, queryOptions, useQuery, useQueryClient, useSuspenseQuery, type DataTag, type QueryKey } from '@tanstack/react-query'
 import { ApiError, call, hasCode } from './client.ts'
 
@@ -26,6 +26,12 @@ export const readPage = <E extends Endpoint>(endpoint: E, request: RequestOf<E>)
 export const orderKey = (id: string) => read(api.orders.get, { params: { id } }).queryKey
 
 export const configQuery = { ...read(api.shop.config, {}), staleTime: Infinity }
+
+/**
+ * Which pages the admins have written: contact, terms and so on. It is loaded once and not refreshed by itself: an order sends the
+ * versions that were linked on its page, and with a silent refresh it would send one that the customer never had in front of them.
+ */
+export const policiesQuery = { ...read(api.pages.list, {}), staleTime: Infinity }
 
 /** What is the same for everybody. All the rest belongs to the person who is signed in. */
 const PUBLIC_PATHS = new Set<unknown>(Object.values(api).flatMap((group) => Object.values<Endpoint>(group)).filter(({ access }) => access === 'public').map(({ path }) => path))
@@ -65,6 +71,12 @@ async function changeUser(client: QueryClient, user: ProfileDTO | null): Promise
 /** Both are loaded before the first page is shown. */
 export const useConfig = (): ShopConfigDTO => useSuspenseQuery(configQuery).data
 export const useUser = (): ProfileDTO | null => useSuspenseQuery(sessionQuery).data.user
+
+/** The version of each page that customers can read. Empty until the list is there, and when it could not be loaded: the shop works without it. */
+export function usePolicyVersions(): Partial<Record<PolicySlug, number>> {
+  const { data = [] } = useQuery(policiesQuery)
+  return Object.fromEntries(data.map(({ slug, version }) => [slug, version]))
+}
 
 /** Loads everything again that was read from these endpoints, whatever the filters were. */
 export function useRefresh(): (...endpoints: Endpoint[]) => Promise<void> {

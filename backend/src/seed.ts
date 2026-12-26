@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { calculateTotals, toSlug } from '@webshop/shared'
 import { ObjectId } from 'mongodb'
+import { DEMO_PAGES } from '../seed/pages.ts'
 import { DEMO_PRODUCTS } from '../seed/products.ts'
 import { DEMO_PASSWORD, DEMO_PEOPLE } from './accounts/demoAccounts.ts'
 import type { SignedInUser } from './accounts/session.service.ts'
@@ -12,7 +13,7 @@ import { hashPassword } from './accounts/password.ts'
 import type { Services } from './services.ts'
 import type { ShopSettings } from './settings/shop.ts'
 
-/** Fills an empty shop with products, two accounts and a few old orders. It refuses a shop that has something in it. */
+/** Fills an empty shop with products, two accounts, a few old orders and the pages that admins write. It refuses a shop that has something in it. */
 export async function seed(database: Database, services: Services, shop: ShopSettings): Promise<void> {
   if ((await database.products.countDocuments({}, { limit: 1 })) || (await database.users.countDocuments({}, { limit: 1 }))) {
     throw new Error('The shop is not empty. Demo data is only for a new database.')
@@ -23,6 +24,7 @@ export async function seed(database: Database, services: Services, shop: ShopSet
   const anna = users[1]
   if (!anna) throw new Error('There is no demo customer')
   const customer: SignedInUser = { ...anna, id: anna._id }
+  await services.policies.addDemo(DEMO_PAGES)
 
   // From the last to the first, so that the first one is the newest.
   for (const { image, soldTo, ...product } of DEMO_PRODUCTS.toReversed()) {
@@ -53,6 +55,7 @@ function createOldOrder(
     checkoutHash: '',
     lines,
     shippingAddress: { name: customer.name, line1: 'Fő utca 1.', line2: '', postalCode: '1011', city: 'Budapest', state: '', country: 'HU' },
+    policies: null,
     currency: shop.currency,
     totals: calculateTotals(lines, shop),
     taxPercent: shop.taxPercent,

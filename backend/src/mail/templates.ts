@@ -1,6 +1,7 @@
 import { formatMoney, toDurationText } from '@webshop/shared'
-import type { OrderDocument } from '../database/documents.ts'
+import type { OrderDocument, PolicyVersionDocument } from '../database/documents.ts'
 import type { AccountSettings } from '../settings/accounts.ts'
+import { policyLinks, policyParagraphs } from './policyTexts.ts'
 
 export interface MailContent {
   subject: string
@@ -48,7 +49,7 @@ const lasts = (lifetime: number): string => toDurationText(Math.floor(lifetime /
  * Plain text on purpose: it is readable everywhere, and names of customers and products cannot break out of it. No email that a
  * stranger can trigger holds a text of theirs. Links for new customers go to any address that somebody types in. An account from before
  * addresses were confirmed can have the address of somebody else, and a name such as "You won, see example.com". So a name is only in
- * emails about an order that was paid.
+ * emails about an order that was paid. That email also holds what an admin wrote as Terms and Returns.
  */
 export class MailTemplates {
   private readonly publicUrl: URL
@@ -61,9 +62,11 @@ export class MailTemplates {
     this.settings = settings
   }
 
-  orderPaid(order: OrderDocument): MailContent {
+  /** With the texts that the order was placed under. Null when they could not be read. */
+  orderPaid(order: OrderDocument, policyTexts: PolicyVersionDocument[] | null): MailContent {
     const money = (amount: number) => formatMoney(amount, order.currency)
     const address = order.shippingAddress
+    const policies = policyTexts ? policyParagraphs(policyTexts, this.publicUrl) : policyLinks(order.policies, this.publicUrl)
     return this.build(`Your order ${order.number}`, order.customer.name, [
       `Thank you for your order. We received your payment and will tell you when the parcel is on its way.`,
       order.lines.map((line) => `${line.quantity} × ${line.name}: ${money(line.unitPrice * line.quantity)}`).join('\n'),
@@ -73,6 +76,7 @@ export class MailTemplates {
       ].join('\n'),
       ['We ship to:', address.name, address.line1, address.line2, `${address.postalCode} ${address.city}`, address.state, address.country].filter(Boolean).join('\n'),
       this.orderLink(order),
+      ...policies,
     ])
   }
 

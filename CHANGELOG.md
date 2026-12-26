@@ -40,6 +40,9 @@ The shop is new. It shares its name and its idea with the version of 2021, but n
 - When a new connection to the database gets no answer, a request waits 5 seconds for it and no longer 30, then the shop tries again. The log
   gets the warning "A new connection to the database failed".
 - `/health/ready` answers after 3 seconds at the latest that the shop is not ready, also when the database is silent.
+- Pages for contact, terms, returns and privacy, which admins write in the shop with a preview. An order keeps the versions of the terms and of the returns policy it was placed
+  under, and the email about the payment holds their text. Orders from before say nothing about terms. Before you open the shop, write all four: the shop has no texts of its own, and those
+  of the demo are hidden while it is online. See [Pages](docs/guide.md#pages).
 - When a customer wins a dispute, the money counts as gone: it is no revenue, cannot be refunded a second time, and an order that lost all of it is not shipped. The
   order says until when a dispute has to be answered. When a refund fails, an admin can record that the money went back another way, and the customer gets an email. If you
   already run the shop: add three events to the webhook in the Stripe Dashboard, `charge.dispute.updated`, `charge.dispute.funds_withdrawn` and

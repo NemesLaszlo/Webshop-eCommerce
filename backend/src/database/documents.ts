@@ -1,4 +1,6 @@
-import type { AddressDTO, CancelReason, Currency, OrderEventType, OrderStatus, PaidWithDTO, RefundStatus, TotalsDTO, UserRole, WebhookRefusal } from '@webshop/shared'
+import type {
+  AddressDTO, CancelReason, Currency, OrderEventType, OrderPoliciesDTO, OrderStatus, PaidWithDTO, PolicySlug, RefundStatus, TotalsDTO, UserRole, WebhookRefusal,
+} from '@webshop/shared'
 import type { ObjectId } from 'mongodb'
 
 /** What is stored. Fields that can be empty are null and not missing, so that a query for them finds every document. */
@@ -147,6 +149,8 @@ export interface OrderDocument {
   checkoutHash: string
   lines: OrderLine[]
   shippingAddress: AddressDTO
+  /** The versions of Terms and Returns that it was placed under. Null when nobody recorded them. Missing in an order that the version before made while both ran. */
+  policies?: OrderPoliciesDTO | null
   currency: Currency
   totals: TotalsDTO
   taxPercent: number
@@ -180,6 +184,21 @@ export interface OrderDocument {
   personalDataRemovedAt: Date | null
   createdAt: Date
   updatedAt: Date
+}
+
+/** One version of a page that admins write. It never changes. See `PolicyService`. */
+export interface PolicyVersionDocument {
+  _id: ObjectId
+  slug: PolicySlug
+  /** Counts from 1 for each page. The highest one is current. */
+  version: number
+  /** As it was typed. Empty when an admin took the page away. */
+  text: string
+  /** Comes from the demo data, so it counts as empty while the shop is online. */
+  isDemo: boolean
+  publishedAt: Date
+  /** The name of the admin. Only admins see it. */
+  publishedBy: string
 }
 
 /** An email that waits. It is deleted when the mail server has taken it, or a month after the last try. */

@@ -68,6 +68,18 @@ it('finds the links to an address and those of an account without reading all of
   expect(await indexesFor(shop.database.emailLinks, { userId: new ObjectId() })).toEqual(['userId_1'])
 })
 
+it('finds the newest version of a page without reading or sorting the others', async () => {
+  const { policyVersions } = shop.database
+  await policyVersions.insertMany(Array.from({ length: 50 }, (_, index) => ({
+    _id: new ObjectId(), slug: index % 2 ? 'terms' as const : 'returns' as const, version: index + 1, text: 'Text', isDemo: false, publishedAt: new Date(), publishedBy: 'Admin',
+  })))
+  const { executionStats } = (await policyVersions.find({ slug: 'terms' }).sort({ version: -1 }).limit(1).explain('executionStats')) as {
+    executionStats: { totalDocsExamined: number }
+  }
+  expect(executionStats.totalDocsExamined).toBe(1)
+  expect(await indexesFor(policyVersions, { slug: 'terms', version: 2 })).toEqual(['slug_1_version_1'])
+})
+
 it('can find the review of a customer with the index that allows only one', async () => {
   expect(await indexesFor(shop.database.reviews, { productId: new ObjectId(), userId: new ObjectId() })).toEqual(['productId_1_userId_1'])
 })

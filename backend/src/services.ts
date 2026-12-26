@@ -27,6 +27,7 @@ import { RefundService } from './orders/refund.service.ts'
 import { StripeCheck } from './orders/stripeCheck.ts'
 import { StripeGateway } from './orders/stripe.gateway.ts'
 import { StripeStatus } from './orders/stripeStatus.ts'
+import { PolicyService } from './shop/policy.service.ts'
 import { RateLimiter } from './shop/rateLimiter.ts'
 import type { FileStore } from './storage/fileStore.ts'
 
@@ -46,6 +47,7 @@ export function createServices({ database, files, cache, config, log }: Parts) {
   const limiter = new RateLimiter(database, config.limits)
   const templates = new MailTemplates({ publicUrl, shopName: shop.name, settings: accountSettings })
   const mails = new MailService(database, config.mail, log)
+  const policies = new PolicyService(database, config.isOnline)
   const stripeStatus = new StripeStatus(database)
   const alerts = new AlertService({ database, mails, templates, stripeStatus, address: shop.alertEmail })
 
@@ -56,13 +58,13 @@ export function createServices({ database, files, cache, config, log }: Parts) {
   const gateway = new StripeGateway(config.stripe, shop.name)
   const disputes = new DisputeService(store, gateway, log)
   const refunds = new RefundService({ database, store, gateway, disputes, alerts, mails, templates, log })
-  const payments = new PaymentService({ database, store, gateway, disputes, refunds, alerts, mails, templates, limiter, log })
+  const payments = new PaymentService({ database, store, gateway, disputes, refunds, policies, alerts, mails, templates, limiter, log })
   const eventCatchUp = new EventCatchUpService({ database, gateway, payments, stripeStatus, alerts, isOnline: config.isOnline, log })
   const adminPayments = new AdminPaymentService({ store, gateway, disputes, limiter, log })
-  const orders = new OrderService({ database, shop, store, payments, users, mails, templates, limiter, log })
+  const orders = new OrderService({ database, shop, store, payments, policies, users, mails, templates, limiter, log })
   const oldOrders = new OldOrderService({ database, shop, store, log })
   const stripeCheck = new StripeCheck({ gateway, stripeStatus, secretKey: config.stripe.secretKey, publicUrl, currency: shop.currency })
-  const overview = new OverviewService(database, shop, stripeStatus)
+  const overview = new OverviewService(database, shop, policies, stripeStatus)
 
   const emailLinks = new EmailLinkService({ database, mails, templates, limiter, settings: accountSettings })
   const accounts = new AccountService({ database, sessions, users, emailLinks, payments, mails, templates, limiter, settings: accountSettings })
@@ -74,7 +76,7 @@ export function createServices({ database, files, cache, config, log }: Parts) {
   const reviews = new ReviewService(database, users, catalogCache)
 
   return {
-    accounts, adminPayments, alerts, catalog, emailLinks, eventCatchUp, gateway, images, mails, oldOrders, orders, overview, payments, products, refunds, reviews,
+    accounts, adminPayments, alerts, catalog, emailLinks, eventCatchUp, gateway, images, mails, oldOrders, orders, overview, payments, policies, products, refunds, reviews,
     sessions, store, stripeCheck, stripeStatus, users,
   }
 }

@@ -14,6 +14,7 @@ import type { Logger } from '../log.ts'
 import { addOrderEndpoints } from '../orders/order.controller.ts'
 import { createWebhookRouter } from '../orders/webhook.router.ts'
 import type { Services } from '../services.ts'
+import { addPolicyEndpoints } from '../shop/policy.controller.ts'
 import { ApiRouter } from './apiRouter.ts'
 import { createErrorHandler } from './errorHandler.ts'
 import { createOpenApi } from './openapi.ts'
@@ -72,6 +73,7 @@ export function createApp({ database, config, services, log, webRoot }: Options)
   addAccountEndpoints(router, services)
   addCatalogEndpoints(router, services)
   addOrderEndpoints(router, services)
+  addPolicyEndpoints(router, services)
   app.use(router.router)
 
   const openApi = createOpenApi(config.shop.name, services.sessions.cookieName)

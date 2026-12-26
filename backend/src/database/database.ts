@@ -4,7 +4,7 @@ import {
 import type { Logger } from '../log.ts'
 import type {
   CounterDocument, EmailLinkDocument, ImageDocument, JobLeaseDocument, LimitDocument, MailDocument, MigrationDocument, OrderDocument, PasswordResetDocument,
-  ProductDocument, ReviewDocument, SessionDocument, StripeStatusDocument, UserDocument,
+  PolicyVersionDocument, ProductDocument, ReviewDocument, SessionDocument, StripeStatusDocument, UserDocument,
 } from './documents.ts'
 
 /** The collections with their types, and transactions. */
@@ -18,6 +18,7 @@ export class Database {
   readonly images: Collection<ImageDocument>
   readonly reviews: Collection<ReviewDocument>
   readonly orders: Collection<OrderDocument>
+  readonly policyVersions: Collection<PolicyVersionDocument>
   readonly mails: Collection<MailDocument>
   readonly counters: Collection<CounterDocument>
   readonly limits: Collection<LimitDocument>
@@ -37,6 +38,7 @@ export class Database {
     this.images = this.db.collection('images')
     this.reviews = this.db.collection('reviews')
     this.orders = this.db.collection('orders')
+    this.policyVersions = this.db.collection('policyVersions')
     this.mails = this.db.collection('mails')
     this.counters = this.db.collection('counters')
     this.limits = this.db.collection('limits')

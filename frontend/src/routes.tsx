@@ -1,5 +1,6 @@
+import { POLICY_SLUGS } from '@webshop/shared'
 import { createBrowserRouter } from 'react-router'
-import { configQuery, queryClient, sessionQuery } from './api/queries.ts'
+import { configQuery, policiesQuery, queryClient, sessionQuery } from './api/queries.ts'
 import { AdminLayout } from './layout/AdminLayout.tsx'
 import { Layout } from './layout/Layout.tsx'
 import { ErrorPage, ErrorPageAlone } from './layout/ErrorPage.tsx'
@@ -14,6 +15,8 @@ export const router = createBrowserRouter([
     HydrateFallback: Loading,
     // The settings of the shop and who is signed in are needed on every page.
     loader: async () => {
+      // Nothing waits for these links, and the shop opens without them.
+      void queryClient.prefetchQuery(policiesQuery)
       await Promise.all([queryClient.ensureQueryData(configQuery), queryClient.ensureQueryData(sessionQuery)])
       return null
     },
@@ -27,6 +30,13 @@ export const router = createBrowserRouter([
           { path: 'products/:slug', lazy: () => import('./shop/ProductPage.tsx') },
           { path: 'cart', lazy: () => import('./shop/CartPage.tsx') },
           { path: 'payment-and-shipping', lazy: () => import('./shop/PaymentAndShippingPage.tsx') },
+          ...POLICY_SLUGS.map((slug) => ({
+            path: slug,
+            lazy: async () => {
+              const { PolicyPage } = await import('./shop/PolicyPage.tsx')
+              return { element: <PolicyPage slug={slug} /> }
+            },
+          })),
           { path: 'register', lazy: () => import('./account/RegisterPage.tsx') },
           // The emails of the server lead to these five and to orders/:id.
           { path: 'register/confirm', lazy: () => import('./account/ConfirmRegistrationPage.tsx') },
@@ -57,6 +67,8 @@ export const router = createBrowserRouter([
                   { path: 'products/new', lazy: () => import('./admin/NewProductPage.tsx') },
                   { path: 'products/:id', lazy: () => import('./admin/EditProductPage.tsx') },
                   { path: 'users', lazy: () => import('./admin/UsersPage.tsx') },
+                  { path: 'pages', lazy: () => import('./admin/PagesPage.tsx') },
+                  { path: 'pages/:slug', lazy: () => import('./admin/EditPagePage.tsx') },
                 ],
               },
             ],

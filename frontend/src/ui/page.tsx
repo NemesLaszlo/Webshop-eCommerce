@@ -61,7 +61,7 @@ export function Loading() {
 }
 
 function LoadError({ error, onRetry }: { error: Error; onRetry: () => void }) {
-  const isMissing = hasCode(error, 'product.not_found', 'order.not_found', 'generic.not_found', 'generic.invalid_input')
+  const isMissing = hasCode(error, 'product.not_found', 'order.not_found', 'page.not_found', 'generic.not_found', 'generic.invalid_input')
   if (isMissing) return <NotFound />
   return (
     <Empty icon={CloudOff} tone="red" title="This could not be loaded" text={error.message}>

@@ -58,6 +58,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
         { path: `/products/${product.slug}`, ready: (on) => on.getByText('No reviews yet.') },
         { path: `/products/${soldOut.slug}`, ready: (on) => on.getByText('Sold out') },
         { path: '/payment-and-shipping', ready: heading('Payment and shipping') },
+        { path: '/terms', ready: heading('Your order') },
+        { path: '/terms?version=1', ready: (on) => on.getByText('This is version 1') },
+        { path: '/returns', ready: heading('Returns by post') },
         { path: '/login', ready: heading('Sign in') },
         { path: '/register', ready: heading('Create an account') },
         { path: '/register/confirm', ready: (on) => on.getByText('Open the link from the email again.') },
@@ -250,6 +253,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
         { path: '/admin/products/new', ready: heading('Add product') },
         { path: `/admin/products/${product.id}`, ready: (on) => on.getByRole('textbox', { name: 'Name' }) },
         { path: '/admin/users', ready: heading('Users') },
+        { path: '/admin/pages', ready: (on) => on.getByRole('link', { name: 'Terms' }) },
+        { path: '/admin/pages/terms', ready: heading('Preview') },
+        { path: '/admin/pages/returns', ready: heading('Preview'), open: async (on) => {
+          await on.getByRole('textbox', { name: 'Text' }).fill(LONG)
+          await on.getByRole('button', { name: 'Publish' }).click()
+        } },
       ])
 
       const { id } = await (await page.request.post('/api/admin/images', { data: await readFile(PICTURE), headers: { 'content-type': 'image/jpeg' } })).json() as ImageDTO
@@ -275,7 +284,8 @@ test('the shop fits on a phone, with nothing to scroll sideways', { tag: '@every
   for (const [path, last] of [
     ['/', page.getByRole('article').first()], [`/products/${product.slug}`, page.getByText('No reviews yet.')], ['/cart', page.getByRole('link', { name: 'Checkout' })],
     ['/checkout', page.getByRole('button', { name: 'Continue to payment' })], [`/orders/${order.id}`, page.getByLabel('Card number')],
-    ['/payment-and-shipping', page.getByRole('heading', { name: 'Tax' })], ['/account', page.getByRole('button', { name: 'Delete account' })],
+    ['/payment-and-shipping', page.getByRole('heading', { name: 'Tax' })], ['/terms', page.getByRole('heading', { name: 'Prices' })],
+    ['/account', page.getByRole('button', { name: 'Delete account' })],
   ] as const) {
     await page.goto(path)
     await expect(last).toBeVisible()

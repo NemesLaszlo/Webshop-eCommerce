@@ -19,7 +19,7 @@ check and the session, the upload of pictures (raw body, admins only), the JSON 
 | `database/` | documents, transactions, leases, migrations, search helpers |
 | `storage/` | files, in a folder, S3 or Azure Blob Storage. Nothing else knows which one it is |
 | `cache/` | what may be forgotten at any moment, in memory or in Redis. Nothing else knows which one it is |
-| `shop/` | limits against guessing and flooding |
+| `shop/` | limits against guessing and flooding, and the pages that admins write, with their versions |
 | `http/` | the router, errors, security headers, OpenAPI |
 | `settings/` | one file for each topic: the settings, their defaults and what they may be. `config.ts` puts them together |
 
