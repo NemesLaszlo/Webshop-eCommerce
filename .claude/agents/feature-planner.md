@@ -221,7 +221,7 @@ Once tasks are validated, build and validate the implementation plan.
 
 ### Implementation Steps:
 1. **[Step name]** — [description]
-   - Files: `backend/src/orders/refund.service.ts`, `backend/tests/refunds.test.ts`
+   - Files: `backend/src/services/payments/refund.service.ts`, `backend/tests/payments/refunds.test.ts`
    - Changes: [what changes in each file]
    - Tests: [what tests to write]
    - Depends on: [previous steps or external]

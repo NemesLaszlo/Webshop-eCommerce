@@ -2,12 +2,26 @@ import {
   MongoClient, MongoError, MongoNetworkError, MongoServerError, MongoServerSelectionError, type ClientSession, type Collection, type ConnectionClosedEvent, type Db,
 } from 'mongodb'
 import type { Logger } from '../log.ts'
-import type {
-  CounterDocument, EmailLinkDocument, ImageDocument, JobLeaseDocument, LimitDocument, MailDocument, MigrationDocument, OrderDocument, PasswordResetDocument,
-  PolicyVersionDocument, ProductDocument, ReviewDocument, SessionDocument, StripeStatusDocument, UserDocument,
-} from './documents.ts'
+import type { EmailLinkDocument } from '../models/accounts/emailLink.document.ts'
+import type { PasswordResetDocument } from '../models/accounts/passwordReset.document.ts'
+import type { SessionDocument } from '../models/accounts/session.document.ts'
+import type { UserDocument } from '../models/accounts/user.document.ts'
+import type { ImageDocument } from '../models/catalog/image.document.ts'
+import type { ProductDocument } from '../models/catalog/product.document.ts'
+import type { ReviewDocument } from '../models/catalog/review.document.ts'
+import type { CounterDocument } from '../models/database/counter.document.ts'
+import type { MigrationDocument } from '../models/database/migration.document.ts'
+import type { JobLeaseDocument } from '../models/jobs/jobLease.document.ts'
+import type { LimitDocument } from '../models/limits/limit.document.ts'
+import type { MailDocument } from '../models/mail/mail.document.ts'
+import type { OrderDocument } from '../models/orders/order.document.ts'
+import type { StripeStatusDocument } from '../models/payments/stripeStatus.document.ts'
+import type { PolicyVersionDocument } from '../models/policies/policyVersion.document.ts'
 
-/** The collections with their types, and transactions. */
+/**
+ * The collections with their types, and transactions. What is stored is in `models/`. Fields that can be empty are null and not missing, so that a
+ * query for them finds every document.
+ */
 export class Database {
   readonly db: Db
   readonly users: Collection<UserDocument>

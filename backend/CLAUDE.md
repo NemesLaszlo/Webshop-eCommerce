@@ -1,27 +1,34 @@
 # Server
 
 Express 5 on Node.js, which runs the TypeScript as it is; esbuild bundles it for production. Read `docs/architecture.md` for the whole
-picture and `docs/payments.md` before touching `orders/`. Commands and invariants are in the `AGENTS.md` of the repository.
+picture and `docs/payments.md` before touching `services/orders/` or `services/payments/`. Commands and invariants are in the `AGENTS.md` of the repository.
 
 ## The way of a request
 
-`main.ts` starts everything. `http/app.ts` puts the middleware in order: security headers, the webhook of Stripe with its raw body, pictures, the origin
+`main.ts` starts everything. `app.ts` puts the middleware in order: security headers, the webhook of Stripe with its raw body, pictures, the origin
 check and the session, the upload of pictures (raw body, admins only), the JSON parser, then `ApiRouter`. That one checks access and input from the description in `shared`, calls the handler, and cuts the answer down to what
 `shared` promises. An `AppError` goes to the caller with its code; everything else goes to the log, and the caller gets only the id of the request.
 
-| Folder | Owns |
+## Folders
+
+The kind comes first, then the area: `controllers/`, `middlewares/`, `models/<area>/`, `services/<area>/`, `database/`, `settings/`. What belongs in each of them, with examples, and
+where something new goes is in `docs/architecture.md`, Folders. A controller, a document, a DTO and a service never share a folder.
+
+| Area | In `services/` and, when it stores something, in `models/` |
 |---|---|
-| `accounts/` | registration, sessions, passwords, the links in emails, users for admins |
-| `catalog/` | products, stock, search, pictures, reviews, and what of them is cached |
-| `orders/` | orders, payments, refunds, disputes, withdrawals, the webhook and the search for events it did not bring, `check-stripe`, test orders, old orders, the overview |
-| `mail/` | the texts, the sending, and the alerts to whoever looks after the shop |
-| `jobs/` | the schedule. What runs is listed in `createJobs` (`services.ts`) |
-| `database/` | documents, transactions, leases, migrations, search helpers |
-| `storage/` | files, in a folder, S3 or Azure Blob Storage. Nothing else knows which one it is |
-| `cache/` | what may be forgotten at any moment, in memory or in Redis. Nothing else knows which one it is |
-| `shop/` | limits against guessing and flooding, and the pages that admins write, with their versions |
-| `http/` | the router, errors, security headers, OpenAPI |
-| `settings/` | one file for each topic: the settings, their defaults and what they may be. `config.ts` puts them together |
+| `accounts` | registration, sessions, passwords, the links in emails, users for admins |
+| `catalog` | products, stock, search, pictures, reviews, and what of them is cached |
+| `orders` | the cart, placing and shipping orders, withdrawals, test orders, old orders |
+| `payments` | everything about money and Stripe: payments, refunds, disputes, what an order still owes, the search for events that the webhook did not bring, `check-stripe` |
+| `overview` | the numbers on the first page of the admins |
+| `policies` | the pages that admins write, with their versions |
+| `limits` | limits against guessing and flooding, and whose address a request comes from |
+| `mail` | the texts, the sending, and the alerts to whoever looks after the shop |
+| `jobs` | the schedule. What runs is listed in `createJobs` (`services.ts`) |
+| `storage` | files, in a folder, S3 or Azure Blob Storage. Nothing else knows which one it is |
+| `cache` | what may be forgotten at any moment, in memory or in Redis. Nothing else knows which one it is |
+
+`models/shop/` makes what the pages may know of the settings, and `models/database/` is what the database keeps for itself.
 
 ## Patterns
 
@@ -45,12 +52,14 @@ check and the session, the upload of pictures (raw body, admins only), the JSON 
 
 ## Stored data
 
-- `documents.ts` describes what is stored. A field that can be empty is null, not missing.
+- `models/<area>/*.document.ts` describe what is stored, one collection in a file. A field that can be empty is null, not missing.
 - A collection, an index or a new field for old documents is a new migration at the end of the list in `migrations.ts`. It can run twice, and works while the version
   before still runs. `indexes.test.ts` checks that the important queries use an index.
 - The database refuses a negative stock, and refunds and lost disputes that are together above the total, whatever the code does. Keep those rules.
 
 ## Tests
+
+The folders are the areas of `src/`. What goes through the whole server is in `server.test.ts`.
 
 `TestShop.open()` starts a whole shop with its own database and its own stand-in for Stripe, on a free port. `shop.customer()`, `shop.admin()`, `shop.product()` and
 `shop.placeOrder()` make what a test needs; a `TestClient` calls the API like a browser. To test two things at the same moment, start both and await them together;

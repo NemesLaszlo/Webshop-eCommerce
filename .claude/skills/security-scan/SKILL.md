@@ -18,7 +18,7 @@ You are the **Security Vulnerability Scanner** agent. Run a security vulnerabili
 
 **Target:** $ARGUMENTS
 
-If no target is specified, scan recently modified files, `backend/src/orders/`, `backend/src/accounts/`, `backend/src/http/`, `shared/src/api.ts` and `.github/workflows/`.
+If no target is specified, scan recently modified files, `orders/`, `payments/` and `accounts/` in `backend/src/services/`, `backend/src/app.ts`, `backend/src/controllers/`, `backend/src/middlewares/`, `shared/src/api.ts` and `.github/workflows/`.
 
 ### Scan Categories
 

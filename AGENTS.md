@@ -62,10 +62,10 @@ How code is written in `backend/` and `frontend/`, with the patterns to follow, 
 
 | Path | What |
 |---|---|
-| `shared/` | Every endpoint with who may call it, what it takes and what it returns; the error codes; how money is counted; which pages admins write. The server and the web client both use it |
-| `backend/src/` | The server: `accounts/`, `catalog/`, `orders/` (with payments, refunds, disputes and withdrawals), `shop/` (limits, and the pages that admins write), `mail/`, `jobs/`, `database/`, `storage/` (files in a folder, S3 or Azure), `cache/` (in memory or Redis), `settings/`, `http/`. `services.ts` puts them together |
-| `backend/tests/` | Tests against a real MongoDB, with a stand-in for Stripe; `stripe-contract.test.ts` sends the requests of the shop to `stripe-mock`, or to a test account when a key is set |
-| `frontend/src/` | The pages: `shop/`, `orders/`, `account/`, `admin/`, with `ui/` (own controls), `api/` (typed calls), `layout/` and `lib/` |
+| `shared/src/` | `api.ts` has every endpoint with who may call it, `dtos/` what they take and return, a file for each area. Also the error codes and how money is counted. The server and the web client both use it |
+| `backend/src/` | The server, by kind: `controllers/`, `middlewares/`, `models/<area>/` (what is stored), `services/<area>/` (the rules), `database/`, `settings/`. The areas are `accounts`, `catalog`, `orders`, `payments`, `policies` and more. `services.ts` puts the services together, `app.ts` the server |
+| `backend/tests/` | Tests against a real MongoDB, with a stand-in for Stripe, in the same areas; `payments/stripe-contract.test.ts` sends the requests of the shop to `stripe-mock`, or to a test account when a key is set |
+| `frontend/src/` | The features `shop/`, `orders/`, `accounts/` and `admin/`, each with `pages/`, `components/`, `hooks/` and `lib/` inside. For all of them: `ui/` (own controls), `api/` (typed calls), `layout/`, `hooks/` and `lib/` |
 | `frontend/tests/` | Tests of what the pages decide without a browser |
 | `tests/e2e/` | The shop in real browsers, as a production build. `support/` has the stand-in for the browser part of Stripe |
 | `docs/` | The documentation. `diagrams/*.drawio` are the sources, `scripts/diagrams.sh` makes the pictures |
@@ -73,6 +73,9 @@ How code is written in `backend/` and `frontend/`, with the patterns to follow, 
 
 The server and the pages stay in folders of their own, `backend` and `frontend`. Only what both need goes to `shared`: no secrets and no
 code of one side, because the browser gets all of it.
+
+A folder says what kind of thing is in it, then comes the area, and an area has the same name everywhere. What belongs in which folder, and where something new
+goes, is in `docs/architecture.md`, Folders.
 
 ### Code and comments
 
@@ -102,8 +105,8 @@ account. With `S3_TEST_ENDPOINT` or `AZURE_TEST_CONNECTION_STRING` set, it also 
 | Changed | Also run or update |
 |---|---|
 | Something people see | all browsers, and the pictures of the guide: `node scripts/screenshots.ts`, which says at its top what it needs |
-| `backend/src/orders/` | the tests against Stripe, and `docs/payments.md` |
-| `backend/src/storage/` | `storage.test.ts` against all three stores |
+| `backend/src/services/orders/`, `backend/src/services/payments/` | the tests against Stripe, and `docs/payments.md` |
+| `backend/src/services/storage/` | `storage.test.ts` against all three stores |
 | What the catalog shows, or something new that changes a product | `CatalogCache`: does it have to be cleared, and is it the same for every visitor? |
 | A setting | `.env.example` and the table in `docs/deployment.md`; `settings.test.ts` compares the two |
 | A command of `cli.ts` | its help text, and `docs/deployment.md`, On one server |
@@ -138,7 +141,7 @@ Settings come from `.env` in the main folder; `.env.example` explains each one. 
   the metadata (`orderId`, `refundId`) stays: old payments are found by them.
 - An unpaid order is canceled at Stripe before its goods go back into the stock. Stock never goes below zero.
 - Money is a whole number in the smallest unit of the currency. `calculateTotals` is the only place that adds it up.
-  After the payment, `backend/src/orders/orderMoney.ts` decides about the money: what went back, what the bank took, what is owed.
+  After the payment, `backend/src/services/payments/orderMoney.ts` decides about the money: what went back, what the bank took, what is owed.
 - An order keeps names, prices and tax as they were. A later change of the product never changes it. The one exception: when the account was
   deleted, `remove-old-order-data` removes the personal data after the years in `SHOP_KEEP_ORDER_DATA_YEARS`. The products, all amounts, the tax and the country stay.
 - Codes in `errors.ts` are never renamed or used for something else. Endpoints and fields are only added.

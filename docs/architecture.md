@@ -26,26 +26,63 @@ cancel: defineEndpoint({
 
 | To change | Start in |
 |---|---|
-| An endpoint | `shared/src/api.ts`, then the controller next to its service |
-| What an order may do | `backend/src/orders/order.service.ts` |
-| What happens after a payment | `backend/src/orders/payment.service.ts`, see [Payments](payments.md) |
-| What the shop looks up when an event of Stripe was lost | `backend/src/orders/eventCatchUp.service.ts` |
-| Which orders `delete-test-orders` may delete | `backend/src/orders/testOrder.service.ts` |
-| What `check-stripe` looks at | `backend/src/orders/stripeCheck.ts` |
-| What a refund or a dispute does to the money of an order | `backend/src/orders/orderMoney.ts` |
-| What happens when a customer withdraws | `backend/src/orders/withdrawal.service.ts`, `takesWithdrawal` in `shared/src/orders.ts` |
-| What admins see of a payment | `backend/src/orders/adminPayment.service.ts` |
+| An endpoint | `shared/src/api.ts`, then the controller of its area in `backend/src/controllers/` |
+| What an order may do | `backend/src/services/orders/order.service.ts` |
+| What happens after a payment | `backend/src/services/payments/payment.service.ts`, see [Payments](payments.md) |
+| What the shop looks up when an event of Stripe was lost | `backend/src/services/payments/eventCatchUp.service.ts` |
+| Which orders `delete-test-orders` may delete | `backend/src/services/orders/testOrder.service.ts` |
+| What `check-stripe` looks at | `backend/src/services/payments/stripeCheck.ts` |
+| What a refund or a dispute does to the money of an order | `backend/src/services/payments/orderMoney.ts` |
+| What happens when a customer withdraws | `backend/src/services/orders/withdrawal.service.ts`, `takesWithdrawal` in `shared/src/dtos/orders.ts` |
+| What admins see of a payment | `backend/src/services/payments/adminPayment.service.ts` |
 | Shipping cost and tax | `shared/src/money.ts` |
-| A collection or an index | a new migration in `backend/src/database/migrations.ts` |
-| An email | `backend/src/mail/templates.ts` |
-| When the shop writes to whoever looks after it | `backend/src/mail/alert.service.ts`, see [Payments](payments.md#emails-when-something-is-wrong) |
-| The pages that admins write, such as the terms | `shared/src/pages.ts`, `backend/src/shop/policy.service.ts`, `frontend/src/lib/policyText.ts` |
-| Where files are kept | `backend/src/storage/` |
-| What the catalog remembers, and what clears it | `backend/src/catalog/catalogCache.ts`, and `backend/src/cache/` for where |
+| A collection or an index | its document in `backend/src/models/`, and a new migration in `backend/src/database/migrations.ts` |
+| An email | `backend/src/services/mail/templates.ts` |
+| When the shop writes to whoever looks after it | `backend/src/services/mail/alert.service.ts`, see [Payments](payments.md#emails-when-something-is-wrong) |
+| The pages that admins write, such as the terms | `shared/src/dtos/policies.ts`, `backend/src/services/policies/policy.service.ts`, `frontend/src/lib/policyText.ts` |
+| Where files are kept | `backend/src/services/storage/` |
+| What the catalog remembers, and what clears it | `backend/src/services/catalog/catalogCache.ts`, and `backend/src/services/cache/` for where |
 | A setting | the file of its topic in `backend/src/settings/`, `.env.example` and [Settings](deployment.md#settings) |
 | A command | `backend/src/cli.ts` |
 | A page | `frontend/src/routes.tsx` |
 | A control or a color | `frontend/src/ui/`, `frontend/src/index.css` |
+
+## Folders
+
+A folder says what kind of thing is in it, and below that comes the area. An area has the same name everywhere: `orders` is in `models/`, in `services/`, in `backend/tests/`, in
+`shared/src/dtos/` and in the pages. What goes over the wire, what is stored and what does the work never lie next to each other.
+
+| Folder in `backend/src/` | What belongs in it | Example |
+|---|---|---|
+| `controllers/` | what takes requests: a controller for each area, the routers of the pictures and the webhook, `apiRouter.ts`, which checks access and input, and the description in OpenAPI | `order.controller.ts` |
+| `middlewares/` | what runs before or after the controllers, for many requests | `originCheck.ts` |
+| `models/<area>/` | what is stored, with one collection in a file (`*.document.ts`), and what makes an answer of it (`*.mapper.ts`) | `models/orders/order.document.ts` |
+| `services/<area>/` | the rules and the work, with everything that belongs only to this area | `services/payments/refund.service.ts` |
+| `database/` | the connection, transactions, leases, migrations and help for queries | `migrations.ts` |
+| `settings/` | the settings, one file for each topic | `mail.ts` |
+| directly in `src/` | what starts a program (`main.ts`, `cli.ts`, `seed.ts`), what puts it together (`app.ts`, `services.ts`), and what everything uses (`config.ts`, `errors.ts`, `log.ts`) | |
+
+| Folder in `shared/src/` | What belongs in it | Example |
+|---|---|---|
+| `dtos/` | what goes over the wire, one file for each area: the fields with their rules, and the values that they can have | `payments.ts` |
+| directly in `src/` | the list of the endpoints, the codes of the errors, how money is counted, and the building blocks of the DTOs | `api.ts` |
+
+The folders of the pages are in [Inside the pages](#inside-the-pages).
+
+### Where do I put a new ...
+
+| A new ... | goes to |
+|---|---|
+| endpoint | its description in `shared/src/api.ts`, what it takes and returns in `shared/src/dtos/<area>.ts`, and one line in the controller of the area |
+| rule | the service of its area in `backend/src/services/<area>/` |
+| service | `backend/src/services/<area>/<name>.service.ts`, and `services.ts` gives it what it needs |
+| collection | `backend/src/models/<area>/<name>.document.ts`, a line in `database/database.ts`, and a migration |
+| job | a method of the service that does the work, and a line in `createJobs` in `services.ts` |
+| area | the same name in `models/`, `services/`, `backend/tests/` and `shared/src/dtos/`, and a controller. A folder appears with its first file |
+| page | `pages/` of its feature in `frontend/src/`, and a line in `routes.tsx` |
+| part of a page | `components/` of its feature, or `frontend/src/ui/` when several features show it |
+| hook, or helper without a look | `hooks/` or `lib/` of its feature. When several features use it, the folders with these names in `frontend/src/` |
+| test | the folder of the area that it tests, in `backend/tests/` or `frontend/tests/`. What a person does in a browser: `tests/e2e/` |
 
 ## Inside the server
 
@@ -77,11 +114,16 @@ sending it.
 
 | Folder in `frontend/src/` | What |
 |---|---|
-| `shop/`, `orders/`, `account/`, `admin/` | the pages, with the parts that only they use |
+| `shop/`, `orders/`, `accounts/`, `admin/` | the features: the pages with everything that only they use. `shop/` is the catalog, the cart, the checkout and the texts of the shop |
 | `layout/` | the header, the footer, and who may open which page |
 | `ui/` | the controls and the building blocks of all pages. Nothing uses the controls of the browser |
 | `api/` | the calls to the server, and what is known about them |
-| `lib/` | helpers without a look: forms, filters, the cart, formats |
+| `hooks/` | hooks for all features: forms, filters |
+| `lib/` | helpers without a look for all features: the cart, formats, the texts of admins |
+
+A feature has the same folders inside: `pages/` for what an address opens, `components/` for the parts of the pages, `hooks/`, and `lib/`. `admin/` has a folder for each area
+first, such as `admin/products/pages/`; an area with only a few files keeps them side by side. No feature uses a file of another one. What two of them need goes to the
+folders for all.
 
 - **Reading.** `useQuery(read(api.orders.get, { params: { id } }))`. `Loaded` shows the waiting and the error. After a change, `useRefresh` loads
   again what it touched.

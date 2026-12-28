@@ -35,7 +35,7 @@ model that did not find it. It reviews one of two scopes:
    | every uncommitted change, when nothing else is in flight | `... new .local/review/<slug> work .` |
    | unpushed commits plus uncommitted edits | `... new .local/review/<slug> since . origin/main` |
    | a finished commit range (someone else's, or past work) | `... new .local/review/<slug> commits . <A>..<B>` |
-   | an audit of folders as they stand | `... new .local/review/<slug> paths backend/src/orders` |
+   | an audit of folders as they stand | `... new .local/review/<slug> paths backend/src/services/payments` |
 
    Use `files` whenever a repo's working tree also holds other work (`repos.sh` shows the counts): reviewing someone
    else's in-flight edits as part of this task is a wrong scope. The script prints the size and recommends the deep

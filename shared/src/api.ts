@@ -1,19 +1,22 @@
 import { z } from 'zod'
+import { idParams, pageOf, pageQuery } from './common.ts'
 import {
   adminUserDTO, changePasswordDTO, confirmEmailDTO, confirmRegistrationDTO, deleteAccountDTO, emailLinkDTO, loginDTO, profileDTO, queryUsersDTO, readEmailLinkDTO,
   registerDTO, requestPasswordResetDTO, resetPasswordDTO, sessionDTO, updateProfileDTO, updateUserDTO,
-} from './account.ts'
+} from './dtos/accounts.ts'
 import {
   adjustStockDTO, adminProductDTO, categoryDTO, createProductDTO, ownReviewDTO, productDTO, productSummaryDTO, queryAdminProductsDTO, queryProductsDTO, reviewDTO,
   saveReviewDTO, updateProductDTO,
-} from './catalog.ts'
-import { idParams, pageOf, pageQuery } from './common.ts'
-import { defineEndpoint } from './endpoint.ts'
+} from './dtos/catalog.ts'
 import {
-  adminOrderDTO, adminOrderSummaryDTO, adminPaymentDTO, closeWithdrawalDTO, createOrderDTO, orderDTO, orderSummaryDTO, overviewDTO, paymentDTO, queryAdminOrdersDTO,
-  queryOrdersDTO, quoteCartDTO, quoteDTO, refundOrderDTO, settleRefundDTO, shipOrderDTO, shopConfigDTO, withdrawByNumberDTO, withdrawOrderDTO,
-} from './orders.ts'
-import { adminPolicyDTO, adminPolicySummaryDTO, policyDTO, policyParams, policySummaryDTO, publishPolicyDTO, queryPolicyDTO } from './pages.ts'
+  adminOrderDTO, adminOrderSummaryDTO, closeWithdrawalDTO, createOrderDTO, orderDTO, orderSummaryDTO, queryAdminOrdersDTO, queryOrdersDTO, quoteCartDTO,
+  quoteDTO, shipOrderDTO, withdrawByNumberDTO, withdrawOrderDTO,
+} from './dtos/orders.ts'
+import { overviewDTO } from './dtos/overview.ts'
+import { adminPaymentDTO, paymentDTO, refundOrderDTO, settleRefundDTO } from './dtos/payments.ts'
+import { adminPolicyDTO, adminPolicySummaryDTO, policyDTO, policyParams, policySummaryDTO, publishPolicyDTO, queryPolicyDTO } from './dtos/policies.ts'
+import { shopConfigDTO } from './dtos/shop.ts'
+import { defineEndpoint } from './endpoint.ts'
 
 const slugParams = z.object({ slug: z.string().max(120) })
 

@@ -1,6 +1,6 @@
 import { ObjectId, type Binary } from 'mongodb'
 import type { Logger } from 'pino'
-import type { FileStore } from '../storage/fileStore.ts'
+import type { FileStore } from '../services/storage/fileStore.ts'
 import type { Database } from './database.ts'
 import { withLease } from './lease.ts'
 

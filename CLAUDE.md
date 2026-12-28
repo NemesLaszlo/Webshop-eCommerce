@@ -15,7 +15,7 @@ its payment stay right when a webhook is lost, a browser is closed, two people b
 |---|---|---|
 | What an endpoint takes, returns, or who may call it | `shared/src/`, first | `AGENTS.md`, Hard invariants |
 | Rules of orders, payments, refunds, withdrawals, stock, accounts, emails, jobs, the cache | `backend/src/` | `backend/CLAUDE.md`, `docs/payments.md` |
-| Stored data and indexes | `backend/src/database/` | `backend/CLAUDE.md`, Stored data |
+| Stored data and indexes | `backend/src/models/`, `backend/src/database/` | `backend/CLAUDE.md`, Stored data |
 | A page, a control, a form, a color | `frontend/src/` | `frontend/CLAUDE.md` |
 | The shop as a person uses it, in real browsers | `tests/e2e/` | `AGENTS.md`, Local test infrastructure |
 | Running it, settings, backup | `Dockerfile`, `compose*.yaml`, `backend/src/settings/` | `docs/deployment.md` |
