@@ -8,11 +8,21 @@ repository; the look and how to check it are in `.claude/agents/frontend-develop
 | Folder | What |
 |---|---|
 | `routes.tsx` | every address. A page is a file that exports `Component` and is loaded when it is opened |
-| `shop/`, `orders/`, `account/`, `admin/` | the pages, with the parts that only they use |
+| `shop/`, `orders/`, `accounts/`, `admin/` | the features: the pages, with everything that only they use |
 | `ui/` | controls and building blocks for all pages |
 | `api/` | the calls, the queries, and who is signed in |
-| `lib/` | helpers without a look |
+| `hooks/`, `lib/` | hooks, and helpers without a look, that several features use |
 | `layout/` | header, footer, guards, the page for errors |
+
+| Inside a feature | What | Example |
+|---|---|---|
+| `pages/` | what an address opens, so what `routes.tsx` names. Its name ends in `Page` | `orders/pages/OrderPage.tsx` |
+| `components/` | the parts of the pages | `orders/components/PaymentForm.tsx` |
+| `hooks/` | hooks. The name of the file starts with `use` | `shop/hooks/useQuote.ts` |
+| `lib/` | texts, rules and other helpers without a look | `orders/lib/orderSteps.ts` |
+
+`admin/` has the area first: `orders/`, `products/`, `users/`, `policies/`, `overview/`, and these folders inside. An area with only a few files keeps them side by side. What
+several areas of the admins use is in `admin/components/` and `admin/lib/`. No feature imports from another one: what two of them need goes to `ui/`, `hooks/` or `lib/`.
 
 ## Patterns
 
@@ -26,12 +36,12 @@ repository; the look and how to check it are in `.claude/agents/frontend-develop
 - **Money** is formatted by `useMoney`. Prices, stock and totals come from the server; at most a page multiplies the price of a line with its quantity.
 - **Who is signed in** can change at any time, also in another tab. `sessionQuery` asks again when the window gets the focus, and `followSession` reacts to an error that says so. Either way,
   what belonged to the last person is forgotten.
-- **A link from an email** has its token behind the `#`. `useLinkToken` takes it and removes it from the address. `EmailLink` (`account/`) asks the server once whether it
+- **A link from an email** has its token behind the `#`. `useLinkToken` takes it and removes it from the address. `EmailLink` (`accounts/components/`) asks the server once whether it
   still works, because every question counts as a try.
 - **Texts of admins** for whole pages (terms, returns) go through `parsePolicyText` and `PolicyText`, which make elements and never HTML. The versions that an order sends are
   those of `usePolicyVersions`, which only loads again after a change or a refusal, so that nobody accepts a text that was not linked on their page.
 - **After leaving a page:** `navigate()` is over before the old page is gone. `usePageGone` waits for that.
-- **Payment:** the form of Stripe is a frame that CSS does not reach; `useStripeAppearance` (`orders/stripe.ts`) hands it the tokens of `index.css`. What it answers is never shown as "paid": the page asks the server.
+- **Payment:** the form of Stripe is a frame that CSS does not reach; `useStripeAppearance` (`orders/lib/stripe.ts`) hands it the tokens of `index.css`. What it answers is never shown as "paid": the page asks the server.
 
 ## Controls
 
@@ -41,5 +51,5 @@ for dark; a page never names a color of its own, it takes a `Tone`. The color of
 
 ## Tests
 
-What a page decides without a browser is a function in `lib/`, or next to the page that alone uses it, with a test in `frontend/tests/`. Everything a person does is tested in `tests/e2e/`, with roles and labels, never with CSS
+What a page decides without a browser is a function in `lib/`, or in the `lib/` of the feature that alone uses it, with a test in `frontend/tests/lib/` or in the folder of the feature there. Everything a person does is tested in `tests/e2e/`, with roles and labels, never with CSS
 classes. `everyone.spec.ts` checks every page with axe at 360 pixels, in light and dark: a new page goes into its list.

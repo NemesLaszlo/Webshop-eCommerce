@@ -1,0 +1,82 @@
+import type { OrderDTO } from '@webshop/shared'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { focusMain } from '../../lib/focus.ts'
+import { formatTime } from '../../lib/format.ts'
+import { openWithdrawal } from '../../lib/withdrawal.ts'
+import { ButtonLink } from '../../ui/controls.tsx'
+import { Section } from '../../ui/page.tsx'
+import { HEADING } from '../../ui/styles.ts'
+import { isPayable } from '../hooks/useOrder.ts'
+import { CANCEL_TEXTS } from '../lib/cancelReasons.ts'
+import { moneyBackTexts } from '../lib/moneyBackTexts.ts'
+import { CancelOrder } from './CancelOrder.tsx'
+import { PaymentForm } from './PaymentForm.tsx'
+
+/** Where the order is now, and what the customer can do about it. */
+export function OrderState({ order }: { order: OrderDTO }) {
+  // The order itself only says that the shop cancelled it. Why is known here, right after the try to pay.
+  const [isTooSmall, setTooSmall] = useState(false)
+  const isOpen = isPayable(order) && !isTooSmall
+  const wasOpen = useRef(isOpen)
+  useEffect(() => {
+    // The form is gone and the focus with it. Somebody who reads another part of the page stays there.
+    if (wasOpen.current && !isOpen && document.activeElement === document.body) focusMain()
+    wasOpen.current = isOpen
+  }, [isOpen])
+
+  return (
+    <Section title="Status" isTitleHidden className="space-y-4">
+      <div role="status" className="space-y-2 text-sm">{isTooSmall ? TOO_SMALL : <>{describe(order)}{moneyBackTexts(order).map((text) => <p key={text}>{text}</p>)}</>}</div>
+      {isOpen && (
+        <>
+          <PaymentForm order={order} onTooSmall={() => setTooSmall(true)} />
+          <div className="border-t border-line pt-4"><CancelOrder order={order} /></div>
+        </>
+      )}
+      {isTooSmall
+        ? <ButtonLink to="/cart" look="primary">Go to cart</ButtonLink>
+        : (order.status === 'cancelled' || order.status === 'refunded') && <ButtonLink to="/">Browse products</ButtonLink>}
+    </Section>
+  )
+}
+
+const lead = (text: string) => <p className={HEADING}>{text}</p>
+
+const TOO_SMALL = (
+  <>
+    {lead('This order is too small to be paid online, so we canceled it.')}
+    <p>You were not charged. The products are in your cart again. Add something to them and order once more.</p>
+  </>
+)
+
+function describe(order: OrderDTO): ReactNode {
+  const { shipment, reservedUntil } = order
+  switch (order.status) {
+    case 'pendingPayment':
+      return order.isPaymentProcessing
+        ? <>{lead('Your bank is working on the payment.')}<p>This can take a while. You can close this page: we send you an email when the payment is there.</p></>
+        : <>{lead('This order is waiting for your payment.')}{reservedUntil && <p className="text-muted">We hold the products until {formatTime(reservedUntil)}.</p>}</>
+    case 'paid':
+      if (openWithdrawal(order)) return lead('This order is not sent while the shop looks at your withdrawal.')
+      if (!order.isToBeShipped) return lead('This order will not be shipped.')
+      return <>{lead('Thank you. We received your payment.')}<p>We send you an email when the parcel is on its way.</p></>
+    case 'shipped':
+      return (
+        <>
+          {lead('Your parcel is on its way.')}
+          {shipment && <p className="[overflow-wrap:anywhere]">Shipped with {shipment.carrier}.{shipment.trackingNumber && ` Tracking number: ${shipment.trackingNumber}`}</p>}
+        </>
+      )
+    case 'delivered':
+      return <>{lead('Your parcel was delivered.')}<p>You can review the products on their pages.</p></>
+    case 'cancelled':
+      return (
+        <>
+          {lead('This order was canceled.')}
+          {order.cancelReason && <p>{CANCEL_TEXTS[order.cancelReason].text}</p>}
+        </>
+      )
+    case 'refunded':
+      return lead('This order was refunded.')
+  }
+}

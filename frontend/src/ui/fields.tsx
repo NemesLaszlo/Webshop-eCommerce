@@ -1,7 +1,7 @@
 import { toOneLine } from '@webshop/shared'
 import { Minus, Plus } from 'lucide-react'
 import { useId, useState, type InputHTMLAttributes, type ReactNode, type Ref } from 'react'
-import type { FieldProps } from '../lib/useForm.ts'
+import type { FieldProps } from '../hooks/useForm.ts'
 import { BUTTON_ICON, FIELD } from './styles.ts'
 
 interface FrameProps {

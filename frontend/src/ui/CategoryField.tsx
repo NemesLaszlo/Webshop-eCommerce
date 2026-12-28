@@ -1,7 +1,7 @@
 import { toOneLine } from '@webshop/shared'
 import { useId, useState, type KeyboardEvent } from 'react'
 import { useCategories } from '../api/queries.ts'
-import type { FieldProps } from '../lib/useForm.ts'
+import type { FieldProps } from '../hooks/useForm.ts'
 import { FieldFrame } from './fields.tsx'
 import { FIELD, optionStyle, PANEL } from './styles.ts'
 import { CategoryDisc } from './toned.tsx'

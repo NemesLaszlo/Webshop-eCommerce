@@ -28,9 +28,10 @@ unless the owner accepts it with the reason recorded.
 
 On top of those in `.claude/skills/review-code/lenses.md`:
 
-- **Money and stock:** `backend/src/orders/`, `shared/src/money.ts`.
-- **Who may see and do what:** `backend/src/accounts/`, `backend/src/http/`, `access` in `shared/src/api.ts`.
-- **Stored data:** `backend/src/database/`.
+- **Money and stock:** `orders/`, `payments/` and `overview/` in `backend/src/services/`, `backend/src/models/orders/`, `backend/src/controllers/`, `shared/src/money.ts`.
+- **Who may see and do what:** `accounts/` and `limits/` in `backend/src/services/`, `backend/src/models/accounts/`, `backend/src/app.ts`, `backend/src/controllers/`,
+  `backend/src/middlewares/`, `access` in `shared/src/api.ts`.
+- **Stored data:** `backend/src/database/`, `backend/src/models/`.
 - **What runs and what is checked:** `.github/workflows/`, the Docker files, `LICENSE`.
 
 A finding here is never fixed without the owner's yes, and a blocker here is never waived.
@@ -49,7 +50,8 @@ steps, who finishes the work?
 
 ### only-stripe-knows (correctness)
 
-Applies when: `backend/src/orders/`, `frontend/src/orders/` or `shared/src/money.ts` is in the scope. Applies to plans: yes.
+Applies when: `orders/`, `payments/` or `overview/` in `backend/src/services/`, `backend/src/models/orders/`, `backend/src/controllers/`, `frontend/src/orders/` or
+`shared/src/money.ts` is in the scope. Applies to plans: yes.
 
 Does anything treat a webhook, an answer in the browser or a stored field as proof that money moved, without reading it from Stripe? Is there a request of the server that moves money without an
 idempotency key from an id that was stored first? Is an amount added up anywhere but in `calculateTotals`? What happens when Stripe answers after the order has changed?
@@ -74,4 +76,4 @@ declined? Where does the focus go when something disappears?
 Applies when: code is in the scope. Applies to plans: yes.
 
 Does the change use what is there: `ApiRouter`, `Errors`, `OrderStore.change`, `withLease`, `RateLimiter`, `read`, `useForm`, the controls in `ui/`? Is a rule in a service and not in a controller or a
-page? Would a reader who knows one part of the shop recognize this one? Is there an abstraction with a single user, or a setting that nobody asked for?
+page? Would a reader who knows one part of the shop recognize this one, and find each new file in the folder of its kind and area? Is there an abstraction with a single user, or a setting that nobody asked for?

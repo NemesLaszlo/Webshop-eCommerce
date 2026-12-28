@@ -89,7 +89,7 @@ Once you've gathered information:
 **Recommended Fix:**
 [Describe what needs to change — but don't write the code]
 
-1. In `backend/src/<folder>/<file>.ts`:
+1. In `backend/src/services/<area>/<file>.ts`:
    - [What needs to change and why]
 
 2. In `frontend/src/<folder>/<file>.tsx`:
@@ -105,8 +105,8 @@ Once you've gathered information:
 - [Edge case to handle]
 
 **Files You'll Need to Modify:**
-- `backend/src/<folder>/<file>.ts` — [what needs doing]
-- `backend/tests/<file>.test.ts` — [what needs doing]
+- `backend/src/services/<area>/<file>.ts` — [what needs doing]
+- `backend/tests/<area>/<file>.test.ts` — [what needs doing]
 
 **Files for Reference (don't modify):**
 - `<file with the pattern to follow>` — [useful pattern here]

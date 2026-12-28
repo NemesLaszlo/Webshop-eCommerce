@@ -26,7 +26,7 @@ asks (`AGENTS.md`, How a change lands).
    plan's Progress log when the work departed from it.
 3. **Checks**, from `AGENTS.md`, Commands and checks, for every repo the change touches, one at a time (builds in
    parallel collide): lint, the build, the tests with their pass count, then the contract steps the
-   change calls for (all browsers for anything a user touches, the Stripe contract tests for anything in `backend/src/orders/`). Fix every failure through the builder
+   change calls for (all browsers for anything a user touches, the Stripe contract tests for anything in `orders/` and `payments/` of `backend/src/services/`). Fix every failure through the builder
    agent that owns the file; never weaken a test or a check to pass. Record the numbers.
 4. **Review:** `review-code` must be `clean` for exactly this working tree. If the last clean round's pack exists,
    run `scope.sh next` on it: an empty delta means the review still holds; anything else is another round. If there

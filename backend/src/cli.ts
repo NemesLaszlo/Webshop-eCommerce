@@ -1,16 +1,16 @@
 import { emailSchema } from '@webshop/shared'
-import { DEMO_PASSWORD } from './accounts/demoAccounts.ts'
-import { openCache } from './cache/cache.ts'
 import { readConfigOrExit } from './config.ts'
 import { Database } from './database/database.ts'
 import { migrate } from './database/migrations.ts'
 import { createLog } from './log.ts'
-import { sendTestEmail } from './mail/testEmail.ts'
 import { seed } from './seed.ts'
+import { DEMO_PASSWORD } from './services/accounts/demoAccounts.ts'
+import { openCache } from './services/cache/cache.ts'
+import { sendTestEmail } from './services/mail/testEmail.ts'
+import { describe } from './services/orders/testOrder.service.ts'
+import { openFileStore } from './services/storage/fileStore.ts'
 import { createServices } from './services.ts'
 import { isTestMailbox } from './settings/mail.ts'
-import { describe } from './orders/testOrder.service.ts'
-import { openFileStore } from './storage/fileStore.ts'
 
 const HELP = `Commands for the shop:
   migrate                brings the database up to date. The server also does it when it starts
