@@ -138,8 +138,12 @@ describe('a picture in parts', () => {
     const { status, error } = await finish(id)
     expect([status, error?.code]).toEqual([409, 'upload.incomplete'])
     expect(await shop.database.images.countDocuments()).toBe(pictures)
-    // Sent again, it is whole.
-    await put(id, 0, partOf(jpeg, 0))
+    // Too long and too short by the same amount, so all of them together have the right size.
+    await shop.files.save(`images/uploads/${id}-0`, jpeg.subarray(0, PART + 1))
+    await shop.files.save(`images/uploads/${id}-1`, jpeg.subarray(PART + 1, 2 * PART))
+    expect((await finish(id)).error?.code).toBe('upload.incomplete')
+    // Sent again, they are whole.
+    for (const index of [0, 1]) await put(id, index, partOf(jpeg, index))
     expect((await finish(id)).status).toBe(200)
   })
 

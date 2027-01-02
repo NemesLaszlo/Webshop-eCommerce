@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, readdir, rm, rmdir, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, rm, rmdir, writeFile } from 'node:fs/promises'
 import { createServer, type RequestListener, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { inspect } from 'node:util'
 import { CreateBucketCommand, S3Client } from '@aws-sdk/client-s3'
 import { BlobServiceClient } from '@azure/storage-blob'
@@ -85,6 +85,11 @@ describe('a folder as a store', testStore(async () => ({ kind: 'folder', folder:
 describe.skipIf(!s3Endpoint)('S3', testStore(() => createBucket(s3Endpoint)))
 describe.skipIf(!azureConnection)('Azure Blob Storage', testStore(() => createContainer(azureConnection)))
 
+/** All files below a folder, without the folders. Sorted, because every system has an order of its own. */
+const filesIn = async (path: string): Promise<string[]> =>
+  (await readdir(path, { recursive: true, withFileTypes: true }))
+    .filter((entry) => entry.isFile()).map((entry) => relative(path, join(entry.parentPath, entry.name)).replaceAll('\\', '/')).sort()
+
 describe('a folder', () => {
   it.each(['../outside', 'images/../../outside', '..\\outside', '/etc/passwd', 'C:\\outside', 'C:outside', 'images/file:stream', '.env', 'images//file', ''])(
     'refuses the name "%s"', async (name) => {
@@ -95,19 +100,34 @@ describe('a folder', () => {
     })
 
   it('never shows a file that is not complete, and deletes what is left of it', async () => {
-    const files = new FolderStore(join(folder, 'interrupted'))
+    const path = join(folder, 'interrupted')
+    const files = new FolderStore(path)
     await files.save('done.webp', Buffer.from('done'))
-    expect(await readdir(join(folder, 'interrupted'))).toEqual(['done.webp'])
+    expect(await filesIn(path)).toEqual(['done.webp'])
     // With a folder in the way of its name, it cannot be saved, and nothing of it stays.
-    await mkdir(join(folder, 'interrupted/blocked.webp'))
+    await mkdir(join(path, 'blocked.webp'))
     await expect(files.save('blocked.webp', Buffer.from('x'))).rejects.toThrow(/EISDIR/)
-    expect(await readdir(join(folder, 'interrupted'))).toEqual(['blocked.webp', 'done.webp'])
-    await rmdir(join(folder, 'interrupted/blocked.webp'))
-    // What servers leave that stop in the middle of `save`, this version and the one before.
-    for (const name of ['half.webp~', 'half.webp~0b1c', 'half.webp~9f2e', 'half.webp2~0b1c']) await writeFile(join(folder, 'interrupted', name), 'ha')
+    expect(await filesIn(path)).toEqual(['done.webp'])
+    await rmdir(join(path, 'blocked.webp'))
+    // What servers leave that stop in the middle of `save`. The first one is from a version that had no folder for them.
+    const ofOthers = ['~unfinished/half.webp2~0b1c', '~unfinished/one-half.webp~0b1c']
+    for (const name of ['half.webp~', '~unfinished/half.webp~0b1c', '~unfinished/half.webp~9f2e', ...ofOthers]) await writeFile(join(path, name), 'ha')
     expect(await files.read('half.webp')).toBeNull()
     await files.delete('half.webp')
-    expect(await readdir(join(folder, 'interrupted'))).toEqual(['done.webp', 'half.webp2~0b1c'])
+    expect(await filesIn(path)).toEqual(['done.webp', ...ofOthers])
+  })
+
+  it('deletes a file without reading the names of all others, which takes long for many and can be forbidden', async () => {
+    const files = new FolderStore(join(folder, 'forbidden'))
+    await files.save('images/one.webp', Buffer.from('one'))
+    await files.save('images/other.webp', Buffer.from('other'))
+    await chmod(join(folder, 'forbidden/images'), 0o300)
+    try {
+      await files.delete('images/one.webp')
+      expect([await files.read('images/one.webp'), String(await files.read('images/other.webp'))]).toEqual([null, 'other'])
+    } finally {
+      await chmod(join(folder, 'forbidden/images'), 0o700)
+    }
   })
 
   it('shows a whole file at every moment, also while others save the same one', async () => {
@@ -131,7 +151,7 @@ describe('a folder', () => {
       await watching
     }
     expect(incomplete).toEqual([])
-    expect(await readdir(join(folder, 'same'))).toEqual(['part'])
+    expect(await filesIn(join(folder, 'same'))).toEqual(['part'])
   })
 
   it('reports a file that cannot be read, and does not call it missing', async () => {

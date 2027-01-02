@@ -96,11 +96,10 @@ export class UploadService {
     const parts: Buffer[] = []
     for (let index = 0; index < partCountOf(upload); index++) {
       const part = await this.files.read(toPartName(upload._id, index))
-      if (!part) return null
+      if (part?.length !== lengthOf(upload, index)) return null
       parts.push(part)
     }
-    const content = Buffer.concat(parts)
-    return content.length === upload.size ? content : null
+    return Buffer.concat(parts)
   }
 
   private async deleteParts(upload: UploadDocument): Promise<void> {

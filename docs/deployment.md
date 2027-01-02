@@ -333,6 +333,7 @@ AZURE_STORAGE_CONNECTION_STRING=DefaultEndpointsProtocol=https;AccountName=...
 deletes them 25 to 31 hours after its start. Delete nothing there yourself while somebody uploads.
 They are pieces of the file as it was chosen, with everything in it, such as the place where a photo was taken. When your bucket keeps old versions of its files, deleting
 only hides them: add a rule that removes old versions in `images/uploads/` after a few days.
+With `STORAGE=folder`, a folder `~unfinished` beside the files holds those that are being written. It is nearly always empty.
 
 ## Cache
 

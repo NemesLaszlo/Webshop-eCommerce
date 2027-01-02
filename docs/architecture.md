@@ -268,15 +268,16 @@ Many proxies refuse a large request, nginx for example everything above 1 MB. So
 | 3 | `POST /api/admin/images/uploads/{id}/finish` | reads the parts, makes the picture of them as of a file that came whole, and deletes them. The answer has the `id` of the picture |
 
 - **Any server can take any request.** The bytes are in the storage and never in the database, and nothing is kept in a process.
-- **Every request can be sent again.** A part takes the place of the one before, and a second `finish` returns the same picture. When two arrive at the same moment, the first one counts.
-  The picture of the other one is used by nobody, so `delete-unused-images` removes it.
-- **The size is checked twice.** The size that was named at the start decides how long each part has to be, so nobody can send more than that. `finish` compares it with all parts together,
+- **Every request can be sent again.** A part takes the place of the one before, and a second `finish` returns the same picture.
+- **Two requests at the same moment** do not get in each other's way. Of the same part sent twice, one stays, whole, and it can be either. Of two `finish`, both return the picture that the
+  upload knew first. Nobody uses the other one, so `delete-unused-images` removes it.
+- **The size is checked twice.** The size that was named at the start decides how long each part has to be, so nobody can send more than that. `finish` checks each part again,
   because some damaged pictures can still be read.
 - **An upload works for 24 hours**, and an hour later the job may delete it. In between, no part can still be on its way. The job deletes the files first and the document last. What it cannot
   delete, it tries again on its next run.
 - **The size of the parts** is kept with the upload, so a change of `PICTURE_PART_SIZE` breaks none that has begun.
 - **In the browser**, `PictureUpload` sends the parts one after the other. A request without an answer, or with an error of the server, is sent again after half a second, and once more after one and a half. Then the page shows
-  the error, and "Try again" goes on with the part that failed.
+  the error, and "Try again" goes on with the part that failed. It begins anew when the server no longer has the whole upload, or when a proxy refused a part: by then, `PICTURE_PART_SIZE` can be another one.
 
 | Code | When |
 |---|---|

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { lowStockWords } from '../../src/admin/lib/lowStockWords.ts'
-import { notReadableText, tooManyText } from '../../src/admin/products/lib/pictureTexts.ts'
+import { notReadableText, progressText, tooManyText } from '../../src/admin/products/lib/pictureTexts.ts'
 
 describe('the texts about pictures', () => {
   it('say how many have to go before there is room for another one', () => {
@@ -13,6 +13,9 @@ describe('the texts about pictures', () => {
   it('name the limit for a picture that is too large to be read', () => {
     expect(notReadableText(50)).toContain('at most 50 megapixels.')
     expect(notReadableText(1)).toContain('at most 1 megapixel.')
+  })
+  it('say how much has arrived, and never 0 % once something has', () => {
+    expect([0, 1 / 200, 1 / 3, 199 / 200, 1].map(progressText)).toEqual(['', '1 %', '33 %', '99 %', '100 %'])
   })
 })
 

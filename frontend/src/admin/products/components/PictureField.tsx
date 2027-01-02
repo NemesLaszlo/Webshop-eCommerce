@@ -7,7 +7,7 @@ import { Button, IconButton } from '../../../ui/controls.tsx'
 import { ProductImage } from '../../../ui/shopParts.tsx'
 import { BUTTON_STYLES } from '../../../ui/styles.ts'
 import { IMAGE_TYPES, type useUploads } from '../hooks/useUploads.ts'
-import { tooManyText } from '../lib/pictureTexts.ts'
+import { progressText, tooManyText } from '../lib/pictureTexts.ts'
 
 interface Props extends FieldProps<string[]> {
   uploads: ReturnType<typeof useUploads>
@@ -103,7 +103,7 @@ export function PictureField({ value, onChange, error, uploads: { uploads, add, 
                   <span className="text-muted">
                     <span role="status">{UPLOAD_STATES[upload.state]}</span>
                     {/* Outside of the status, or a screen reader would say every number by itself. */}
-                    {upload.share > 0 && <span className="tabular-nums"> {Math.floor(upload.share * 100)} %</span>}
+                    <span className="tabular-nums"> {progressText(upload.share)}</span>
                   </span>
                 )}
             </li>
