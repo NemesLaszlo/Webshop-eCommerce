@@ -105,6 +105,22 @@ export type QueryAdminProductsDTO = z.infer<typeof queryAdminProductsDTO>
 export const imageDTO = z.object({ id: idSchema }).meta({ id: 'ImageDTO' })
 export type ImageDTO = z.infer<typeof imageDTO>
 
+/** In bytes. A file that is larger than the setting PICTURE_MAX_MB is refused by the server. */
+export const startUploadDTO = z.object({ size: z.int().min(1) }).meta({ id: 'StartUploadDTO' })
+export type StartUploadDTO = z.infer<typeof startUploadDTO>
+
+export const uploadDTO = z.object({
+  id: idSchema,
+  /** In bytes. Every part has this size, except for the last one, which has the rest. */
+  partSize: z.int(),
+  /** The first part has the index 0. */
+  partCount: z.int(),
+}).meta({ id: 'UploadDTO' })
+export type UploadDTO = z.infer<typeof uploadDTO>
+
+/** Where a part is sent, as it is, with PUT. */
+export const uploadPartUrl = (uploadId: string, index: number) => `/api/admin/images/uploads/${uploadId}/parts/${index}`
+
 export const reviewDTO = z.object({
   id: idSchema,
   author: z.string(),

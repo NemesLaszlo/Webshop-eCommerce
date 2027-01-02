@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import type { Locator, Page } from '@playwright/test'
+import sharp from 'sharp'
 import { PICTURE } from './support/app.ts'
 import { api, type AdminPaymentDTO, type ImageDTO } from '@webshop/shared'
 import { call, payOrder, placeOrder, placePaidOrder, unique, type Shop } from './support/shop.ts'
@@ -619,14 +620,22 @@ test('an admin removes a review of a product that is not for sale', async ({ pag
 test('a picture that needs a second try keeps its place, and there are never more than eight', async ({ page, shop }) => {
   await signUpAdmin(page, shop)
   await page.goto('/admin/products/new')
-  let count = 0
-  const isLost = new Set(['0.png', '9.png'])
-  // The names are in the pictures, which arrive as they are.
-  await page.route('**/api/admin/images', (route) => {
+  const uploads: string[] = []
+  const finished = new Set<string>()
+  const lost = new Set(['0.png', '9.png'])
+  // The names are in the pictures, which arrive as they are, each in one part.
+  await page.route(/\/api\/admin\/images\/uploads/, (route) => {
+    const [, id, step] = /uploads\/(\d+)\/(\w+)/.exec(route.request().url()) ?? []
+    if (!id) return route.fulfill({ json: { id: String(uploads.push('')).padStart(24, '0'), partSize: 1024, partCount: 1 } })
+    const index = Number(id) - 1
+    if (step === 'finish') {
+      finished.add(id)
+      return route.fulfill({ json: { id: uploads[index]?.charAt(0).repeat(24) } })
+    }
     const name = route.request().postData() ?? ''
-    if (isLost.delete(name)) return route.abort()
-    count++
-    return route.fulfill({ json: { id: name.charAt(0).repeat(24) } })
+    if (lost.has(name)) return route.abort()
+    uploads[index] = name
+    return route.fulfill({ status: 204 })
   })
   const add = (...names: string[]) => page.getByLabel('Add pictures').setInputFiles(names.map((name) => ({ name, mimeType: 'image/png', buffer: Buffer.from(name) })))
   const pictures = page.locator('[data-picture]')
@@ -634,6 +643,7 @@ test('a picture that needs a second try keeps its place, and there are never mor
 
   await add('0.png', '1.png', '2.png')
   await expect(pictures).toHaveCount(2)
+  lost.delete('0.png')
   await page.getByRole('button', { name: 'Try again: 0.png' }).click()
   await expect(pictures).toHaveCount(3)
   expect(await order()).toBe('012')
@@ -644,11 +654,45 @@ test('a picture that needs a second try keeps its place, and there are never mor
   await expect(pictures).toHaveCount(8)
   await page.getByRole('button', { name: 'Try again: 9.png' }).click()
   await expect(page.getByRole('alert')).toHaveText('A product can have 8 pictures. To add another, remove one first.')
-  expect(count).toBe(8)
+  expect(finished.size).toBe(8)
+  lost.delete('9.png')
   await page.getByRole('button', { name: 'Remove picture 1' }).click()
   await page.getByRole('button', { name: 'Try again: 9.png' }).click()
   await expect(pictures).toHaveCount(8)
   expect(await order()).toBe('12934567')
+})
+
+test('a large picture arrives in parts, and only the one that gets lost is sent again', { tag: '@everywhere' }, async ({ page, shop }) => {
+  await signUpAdmin(page, shop)
+  await page.goto('/admin/products/new')
+  const parts: string[] = []
+  await page.route('**/parts/*', async (route) => {
+    parts.push(route.request().url().split('/').at(-1) ?? '')
+    if (parts.length === 2) return route.abort()
+    return route.continue()
+  })
+  // Noise, because a plain color would be a tiny file. A bit more than 2 MB, so three parts of 900 KB.
+  const noise = { type: 'gaussian', mean: 128, sigma: 60 } as const
+  const buffer = await sharp({ create: { width: 920, height: 920, channels: 3, background: '#336699', noise } }).png().toBuffer()
+  expect(Math.ceil(buffer.length / (900 * 1024))).toBe(3)
+  await page.getByLabel('Add pictures').setInputFiles({ name: 'noise.png', mimeType: 'image/png', buffer })
+  await expect(page.getByText('Uploading… 33 %')).toBeVisible()
+  const picture = page.getByRole('img', { name: 'Picture 1' })
+  await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth), 'the picture has arrived').toBeGreaterThan(0)
+  expect(parts).toEqual(['0', '1', '1', '2'])
+})
+
+test('a proxy that refuses the parts is named, and a second try works once it is set right', async ({ page, shop }) => {
+  await signUpAdmin(page, shop)
+  await page.goto('/admin/products/new')
+  await page.route('**/parts/*', (route) => route.fulfill({ status: 413, contentType: 'text/html', body: '<html><h1>413 Request Entity Too Large</h1></html>' }))
+  await page.getByLabel('Add pictures').setInputFiles(PICTURE)
+  await expect(page.getByRole('alert')).toHaveText(
+    'The proxy in front of the shop refuses parts of this size. Lower PICTURE_PART_SIZE, or raise the limit of the proxy.',
+  )
+  await page.unroute('**/parts/*')
+  await page.getByRole('button', { name: /^Try again/ }).click()
+  await expect(page.getByRole('img', { name: 'Picture 1' })).toBeVisible()
 })
 
 test('a product keeps the pictures that it had before the limit was lowered, but gets no more', async ({ page, shop }) => {

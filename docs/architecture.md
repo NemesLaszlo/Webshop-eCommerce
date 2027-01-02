@@ -20,7 +20,8 @@ cancel: defineEndpoint({
 - The server refuses requests that do not match, checks the access before anything else, and checks its own answers. A field that is not
   described there, such as a password hash, never leaves the server.
 - The web client gets its types from it: `call(api.orders.cancel, { params: { id } })`. The forms use the same rules.
-- `/api/openapi.json` is written from it, for other clients. Pictures (`/api/images`) and the webhook (`/api/webhooks/stripe`) are not JSON and not in it.
+- `/api/openapi.json` is written from it, for other clients. Pictures (`/api/images`), the parts of an [upload](#uploads) and the webhook (`/api/webhooks/stripe`) are not JSON and
+  not in it.
 
 ## Where to start
 
@@ -104,6 +105,7 @@ and a job finishes what was interrupted.
 | `finish-refunds` | 1 minute | sends refunds that did not get to Stripe, and asks about those on their way |
 | `catch-up-events` | 15 minutes | asks Stripe for its events since the last run, for the case that the webhook did not bring them. See [Payments](payments.md#when-events-do-not-arrive) |
 | `delete-unused-images` | 6 hours | removes pictures that no product and no order has used for a day |
+| `delete-old-uploads` | 6 hours | removes [uploads](#uploads) that began more than 25 hours ago, with the parts that are left |
 | `remove-old-order-data` | 6 hours | removes the personal data from [old orders](deployment.md#old-orders) of deleted accounts |
 
 A lease in the database makes sure that only one server runs a job at a time. When a job stops in the middle, the next
@@ -253,6 +255,36 @@ database only knows that a picture exists and when it was last used.
 - A request to S3 or Azure ends after six seconds. Then this one picture is missing on the page, the error is in the log, and the shop goes on.
 - The server tries its storage out when it starts, and does not start when it cannot write, read and delete a file there.
 
+### Uploads
+
+Many proxies refuse a large request, nginx for example everything above 1 MB. So the pages cut a picture into parts of 900 KB, and nothing has to be set up in front of the shop.
+
+![A page sends the size, then the parts, then that it is done. Each request passes the proxy and can reach any server. The parts wait in the storage, MongoDB knows the upload, and a job removes what nobody finished](diagrams/upload.png)
+
+| Step | Request | What the server does |
+|---|---|---|
+| 1 | `POST /api/admin/images/uploads` with `{ "size": 5242880 }` | refuses more than `PICTURE_MAX_MB`, and writes the upload down. The answer has its `id`, the `partSize` and the `partCount` |
+| 2 | `PUT /api/admin/images/uploads/{id}/parts/{index}`, the bytes as they are | checks that the part is as long as it has to be, and saves it as `images/uploads/<id>-<index>`. The first index is 0 |
+| 3 | `POST /api/admin/images/uploads/{id}/finish` | reads the parts, makes the picture of them as of a file that came whole, and deletes them. The answer has the `id` of the picture |
+
+- **Any server can take any request.** The bytes are in the storage and never in the database, and nothing is kept in a process.
+- **Every request can be sent again.** A part takes the place of the one before, and a second `finish` returns the same picture. When two arrive at the same moment, the first one counts.
+  The picture of the other one is used by nobody, so `delete-unused-images` removes it.
+- **The size is checked twice.** The size that was named at the start decides how long each part has to be, so nobody can send more than that.
+- **An upload works for 24 hours**, and an hour later the job may delete it. In between, no part can still be on its way. The job deletes the files first and the document last. What it cannot
+  delete, it tries again on its next run.
+- **The size of the parts** is kept with the upload, so a change of `PICTURE_PART_SIZE` breaks none that has begun.
+- **In the browser**, `PictureUpload` sends the parts one after the other. A request without an answer is sent again after half a second, and once more after one and a half. Then the page shows
+  the error, and "Try again" goes on with the part that failed.
+
+| Code | When |
+|---|---|
+| `image.too_large` (413) | the file is larger than `PICTURE_MAX_MB`. Nothing was sent yet |
+| `upload.not_found` (404) | the upload is older than a day, or never existed |
+| `upload.part_invalid` (400) | a part that the upload does not have, or one with another length |
+| `upload.incomplete` (409) | `finish` before all parts are there |
+| `image.not_readable` (400) | the parts together are no picture that the shop takes |
+
 ### Cache
 
 `CatalogService` reads through `CatalogCache`: pages of products, one product, and the categories. These are the same for every visitor. `Cache` has two
@@ -292,7 +324,7 @@ classes, one in the memory of the server and one for Redis, and both pass the sa
 | Flooding a mailbox | by default, at most three emails an hour for a new password for one account, and three to confirm an address. The last link stays valid. The [settings](deployment.md#limits) have a fixed maximum |
 | Holding the stock without paying | one unpaid order at a time, except while a bank is still working on the payment or Stripe does not answer; after ten in 24 hours that were given up, the customer has to wait |
 | Many sign-ins at once | two passwords are checked at a time on each server, twenty wait, and the others are told to try again |
-| Dangerous uploads | only for admins; every picture is decoded and written again as WebP |
+| Dangerous uploads | only for admins; every picture is decoded and written again as WebP. Its parts are never served, and their lengths are checked |
 | Leaks through logs | no passwords, tokens, cookies, email texts or addresses |
 | Personal data that nobody needs any more | orders of deleted accounts lose it after `SHOP_KEEP_ORDER_DATA_YEARS` |
 

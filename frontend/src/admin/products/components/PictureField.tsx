@@ -99,7 +99,13 @@ export function PictureField({ value, onChange, error, uploads: { uploads, add, 
                     </span>
                   </>
                 )
-                : <span role="status" className="text-muted">{UPLOAD_STATES[upload.state]}</span>}
+                : (
+                  <span role="status" className="text-muted">
+                    {UPLOAD_STATES[upload.state]}
+                    {/* A screen reader would read every number. */}
+                    {upload.share > 0 && <span aria-hidden="true" className="tabular-nums"> {Math.floor(upload.share * 100)} %</span>}
+                  </span>
+                )}
             </li>
           ))}
         </ul>

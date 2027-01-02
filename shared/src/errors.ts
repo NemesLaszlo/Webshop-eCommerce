@@ -32,6 +32,10 @@ export const ERROR_STATUS = {
   'image.not_readable': 400,
   'image.too_large': 413,
 
+  'upload.not_found': 404,
+  'upload.part_invalid': 400,
+  'upload.incomplete': 409,
+
   'review.not_found': 404,
   'review.purchase_needed': 403,
 

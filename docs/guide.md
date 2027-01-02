@@ -172,6 +172,7 @@ such as goods made to order. Whether all of this is enough for the law of your c
 ![A product with its pictures and its stock](images/admin-product.webp)
 
 - Up to eight pictures by default, which can be moved and removed. The first one is shown in the lists.
+- A large picture shows how much of it has arrived. When the connection breaks, **Try again** goes on where it stopped, as long as the page is open.
 - The stock is changed by adding and taking away, so that an order that arrives in the same moment is not lost.
 - A product cannot be deleted, because orders refer to it. Set it to inactive, and customers do not see it any more.
 - When two admins edit the same product, the second one is told and nothing is overwritten.

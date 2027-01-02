@@ -11,6 +11,7 @@ import { CatalogService } from './services/catalog/catalog.service.ts'
 import { ImageService } from './services/catalog/image.service.ts'
 import { ProductService } from './services/catalog/product.service.ts'
 import { ReviewService } from './services/catalog/review.service.ts'
+import { UploadService } from './services/catalog/upload.service.ts'
 import type { Job } from './services/jobs/jobRunner.ts'
 import { RateLimiter } from './services/limits/rateLimiter.ts'
 import { AlertService } from './services/mail/alert.service.ts'
@@ -74,6 +75,7 @@ export function createServices({ database, files, cache, config, log }: Parts) {
   const accounts = new AccountService({ database, sessions, users, emailLinks, payments, mails, templates, limiter, settings: accountSettings })
 
   const images = new ImageService(database, files, pictures)
+  const uploads = new UploadService({ database, files, images, settings: pictures })
   const catalogCache = new CatalogCache(cache, config.cache.catalogLifetime)
   const products = new ProductService({ database, images, cache: catalogCache, shop, pictures })
   const catalog = new CatalogService(database, catalogCache)
@@ -81,16 +83,17 @@ export function createServices({ database, files, cache, config, log }: Parts) {
 
   return {
     accounts, adminPayments, alerts, catalog, emailLinks, eventCatchUp, gateway, images, mails, oldOrders, orders, overview, payments, policies, products, refunds, reviews,
-    sessions, store, stripeCheck, stripeStatus, testOrders, users, withdrawals,
+    sessions, store, stripeCheck, stripeStatus, testOrders, uploads, users, withdrawals,
   }
 }
 
 /** What happens without a request. Every job can run twice or stop in the middle without harm. */
-export const createJobs = ({ eventCatchUp, images, mails, oldOrders, payments, refunds }: Services): Job[] => [
+export const createJobs = ({ eventCatchUp, images, mails, oldOrders, payments, refunds, uploads }: Services): Job[] => [
   { name: 'send-mails', everySeconds: 5, run: () => mails.sendQueued() },
   { name: 'close-expired-orders', everySeconds: 60, run: () => payments.closeExpired() },
   { name: 'finish-refunds', everySeconds: 60, run: () => refunds.finishPending() },
   { name: 'catch-up-events', everySeconds: 15 * 60, run: () => eventCatchUp.run() },
   { name: 'delete-unused-images', everySeconds: 6 * 60 * 60, run: () => images.deleteUnused() },
+  { name: 'delete-old-uploads', everySeconds: 6 * 60 * 60, run: () => uploads.deleteOld() },
   { name: 'remove-old-order-data', everySeconds: 6 * 60 * 60, run: () => oldOrders.removePersonalData() },
 ]

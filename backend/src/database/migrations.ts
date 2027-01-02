@@ -162,6 +162,13 @@ const MIGRATIONS: Migration[] = [
       await orders.updateMany({ failedChargeIds: { $exists: false } }, { $set: { failedChargeIds: [] } })
     },
   },
+  {
+    name: '2027-01-02-uploads',
+    // Makes the collection too, which the version before does not know. No `EXPIRES`: the files have to go first, and only the job does that.
+    run: async ({ uploads }) => {
+      await uploads.createIndex({ createdAt: 1 })
+    },
+  },
 ]
 
 /** Brings the database to the state that this version needs. When several servers start at once, one does it and the others wait. */

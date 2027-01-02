@@ -5,6 +5,7 @@ import type { Database } from '../../database/database.ts'
 import { Errors } from '../../errors.ts'
 import type { PictureSettings } from '../../settings/pictures.ts'
 import type { FileStore } from '../storage/fileStore.ts'
+import { deleteEach } from './deleteEach.ts'
 
 /** The message of `image.not_readable` names them. */
 const FORMATS = ['jpeg', 'png', 'webp']
@@ -71,20 +72,11 @@ export class ImageService {
     await this.database.images.updateMany(
       { usedAt: { $lt: new Date(Date.now() - UNUSED_AFTER) }, _id: { $nin: used.filter((id) => id instanceof ObjectId) } }, { $set: { isDeleting: true } },
     )
-    const failures: { id: ObjectId; error: unknown }[] = []
-    for await (const { _id } of this.database.images.find({ isDeleting: true })) {
-      try {
-        await this.files.delete(toFileName(_id, 'small'))
-        await this.files.delete(toFileName(_id, 'large'))
-      } catch (error) {
-        // One file that is locked must not keep all others from being deleted.
-        failures.push({ id: _id, error })
-        continue
-      }
+    await deleteEach('Pictures', this.database.images.find({ isDeleting: true }), async ({ _id }) => {
+      await this.files.delete(toFileName(_id, 'small'))
+      await this.files.delete(toFileName(_id, 'large'))
       await this.database.images.deleteOne({ _id })
-    }
-    const [first] = failures
-    if (first) throw new Error(`Pictures that could not be deleted: ${failures.length}. The first one: ${first.id.toHexString()}`, { cause: first.error })
+    })
   }
 }
 

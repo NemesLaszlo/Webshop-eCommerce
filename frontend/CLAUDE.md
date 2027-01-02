@@ -33,6 +33,7 @@ several areas of the admins use is in `admin/components/` and `admin/lib/`. No f
 - **Sending twice is safe:** `useSentIds` gives the same content the same id, so a second try on the same page does not order or refund again. The ids are gone
   when the page is left or loaded again: whoever comes back starts a new order or refund, and has to see first what the last one did.
 - **Filters and page numbers** live in the address (`useFilters`), the cart in `lib/cart.ts`, everything else that the server knows in TanStack Query. Only the draft of a form is a copy in state.
+- **A file** is sent in parts by `PictureUpload` (`admin/products/lib/`), which repeats what gets lost. Nothing else sends bytes.
 - **Money** is formatted by `useMoney`. Prices, stock and totals come from the server; at most a page multiplies the price of a line with its quantity.
 - **Who is signed in** can change at any time, also in another tab. `sessionQuery` asks again when the window gets the focus, and `followSession` reacts to an error that says so. Either way,
   what belonged to the last person is forgotten.

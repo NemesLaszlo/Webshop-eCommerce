@@ -1,5 +1,5 @@
 import type { ErrorCode } from '@webshop/shared'
-import { ApiError, hasCode } from '../api/client.ts'
+import { ApiError, hasCode, type ApiErrorCode } from '../api/client.ts'
 
 /**
  * These turn an error of the server into one that a form can show. Use them behind a call, as in
@@ -7,7 +7,7 @@ import { ApiError, hasCode } from '../api/client.ts'
  */
 
 /** Says what an error means on this page, where its own words are too general. */
-export const reword = (messages: Partial<Record<ErrorCode | 'offline', string>>) => (error: unknown): never => {
+export const reword = (messages: Partial<Record<ApiErrorCode, string>>) => (error: unknown): never => {
   const message = error instanceof ApiError && messages[error.code]
   if (message) throw new ApiError(error.code, message, error.fields)
   throw error
