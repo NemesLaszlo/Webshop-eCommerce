@@ -11,7 +11,7 @@ import { createLog } from '../../src/log.ts'
 import { ImageService } from '../../src/services/catalog/image.service.ts'
 import { UploadService } from '../../src/services/catalog/upload.service.ts'
 import type { FileStore } from '../../src/services/storage/fileStore.ts'
-import { createServices } from '../../src/services.ts'
+import { createJobs, createServices } from '../../src/services.ts'
 import { TestShop, type TestClient } from '../support/shop.ts'
 
 const KB = 1024
@@ -49,6 +49,12 @@ const partsOf = async (id: string) =>
   (await readdir(join(shop.folder, 'images/uploads')).catch(() => [])).filter((name) => name.includes(id)).sort()
 const uploadOf = (id: string) => shop.database.uploads.findOne({ _id: new ObjectId(id) })
 const setAge = (id: string, age: number) => shop.database.uploads.updateOne({ _id: new ObjectId(id) }, { $set: { createdAt: new Date(Date.now() - age) } })
+/** As the schedule does it. */
+const deleteOld = async () => {
+  const job = createJobs(shop.services).find(({ name }) => name === 'delete-old-uploads')
+  if (!job) throw new Error('The job is not on the schedule')
+  await job.run()
+}
 /** The service with something else in place of some steps of the storage. */
 const serviceWith = (changes: Partial<FileStore>, images = shop.services.images) =>
   new UploadService({ database: shop.database, files: shop.filesWith(changes), images, settings: shop.config.pictures })
@@ -69,6 +75,14 @@ describe('a picture in parts', () => {
     expect(one?.equals(other ?? Buffer.alloc(0))).toBe(true)
 
     await shop.product({ imageIds: [image.id] })
+  })
+
+  it('takes the same part several times at the same moment', async () => {
+    const { id } = await start()
+    for (let round = 0; round < 10; round++) {
+      expect(await Promise.all([0, 0, 0].map((index) => put(id, index, partOf(file, index))))).toEqual(Array(3).fill([204, undefined]))
+    }
+    expect(await partsOf(id)).toEqual([`${id}-0`])
   })
 
   it('can reach another server with every part', async () => {
@@ -112,6 +126,20 @@ describe('a picture in parts', () => {
     const { status, error } = await finish(id)
     expect([status, error?.code]).toEqual([409, 'upload.incomplete'])
     await put(id, 1, partOf(file, 1))
+    expect((await finish(id)).status).toBe(200)
+  })
+
+  it('is not made of a part that is too short in the storage, although a JPEG could still be read', async () => {
+    const jpeg = await sharp(file).jpeg({ quality: 100 }).toBuffer()
+    expect(jpeg.length).toBeGreaterThan(PART)
+    const id = await sendAll(jpeg)
+    await shop.files.save(`images/uploads/${id}-0`, jpeg.subarray(0, PART / 2))
+    const pictures = await shop.database.images.countDocuments()
+    const { status, error } = await finish(id)
+    expect([status, error?.code]).toEqual([409, 'upload.incomplete'])
+    expect(await shop.database.images.countDocuments()).toBe(pictures)
+    // Sent again, it is whole.
+    await put(id, 0, partOf(jpeg, 0))
     expect((await finish(id)).status).toBe(200)
   })
 
@@ -198,7 +226,7 @@ describe('finishing', () => {
     await expect(broken.finish(new ObjectId(id))).resolves.toHaveProperty('id')
     expect(await partsOf(id)).toHaveLength(3)
     await setAge(id, 26 * HOUR)
-    await shop.services.uploads.deleteOld()
+    await deleteOld()
     expect([await partsOf(id), await uploadOf(id)]).toEqual([[], null])
   })
 })
@@ -209,13 +237,13 @@ describe('an old upload', () => {
     await setAge(id, 24 * HOUR)
     expect(await put(id, 0, partOf(file, 0))).toEqual([404, 'upload.not_found'])
     expect((await finish(id)).error?.code).toBe('upload.not_found')
-    await shop.services.uploads.deleteOld()
+    await deleteOld()
     expect(await partsOf(id)).toHaveLength(3)
 
     const { id: fresh } = await start()
     await put(fresh, 1, partOf(file, 1))
     await setAge(id, 25 * HOUR + 1)
-    await shop.services.uploads.deleteOld()
+    await deleteOld()
     expect([await partsOf(id), await uploadOf(id)]).toEqual([[], null])
     expect(await partsOf(fresh)).toHaveLength(1)
   })
@@ -224,7 +252,7 @@ describe('an old upload', () => {
     const id = await sendAll()
     const { data: image } = await finish(id)
     await setAge(id, 26 * HOUR)
-    await shop.services.uploads.deleteOld()
+    await deleteOld()
     expect(await uploadOf(id)).toBeNull()
     expect((await shop.visitor().fetch(imageUrl(image.id, 'small'))).status).toBe(200)
   })
@@ -240,7 +268,7 @@ describe('an old upload', () => {
     })
     expect([(await partsOf(other)).length, await uploadOf(other)]).toEqual([0, null])
     expect(await uploadOf(locked)).not.toBeNull()
-    await shop.services.uploads.deleteOld()
+    await deleteOld()
     expect([await partsOf(locked), await uploadOf(locked)]).toEqual([[], null])
   })
 })

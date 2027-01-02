@@ -47,6 +47,7 @@ export class PictureUpload {
   private forget(): void {
     this.upload = null
     this.arrived = 0
+    this.onProgress(0)
   }
 }
 

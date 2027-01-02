@@ -79,8 +79,9 @@ export function useUploads(value: string[], onChange: (value: string[]) => void)
     let free = picturesPerProduct - taken
     const added = files.map((file): Upload => {
       const error = !IMAGE_TYPES.includes(file.type) ? 'Only JPEG, PNG and WebP can be used.'
-        : file.size > pictureMaxMb * 1024 * 1024 ? `Larger than ${pictureMaxMb} MB.`
-          : free <= 0 ? tooMany : undefined
+        : file.size === 0 ? notReadableText(pictureMaxMegapixels)
+          : file.size > pictureMaxMb * 1024 * 1024 ? `Larger than ${pictureMaxMb} MB.`
+            : free <= 0 ? tooMany : undefined
       if (!error) free--
       const key = crypto.randomUUID()
       return {

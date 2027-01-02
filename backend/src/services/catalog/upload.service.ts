@@ -9,7 +9,7 @@ import { deleteEach } from './deleteEach.ts'
 import type { ImageService } from './image.service.ts'
 
 const HOUR = 60 * 60_000
-/** From the first part to the last one. A picture that nothing uses stays at least as long, so the one of an upload that still works is there. */
+/** From the start of an upload until it is finished. A picture that nothing uses stays at least as long, so the one of an upload that still works is there. */
 const LIFETIME = 24 * HOUR
 /** Later than `LIFETIME`, so that no part is still on its way to the storage when the parts are deleted. */
 const DELETED_AFTER = 25 * HOUR
@@ -91,7 +91,7 @@ export class UploadService {
     return upload
   }
 
-  /** Null when one is missing. */
+  /** Null when one is missing or not whole. Some damaged pictures can still be read, so the picture itself does not tell. */
   private async readParts(upload: UploadDocument): Promise<Buffer | null> {
     const parts: Buffer[] = []
     for (let index = 0; index < partCountOf(upload); index++) {
@@ -99,7 +99,8 @@ export class UploadService {
       if (!part) return null
       parts.push(part)
     }
-    return Buffer.concat(parts)
+    const content = Buffer.concat(parts)
+    return content.length === upload.size ? content : null
   }
 
   private async deleteParts(upload: UploadDocument): Promise<void> {

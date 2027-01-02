@@ -81,10 +81,13 @@ it('starts from the beginning when the server has forgotten the upload by the se
   trouble = [1, 2, 3].map(() => [part(1), offline])
   const one = upload()
   await send(one)
+  expect(shares).toEqual([1 / 3])
+  shares = []
   requests = []
   trouble = [[part(1), () => error(404, 'upload.not_found')]]
   expect(await send(one)).toBe(IMAGE_ID)
   expect(requests).toEqual([part(1), START, part(0), part(1), part(2), FINISH])
+  expect(shares).toEqual([0, 1 / 3, 2 / 3, 1])
 })
 
 it('does not start again by itself for ever', async () => {

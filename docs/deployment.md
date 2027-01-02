@@ -46,11 +46,22 @@ shop.example.com {
 }
 ```
 
-With nginx, it is this file in `/etc/nginx/conf.d/`, and the certificate is yours to get, for example with [Certbot](https://certbot.eff.org/):
+With nginx, the certificate comes first, because nginx does not load a configuration that names a missing file:
+
+1. Get the certificate, for example with [Certbot](https://certbot.eff.org/) and its plugin for nginx (`apt install nginx certbot python3-certbot-nginx` on Debian and Ubuntu).
+   The domain has to lead to this server, and port 80 has to be open. Certbot renews the certificate by itself, and the hook makes nginx take the new one.
+
+   ```bash
+   sudo certbot certonly --nginx -d shop.example.com --deploy-hook "systemctl reload nginx"
+   ```
+
+2. Write the file below as `/etc/nginx/conf.d/shop.conf`, with your domain in place of `shop.example.com`.
+3. Check it, and let nginx load it: `sudo nginx -t && sudo systemctl reload nginx`
 
 ```nginx
 server {
   listen 443 ssl;
+  listen [::]:443 ssl;
   server_name shop.example.com;
   ssl_certificate     /etc/letsencrypt/live/shop.example.com/fullchain.pem;
   ssl_certificate_key /etc/letsencrypt/live/shop.example.com/privkey.pem;
@@ -69,6 +80,7 @@ server {
 
 server {
   listen 80;
+  listen [::]:80;
   server_name shop.example.com;
   return 301 https://$host$request_uri;
 }
@@ -319,6 +331,8 @@ AZURE_STORAGE_CONNECTION_STRING=DefaultEndpointsProtocol=https;AccountName=...
 
 **Parts of an upload** are in the same storage, in `images/uploads/`, until the picture is made of them. When nobody finishes an upload, a job
 deletes them 25 to 31 hours after its start. Delete nothing there yourself while somebody uploads.
+They are pieces of the file as it was chosen, with everything in it, such as the place where a photo was taken. When your bucket keeps old versions of its files, deleting
+only hides them: add a rule that removes old versions in `images/uploads/` after a few days.
 
 ## Cache
 
@@ -439,7 +453,7 @@ docker compose run --rm --no-deps -T shop tar -xz -C /data/files < webshop-files
 docker compose start shop
 ```
 
-Pictures that are newer than the backup stay in the folder, and so do the parts of an upload that ran during it. They only take space. Personal data
+Pictures that are newer than the backup stay in the folder, and so do the parts of uploads that the backup does not know. They only take space. Personal data
 that was removed from [old orders](#old-orders) after the backup is back, until the job runs again. Accounts that were deleted after the backup are
 back too, and with them their orders keep the data: delete them again.
 

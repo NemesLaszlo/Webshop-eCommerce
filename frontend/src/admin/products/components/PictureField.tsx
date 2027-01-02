@@ -100,10 +100,10 @@ export function PictureField({ value, onChange, error, uploads: { uploads, add, 
                   </>
                 )
                 : (
-                  <span role="status" className="text-muted">
-                    {UPLOAD_STATES[upload.state]}
-                    {/* A screen reader would read every number. */}
-                    {upload.share > 0 && <span aria-hidden="true" className="tabular-nums"> {Math.floor(upload.share * 100)} %</span>}
+                  <span className="text-muted">
+                    <span role="status">{UPLOAD_STATES[upload.state]}</span>
+                    {/* Outside of the status, or a screen reader would say every number by itself. */}
+                    {upload.share > 0 && <span className="tabular-nums"> {Math.floor(upload.share * 100)} %</span>}
                   </span>
                 )}
             </li>

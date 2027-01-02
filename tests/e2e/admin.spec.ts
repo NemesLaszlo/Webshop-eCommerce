@@ -677,9 +677,26 @@ test('a large picture arrives in parts, and only the one that gets lost is sent 
   expect(Math.ceil(buffer.length / (900 * 1024))).toBe(3)
   await page.getByLabel('Add pictures').setInputFiles({ name: 'noise.png', mimeType: 'image/png', buffer })
   await expect(page.getByText('Uploading… 33 %')).toBeVisible()
+  // Only this is announced, and not every number.
+  await expect(page.getByRole('list', { name: 'Uploads' }).getByRole('status')).toHaveText('Uploading…')
   const picture = page.getByRole('img', { name: 'Picture 1' })
   await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth), 'the picture has arrived').toBeGreaterThan(0)
   expect(parts).toEqual(['0', '1', '1', '2'])
+})
+
+test('an empty file is refused like one that is no picture, and nothing is sent', async ({ page, shop }) => {
+  await signUpAdmin(page, shop)
+  await page.goto('/admin/products/new')
+  let requests = 0
+  await page.route(/\/api\/admin\/images/, (route) => {
+    requests++
+    return route.continue()
+  })
+  await page.getByLabel('Add pictures').setInputFiles({ name: 'empty.png', mimeType: 'image/png', buffer: Buffer.alloc(0) })
+  await expect(page.getByRole('alert')).toHaveText('This file cannot be used. Choose a JPEG, PNG or WebP picture with at most 50 megapixels.')
+  await expect(page.getByRole('button', { name: /^Dismiss/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Try again/ })).toHaveCount(0)
+  expect(requests).toBe(0)
 })
 
 test('a proxy that refuses the parts is named, and a second try works once it is set right', async ({ page, shop }) => {

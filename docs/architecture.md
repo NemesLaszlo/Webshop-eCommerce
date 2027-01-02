@@ -257,7 +257,7 @@ database only knows that a picture exists and when it was last used.
 
 ### Uploads
 
-Many proxies refuse a large request, nginx for example everything above 1 MB. So the pages cut a picture into parts of 900 KB, and nothing has to be set up in front of the shop.
+Many proxies refuse a large request, nginx for example everything above 1 MB. So the pages cut a picture into parts of 900 KB, and no limit has to be raised in the proxy.
 
 ![A page sends the size, then the parts, then that it is done. Each request passes the proxy and can reach any server. The parts wait in the storage, MongoDB knows the upload, and a job removes what nobody finished](diagrams/upload.png)
 
@@ -270,11 +270,12 @@ Many proxies refuse a large request, nginx for example everything above 1 MB. So
 - **Any server can take any request.** The bytes are in the storage and never in the database, and nothing is kept in a process.
 - **Every request can be sent again.** A part takes the place of the one before, and a second `finish` returns the same picture. When two arrive at the same moment, the first one counts.
   The picture of the other one is used by nobody, so `delete-unused-images` removes it.
-- **The size is checked twice.** The size that was named at the start decides how long each part has to be, so nobody can send more than that.
+- **The size is checked twice.** The size that was named at the start decides how long each part has to be, so nobody can send more than that. `finish` compares it with all parts together,
+  because some damaged pictures can still be read.
 - **An upload works for 24 hours**, and an hour later the job may delete it. In between, no part can still be on its way. The job deletes the files first and the document last. What it cannot
   delete, it tries again on its next run.
 - **The size of the parts** is kept with the upload, so a change of `PICTURE_PART_SIZE` breaks none that has begun.
-- **In the browser**, `PictureUpload` sends the parts one after the other. A request without an answer is sent again after half a second, and once more after one and a half. Then the page shows
+- **In the browser**, `PictureUpload` sends the parts one after the other. A request without an answer, or with an error of the server, is sent again after half a second, and once more after one and a half. Then the page shows
   the error, and "Try again" goes on with the part that failed.
 
 | Code | When |
@@ -282,7 +283,7 @@ Many proxies refuse a large request, nginx for example everything above 1 MB. So
 | `image.too_large` (413) | the file is larger than `PICTURE_MAX_MB`. Nothing was sent yet |
 | `upload.not_found` (404) | the upload is older than a day, or never existed |
 | `upload.part_invalid` (400) | a part that the upload does not have, or one with another length |
-| `upload.incomplete` (409) | `finish` before all parts are there |
+| `upload.incomplete` (409) | `finish` before all parts are there, each of them whole |
 | `image.not_readable` (400) | the parts together are no picture that the shop takes |
 
 ### Cache
