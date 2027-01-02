@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { ApiError, hasCode, uploadImage } from '../../../api/client.ts'
+import { ApiError, hasCode } from '../../../api/client.ts'
 import { followSession, useConfig } from '../../../api/queries.ts'
-import { notReadableText, tooManyText } from '../lib/pictureTexts.ts'
+import { notReadableText, PROXY_LIMIT_TEXT, tooManyText } from '../lib/pictureTexts.ts'
+import { PictureUpload } from '../lib/pictureUpload.ts'
 
 export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 
@@ -11,7 +12,11 @@ interface Upload {
   /** Which one it is of all that were chosen on this page. */
   number: number
   file: File
+  /** Knows how far it came, so a second try goes on there. */
+  sending: PictureUpload
   state: 'waiting' | 'uploading' | 'failed'
+  /** How much of it has arrived, from 0 to 1. */
+  share: number
   error?: string
   canRetry?: boolean
 }
@@ -40,7 +45,7 @@ export function useUploads(value: string[], onChange: (value: string[]) => void)
     for (let upload = queue.current.shift(); upload; upload = queue.current.shift()) {
       change(upload.key, { state: 'uploading' })
       try {
-        const { id } = await uploadImage(upload.file)
+        const id = await upload.sending.send()
         const { value: before, onChange: save } = latest.current
         // The next one can be there before React has drawn this one.
         numbers.current.set(id, upload.number)
@@ -52,7 +57,9 @@ export function useUploads(value: string[], onChange: (value: string[]) => void)
         followSession(error)
         change(upload.key, {
           state: 'failed',
-          error: hasCode(error, 'image.not_readable') ? notReadableText(pictureMaxMegapixels) : error instanceof ApiError ? error.message : 'This did not work.',
+          error: hasCode(error, 'image.not_readable') ? notReadableText(pictureMaxMegapixels)
+            : hasCode(error, 'proxy_limit') ? PROXY_LIMIT_TEXT
+              : error instanceof ApiError ? error.message : 'This did not work.',
           canRetry: !hasCode(error, 'image.not_readable', 'image.too_large'),
         })
       }
@@ -72,10 +79,15 @@ export function useUploads(value: string[], onChange: (value: string[]) => void)
     let free = picturesPerProduct - taken
     const added = files.map((file): Upload => {
       const error = !IMAGE_TYPES.includes(file.type) ? 'Only JPEG, PNG and WebP can be used.'
-        : file.size > pictureMaxMb * 1024 * 1024 ? `Larger than ${pictureMaxMb} MB.`
-          : free <= 0 ? tooMany : undefined
+        : file.size === 0 ? notReadableText(pictureMaxMegapixels)
+          : file.size > pictureMaxMb * 1024 * 1024 ? `Larger than ${pictureMaxMb} MB.`
+            : free <= 0 ? tooMany : undefined
       if (!error) free--
-      return { key: crypto.randomUUID(), number: ++count.current, file, state: error ? 'failed' : 'waiting', ...(error && { error, canRetry: error === tooMany }) }
+      const key = crypto.randomUUID()
+      return {
+        key, number: ++count.current, file, sending: new PictureUpload(file, (share) => change(key, { share })), share: 0,
+        state: error ? 'failed' : 'waiting', ...(error && { error, canRetry: error === tooMany }),
+      }
     })
     setUploads((all) => [...all, ...added])
     start(added.filter(({ state }) => state === 'waiting'))

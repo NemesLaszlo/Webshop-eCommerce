@@ -3,7 +3,10 @@ import type { StorageSettings } from '../../config.ts'
 import { FolderStore } from './folderStore.ts'
 import { StorageError } from './storageError.ts'
 
-/** Keeps files under names such as `images/<id>-small.webp`. A file never changes after it was saved. */
+/**
+ * Keeps files under names such as `images/<id>-small.webp`. A picture never changes after it was saved. A part of an upload can be
+ * saved again, also at the same moment, and takes the place of the one before.
+ */
 export interface FileStore {
   save(name: string, content: Buffer): Promise<void>
   /** Null when there is no such file. */

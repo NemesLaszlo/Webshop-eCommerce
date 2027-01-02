@@ -1,11 +1,14 @@
 import type { Endpoint, ErrorCode, ErrorDTO, RequestOf, ResponseOf } from '@webshop/shared'
 
-/** An error that the server answered with, or `offline` when there was no answer. */
+/** `offline` when there was no answer of the shop, and `proxy_limit` when a proxy in front of it did not let the request through. */
+export type ApiErrorCode = ErrorCode | 'offline' | 'proxy_limit'
+
+/** An error that the server answered with, or why there is no answer. */
 export class ApiError extends Error {
-  readonly code: ErrorCode | 'offline'
+  readonly code: ApiErrorCode
   readonly fields: Record<string, string[]>
 
-  constructor(code: ErrorCode | 'offline', message: string, fields: Record<string, string[]> = {}) {
+  constructor(code: ApiErrorCode, message: string, fields: Record<string, string[]> = {}) {
     super(message)
     this.name = 'ApiError'
     this.code = code
@@ -13,7 +16,7 @@ export class ApiError extends Error {
   }
 }
 
-export const hasCode = (error: unknown, ...codes: (ErrorCode | 'offline')[]): boolean => error instanceof ApiError && codes.includes(error.code)
+export const hasCode = (error: unknown, ...codes: ApiErrorCode[]): boolean => error instanceof ApiError && codes.includes(error.code)
 
 /** What an address can hold. */
 type Values = Record<string, string | number | boolean | undefined>
@@ -32,8 +35,9 @@ export async function call<E extends Endpoint>(endpoint: E, request: RequestOf<E
   return (response.status === 204 ? undefined : await response.json()) as ResponseOf<E>
 }
 
-export async function uploadImage(file: File): Promise<{ id: string }> {
-  return (await (await send('/api/admin/images', { method: 'POST', body: file })).json()) as { id: string }
+/** Sends bytes as they are. */
+export async function sendBytes(url: string, body: Blob): Promise<void> {
+  await send(url, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body })
 }
 
 async function send(url: string, init: RequestInit): Promise<Response> {
@@ -47,5 +51,7 @@ async function send(url: string, init: RequestInit): Promise<Response> {
   if (response.ok) return response
   // A proxy in front of the server answers with a page of its own when the server is down.
   const error = (await response.json().catch(() => null)) as ErrorDTO | null
-  throw error?.code ? new ApiError(error.code, error.message, error.fields) : new ApiError('offline', 'The shop does not answer. Please try again in a minute.')
+  if (error?.code) throw new ApiError(error.code, error.message, error.fields)
+  if (response.status === 413) throw new ApiError('proxy_limit', 'A proxy in front of the shop refuses requests of this size.')
+  throw new ApiError('offline', 'The shop does not answer. Please try again in a minute.')
 }

@@ -44,6 +44,10 @@ export const Errors = {
   imageNotReadable: (cause?: unknown) => new AppError('image.not_readable', 'This file is not a picture that can be used. Use JPEG, PNG or WebP.', { cause }),
   imageTooLarge: () => new AppError('image.too_large', 'The picture is too large.'),
 
+  uploadNotFound: () => new AppError('upload.not_found', 'This upload does not exist any more. Please start again.'),
+  uploadPartInvalid: () => new AppError('upload.part_invalid', 'This part does not belong to the upload, or not all of it has arrived.'),
+  uploadIncomplete: () => new AppError('upload.incomplete', 'A part of this picture is missing. Please start again.'),
+
   reviewNotFound: () => new AppError('review.not_found', 'This review does not exist.'),
   purchaseNeeded: () => new AppError('review.purchase_needed', 'Only customers who bought this product can review it.'),
 

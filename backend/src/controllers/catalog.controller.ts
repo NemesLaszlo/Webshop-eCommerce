@@ -3,7 +3,7 @@ import { ObjectId } from 'mongodb'
 import type { Services } from '../services.ts'
 import type { ApiRouter } from './apiRouter.ts'
 
-export function addCatalogEndpoints(router: ApiRouter, { catalog, products, reviews }: Services): void {
+export function addCatalogEndpoints(router: ApiRouter, { catalog, products, reviews, uploads }: Services): void {
   router.handle(api.catalog.products, ({ query }) => catalog.query(query))
   router.handle(api.catalog.product, ({ params }) => catalog.get(params.slug))
   router.handle(api.catalog.categories, () => catalog.categories())
@@ -19,4 +19,8 @@ export function addCatalogEndpoints(router: ApiRouter, { catalog, products, revi
   router.handle(api.admin.createProduct, ({ body }) => products.create(body))
   router.handle(api.admin.updateProduct, ({ params, body }) => products.update(new ObjectId(params.id), body))
   router.handle(api.admin.adjustStock, ({ params, body }) => products.adjustStock(new ObjectId(params.id), body))
+
+  // The parts are not JSON: `createImageUploadRouter` takes them.
+  router.handle(api.admin.startUpload, ({ body }) => uploads.start(body.size))
+  router.handle(api.admin.finishUpload, ({ params }) => uploads.finish(new ObjectId(params.id)))
 }

@@ -9,6 +9,7 @@ import type { UserDocument } from '../models/accounts/user.document.ts'
 import type { ImageDocument } from '../models/catalog/image.document.ts'
 import type { ProductDocument } from '../models/catalog/product.document.ts'
 import type { ReviewDocument } from '../models/catalog/review.document.ts'
+import type { UploadDocument } from '../models/catalog/upload.document.ts'
 import type { CounterDocument } from '../models/database/counter.document.ts'
 import type { MigrationDocument } from '../models/database/migration.document.ts'
 import type { JobLeaseDocument } from '../models/jobs/jobLease.document.ts'
@@ -30,6 +31,7 @@ export class Database {
   readonly emailLinks: Collection<EmailLinkDocument>
   readonly products: Collection<ProductDocument>
   readonly images: Collection<ImageDocument>
+  readonly uploads: Collection<UploadDocument>
   readonly reviews: Collection<ReviewDocument>
   readonly orders: Collection<OrderDocument>
   readonly policyVersions: Collection<PolicyVersionDocument>
@@ -50,6 +52,7 @@ export class Database {
     this.emailLinks = this.db.collection('emailLinks')
     this.products = this.db.collection('products')
     this.images = this.db.collection('images')
+    this.uploads = this.db.collection('uploads')
     this.reviews = this.db.collection('reviews')
     this.orders = this.db.collection('orders')
     this.policyVersions = this.db.collection('policyVersions')

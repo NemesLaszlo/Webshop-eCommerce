@@ -1,5 +1,12 @@
 # Changelog
 
+## January 2027
+
+- Pictures are uploaded in parts of 900 KB, so they also get through a proxy that refuses large requests, such as nginx with its limit of 1 MB. A part that gets lost is sent
+  again, and the page shows how much has arrived. `PICTURE_PART_SIZE` changes the size of the parts. `POST /api/admin/images` still takes a whole file. See
+  [Uploads](docs/architecture.md#uploads).
+- A complete configuration for nginx is beside the one for Caddy. See [On one server](docs/deployment.md#on-one-server).
+
 ## December 2026
 
 The shop is new. It shares its name and its idea with the version of 2021, but no code, and data of the old version cannot be taken over. It is written in

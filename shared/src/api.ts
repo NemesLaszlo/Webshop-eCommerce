@@ -5,8 +5,8 @@ import {
   registerDTO, requestPasswordResetDTO, resetPasswordDTO, sessionDTO, updateProfileDTO, updateUserDTO,
 } from './dtos/accounts.ts'
 import {
-  adjustStockDTO, adminProductDTO, categoryDTO, createProductDTO, ownReviewDTO, productDTO, productSummaryDTO, queryAdminProductsDTO, queryProductsDTO, reviewDTO,
-  saveReviewDTO, updateProductDTO,
+  adjustStockDTO, adminProductDTO, categoryDTO, createProductDTO, imageDTO, ownReviewDTO, productDTO, productSummaryDTO, queryAdminProductsDTO, queryProductsDTO,
+  reviewDTO, saveReviewDTO, startUploadDTO, updateProductDTO, uploadDTO,
 } from './dtos/catalog.ts'
 import {
   adminOrderDTO, adminOrderSummaryDTO, closeWithdrawalDTO, createOrderDTO, orderDTO, orderSummaryDTO, queryAdminOrdersDTO, queryOrdersDTO, quoteCartDTO,
@@ -21,8 +21,8 @@ import { defineEndpoint } from './endpoint.ts'
 const slugParams = z.object({ slug: z.string().max(120) })
 
 /**
- * Every endpoint that takes and returns JSON. Pictures (`/api/images`) and the webhook of Stripe (`/api/webhooks/stripe`) are not
- * JSON and have their own routers in the server.
+ * Every endpoint that takes and returns JSON. Pictures (`/api/images`), the parts of an upload and the webhook of Stripe
+ * (`/api/webhooks/stripe`) are not JSON and have their own routers in the server.
  */
 export const api = {
   shop: {
@@ -205,6 +205,15 @@ export const api = {
     adjustStock: defineEndpoint({
       method: 'post', path: '/api/admin/products/:id/stock', access: 'admin', summary: 'Adds to the stock or takes from it',
       params: idParams, body: adjustStockDTO, response: adminProductDTO, errors: ['product.not_found', 'product.insufficient_stock'],
+    }),
+    startUpload: defineEndpoint({
+      method: 'post', path: '/api/admin/images/uploads', access: 'admin',
+      summary: 'Starts the upload of a picture in parts. Each part is then sent as it is, with PUT, to /api/admin/images/uploads/{id}/parts/{index}',
+      body: startUploadDTO, response: uploadDTO, errors: ['image.too_large'],
+    }),
+    finishUpload: defineEndpoint({
+      method: 'post', path: '/api/admin/images/uploads/:id/finish', access: 'admin', summary: 'Makes a picture of the parts. Again, it returns the same one',
+      params: idParams, response: imageDTO, errors: ['upload.not_found', 'upload.incomplete', 'image.not_readable'],
     }),
     reviews: defineEndpoint({
       method: 'get', path: '/api/admin/products/:id/reviews', access: 'admin', summary: 'The reviews of a product, also of an inactive one, the newest first',

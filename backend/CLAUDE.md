@@ -6,7 +6,7 @@ picture and `docs/payments.md` before touching `services/orders/` or `services/p
 ## The way of a request
 
 `main.ts` starts everything. `app.ts` puts the middleware in order: security headers, the webhook of Stripe with its raw body, pictures, the origin
-check and the session, the upload of pictures (raw body, admins only), the JSON parser, then `ApiRouter`. That one checks access and input from the description in `shared`, calls the handler, and cuts the answer down to what
+check and the session, the upload of pictures and their parts (raw body, admins only), the JSON parser, then `ApiRouter`. That one checks access and input from the description in `shared`, calls the handler, and cuts the answer down to what
 `shared` promises. An `AppError` goes to the caller with its code; everything else goes to the log, and the caller gets only the id of the request.
 
 ## Folders
@@ -43,6 +43,7 @@ where something new goes is in `docs/architecture.md`, Folders. A controller, a 
 - **Stripe** is only called in `stripe.gateway.ts`. "Not there", "refused" and "no answer" are three different things; a caller has to handle each.
 - **A file** never goes into the database. Its document comes first and says that the file may be there, then the file; deleting marks the document, removes the file, then the
   document. So nothing is left behind that no document knows. See `image.service.ts`.
+- **A large file** arrives in parts, see `upload.service.ts`. They are files in the storage too, because the next request can reach another server.
 - **What the catalog shows** is read through `CatalogCache`. Whoever changes a product clears it, after the change is committed and never inside the transaction. Only orders do
   not touch it. Nothing personal goes into it, and nothing that decides what somebody pays comes out of it.
 - **A setting** is a line in the file of its topic in `settings/`, with a sentence that says what to write when it is wrong, never with the value. A service gets its topic, not

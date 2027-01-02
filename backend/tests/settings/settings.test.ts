@@ -136,7 +136,7 @@ describe('settings', () => {
       SHOP_NAME: 'my-secret'.repeat(10), SHOP_COUNTRIES: 'my-secret', SHOP_SHIPPING_FEE: 'my-secret', SHOP_FREE_SHIPPING_FROM: 'my-secret', SHOP_TAX_PERCENT: 'my-secret',
       SHOP_KEEP_ORDER_DATA_YEARS: 'my-secret', SHOP_RESERVATION_MINUTES: 'my-secret', SHOP_LOW_STOCK: 'my-secret', SHOP_ALERT_EMAIL: 'my-secret',
       STORAGE: 'my-secret',
-      PICTURE_MAX_MB: 'my-secret', PICTURE_MAX_MEGAPIXELS: 'my-secret', PICTURES_PER_PRODUCT: 'my-secret',
+      PICTURE_MAX_MB: 'my-secret', PICTURE_PART_SIZE: 'my-secret', PICTURE_MAX_MEGAPIXELS: 'my-secret', PICTURES_PER_PRODUCT: 'my-secret',
       SESSION_LIFETIME: 'my-secret', RESET_LINK_LIFETIME: 'my-secret', EMAIL_LINK_LIFETIME: 'my-secret',
       ...Object.fromEntries(Object.keys(LIMITS).map((name) => [name, 'my-secret'])),
       CACHE: 'my-secret', CACHE_MAX_SIZE: 'my-secret', REDIS_PREFIX: 'my-secret:', CACHE_CATALOG_LIFETIME: 'my-secret',
@@ -230,6 +230,9 @@ describe('a setting with a range', () => {
     ['RESET_LINK_LIFETIME', ({ accounts }) => accounts.resetLinkLifetime, { standard: HOUR, border: [['5m', 5 * MINUTE], ['24h', DAY], ['90m', 90 * MINUTE]], wrong: ['4m', '25h'] }],
     ['EMAIL_LINK_LIFETIME', ({ accounts }) => accounts.emailLinkLifetime, { standard: DAY, border: [['15m', 15 * MINUTE], ['7d', 7 * DAY]], wrong: ['14m', '8d'] }],
     ['PICTURE_MAX_MB', ({ pictures }) => pictures.maxMb, { standard: 8, border: [['1', 1], ['50', 50]], wrong: ['0', '51', '1.5', '8MB'] }],
+    ['PICTURE_PART_SIZE', ({ pictures }) => pictures.partSize, {
+      standard: 900 * 1024, border: [['256kb', 256 * 1024], ['20mb', 20 * 1024 * 1024]], wrong: ['255kb', '21mb', '900', '0.9mb'],
+    }],
     ['PICTURE_MAX_MEGAPIXELS', ({ pictures }) => pictures.maxMegapixels, { standard: 50, border: [['1', 1], ['100', 100]], wrong: ['0', '101'] }],
     ['PICTURES_PER_PRODUCT', ({ pictures }) => pictures.perProduct, { standard: 8, border: [['1', 1], ['30', 30]], wrong: ['0', '31'] }],
     ['SHOP_RESERVATION_MINUTES', ({ shop }) => shop.reservationMinutes, { standard: 30, border: [['5', 5], ['120', 120]], wrong: ['4', '121', '30m'] }],

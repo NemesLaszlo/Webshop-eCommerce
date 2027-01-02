@@ -32,6 +32,10 @@ it('finds the orders that wait for something without reading all of them', async
     .toEqual(['disputes.isOpen_1', 'owedAmount_1', 'withdrawals.isOpen_1'])
 })
 
+it('finds old uploads without reading the newer ones', async () => {
+  expect(await indexesFor(shop.database.uploads, { createdAt: { $lt: new Date() } })).toEqual(['createdAt_1'])
+})
+
 it('counts the orders that a customer gave up without reading those of others or older ones', async () => {
   // MongoDB tries the possible indexes for a moment, so there has to be a difference.
   const cancelled = (id: ObjectId, index: number, createdAt = new Date()) => ({

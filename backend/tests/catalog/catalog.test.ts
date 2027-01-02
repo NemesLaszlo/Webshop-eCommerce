@@ -8,6 +8,7 @@ import sharp from 'sharp'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createApp } from '../../src/app.ts'
 import { createLog } from '../../src/log.ts'
+import { createJobs } from '../../src/services.ts'
 import { ImageService } from '../../src/services/catalog/image.service.ts'
 import { PASSWORD, TestShop } from '../support/shop.ts'
 
@@ -192,7 +193,8 @@ describe('pictures', () => {
     const [used, unused] = await Promise.all([1, 2].map(async () => ((await (await upload(admin, file)).json()) as { id: string }).id))
     await shop.product({ imageIds: [used ?? ''] })
     await makeOld()
-    await shop.services.images.deleteUnused()
+    // As the schedule does it.
+    await createJobs(shop.services).find(({ name }) => name === 'delete-unused-images')?.run()
     expect((await shop.visitor().fetch(imageUrl(used ?? '', 'small'))).status).toBe(200)
     expect((await shop.visitor().fetch(imageUrl(unused ?? '', 'small'))).status).toBe(404)
     expect(await shop.database.images.countDocuments({ _id: new ObjectId(unused) })).toBe(0)

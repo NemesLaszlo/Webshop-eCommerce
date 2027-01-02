@@ -46,6 +46,46 @@ shop.example.com {
 }
 ```
 
+With nginx, the certificate comes first, because nginx does not load a configuration that names a missing file:
+
+1. Get the certificate, for example with [Certbot](https://certbot.eff.org/) and its plugin for nginx (`apt install nginx certbot python3-certbot-nginx` on Debian and Ubuntu).
+   The domain has to lead to this server, and port 80 has to be open. Certbot renews the certificate by itself, and the hook makes nginx take the new one.
+
+   ```bash
+   sudo certbot certonly --nginx -d shop.example.com --deploy-hook "systemctl reload nginx"
+   ```
+
+2. Write the file below as `/etc/nginx/conf.d/shop.conf`, with your domain in place of `shop.example.com`.
+3. Check it, and let nginx load it: `sudo nginx -t && sudo systemctl reload nginx`
+
+```nginx
+server {
+  listen 443 ssl;
+  listen [::]:443 ssl;
+  server_name shop.example.com;
+  ssl_certificate     /etc/letsencrypt/live/shop.example.com/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/shop.example.com/privkey.pem;
+
+  # Pictures arrive in parts of PICTURE_PART_SIZE: 900 KB, or up to 20 MB when you raise it. This is a little more than the largest part.
+  client_max_body_size 25m;
+
+  location / {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_set_header Host $host;
+    # TRUST_PROXY=1 takes the last address, which is the one that nginx saw.
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+  }
+}
+
+server {
+  listen 80;
+  listen [::]:80;
+  server_name shop.example.com;
+  return 301 https://$host$request_uri;
+}
+```
+
 The first admin needs a mail server that works, because every new account does. Try it out. The command says what is wrong when it does not work:
 
 ```bash
@@ -159,10 +199,16 @@ Orders keep the fee, the tax and the end of their reservation they were made wit
 | Name | Default | What |
 |---|---|---|
 | `PICTURE_MAX_MB` | `8` | the largest file that admins can upload, from 1 to 50 MB |
+| `PICTURE_PART_SIZE` | `900kb` | the size of the parts in which a picture is sent, from `256kb` to `20mb`, with `kb` or `mb` |
 | `PICTURE_MAX_MEGAPIXELS` | `50` | the largest picture, from 1 to 100 million pixels. More needs more memory: with a PNG of 100 megapixels, we measured up to 570 MB while the shop makes it smaller |
 | `PICTURES_PER_PRODUCT` | `8` | from 1 to 30. A product that has more from before can keep or swap them, up to the number it has |
 
-A proxy in front of the shop can refuse large files itself. Caddy does not. nginx stops at 1 MB, so raise `client_max_body_size` there to at least `PICTURE_MAX_MB`.
+A proxy in front of the shop can refuse a large request. Caddy does not, and nginx stops at 1 MB when nobody changes it. So the pages send a picture in parts of 900 KB, and you
+can raise `PICTURE_MAX_MB` without touching the proxy. How it works is in [Architecture](architecture.md#uploads).
+
+- **The page says that the proxy refuses parts of this size:** the limit of the proxy is below `PICTURE_PART_SIZE`. Lower one or raise the other. At nginx, the limit is `client_max_body_size`.
+- **Larger parts** mean fewer requests, which helps when the way to the server is long. The [configuration of nginx above](#on-one-server) lets every size through that the setting takes.
+- Another client can still send a picture whole, to `POST /api/admin/images`. Then the proxy has to let all of `PICTURE_MAX_MB` through.
 
 ### Accounts
 
@@ -283,6 +329,12 @@ AZURE_STORAGE_CONNECTION_STRING=DefaultEndpointsProtocol=https;AccountName=...
 **Moving to another storage.** Nothing moves the pictures by itself. Stop the shop, copy all files with their names (`images/...`), for example with
 [rclone](https://rclone.org/), change the settings and start the shop again.
 
+**Parts of an upload** are in the same storage, in `images/uploads/`, until the picture is made of them. When nobody finishes an upload, a job
+deletes them 25 to 31 hours after its start. Delete nothing there yourself while somebody uploads.
+They are pieces of the file as it was chosen, with everything in it, such as the place where a photo was taken. When your bucket keeps old versions of its files, deleting
+only hides them: add a rule that removes old versions in `images/uploads/` after a few days.
+With `STORAGE=folder`, a folder `~unfinished` beside the files holds those that are being written. It is nearly always empty.
+
 ## Cache
 
 The server remembers pages of the catalog, products and categories for 30 seconds, so many visitors cause few questions to the database. The checkout
@@ -402,8 +454,9 @@ docker compose run --rm --no-deps -T shop tar -xz -C /data/files < webshop-files
 docker compose start shop
 ```
 
-Pictures that are newer than the backup stay in the folder. They only take space. Personal data that was removed from [old orders](#old-orders) after the
-backup is back, until the job runs again. Accounts that were deleted after the backup are back too, and with them their orders keep the data: delete them again.
+Pictures that are newer than the backup stay in the folder, and so do the parts of uploads that the backup does not know. They only take space. Personal data
+that was removed from [old orders](#old-orders) after the backup is back, until the job runs again. Accounts that were deleted after the backup are
+back too, and with them their orders keep the data: delete them again.
 
 Payments go on while the shop is stopped. After it starts again, it asks Stripe about every waiting order whose time is over, before it cancels
 one. It also asks for the events of Stripe since the backup, up to 30 days, so refunds and
@@ -434,6 +487,7 @@ docker compose logs shop --no-log-prefix | grep '"level":50'
 
 ## With more servers
 
-Run as many as you like against one MongoDB. Sessions, limits and jobs are shared through it. Use a replica set with three members, or a
-hosted one such as Atlas, and set `MONGODB_URI`. All of them need the same pictures: use S3, Azure, or a folder on a share that is mounted on
-every server. Set `CACHE=redis`, so that a change by an admin shows on all of them at once. See [Cache](#cache).
+Run as many as you like against one MongoDB. Sessions, limits and jobs are shared through it. Use a replica set with three members, or a hosted one
+such as Atlas, and set `MONGODB_URI`. All of them need the same pictures: use S3, Azure, or a folder on a share that is mounted on every server. Each
+part of an upload can reach another server, so with a folder of its own on each, an upload ends with "A part of this picture is missing". Set
+`CACHE=redis`, so that a change by an admin shows on all of them at once. See [Cache](#cache).
